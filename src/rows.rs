@@ -405,6 +405,49 @@ const TIE_TURN: f32 = 6.;
 /// How far past the indent the connector runs into its row.
 const TIE_INTO: f32 = 4.;
 
+/// Where a connector runs, from the rows of the application: they may put their mark elsewhere
+/// than the kit's own rows, and the connector then ties mark to mark. Every length is in pixels,
+/// from the left of the block the connector is drawn in (where the first level starts), or from
+/// the row's top. The default is the kit's own rows'.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TieAt {
+    /// The step of a level.
+    pub indent: f32,
+    /// Where a level's line runs, from the level's start: under the mark of the lead of its rows
+    /// (the line's left side, so that a line of one pixel centred on a mark is `mark - 0.5`).
+    pub line: f32,
+    /// How far past the row's own level the turn runs: to the left side of the row's mark.
+    pub into: f32,
+    /// How far above the row's top the turn starts: from the bottom of the lead's mark, a row up,
+    /// for a lead's first row; 0 for the others, whose line comes from the row above.
+    pub from: f32,
+    /// The ink of the lines, the palette's `line` when `None`.
+    pub ink: Option<Hsla>,
+}
+
+impl Default for TieAt {
+    fn default() -> Self {
+        Self {
+            indent: TIE_INDENT,
+            line: TIE_ROOT,
+            into: TIE_INTO,
+            from: 0.,
+            ink: None,
+        }
+    }
+}
+
+impl TieAt {
+    /// Where the line of `level` runs (0 for the rows of the first level).
+    fn x(&self, level: usize) -> f32 {
+        self.line + self.indent * level as f32
+    }
+
+    fn ink(&self, cx: &App) -> Hsla {
+        self.ink.unwrap_or(palette(cx).line)
+    }
+}
+
 /// The element id of a row's connector, whose label says whether the row is the last one.
 pub fn tie_id(row: impl Into<ElementId>) -> ElementId {
     ElementId::NamedChild(std::sync::Arc::new(row.into()), "tie".into())
@@ -440,18 +483,23 @@ pub fn tree_tie(
     shown: f32,
     cx: &App,
 ) -> impl IntoElement {
-    let p = palette(cx);
+    tree_tie_at(row, tie, first_line, shown, &TieAt::default(), cx)
+}
+
+/// [`tree_tie`] for rows whose mark is where `at` says: the line comes down under the lead's mark
+/// and the turn ends against the row's own.
+pub fn tree_tie_at(
+    row: impl Into<ElementId>,
+    tie: &Tie,
+    first_line: f32,
+    shown: f32,
+    at: &TieAt,
+    cx: &App,
+) -> AnyElement {
+    let ink = at.ink(cx);
     let row = row.into();
-    let own = TIE_ROOT + TIE_INDENT * (tie.depth() - 1) as f32;
-    let line = |x: f32| {
-        div()
-            .absolute()
-            .left(px(x))
-            .top_0()
-            .bottom_0()
-            .w(look().border)
-            .bg(p.line)
-    };
+    crate::seen::note_colour(&tie_id(row.clone()), ink);
+    let own = at.x(tie.depth() - 1);
     div()
         .id(tie_id(row.clone()))
         .aria_label(if tie.last { "Last branch" } else { "Branch" })
@@ -461,39 +509,80 @@ pub fn tree_tie(
         .left_0()
         .w_full()
         .opacity(shown)
-        .children(
-            tie.through
-                .iter()
-                .enumerate()
-                .filter(|(_, on)| **on)
-                .map(|(level, _)| {
-                    line(TIE_ROOT + TIE_INDENT * level as f32)
-                        .id(tie_through_id(row.clone(), level))
-                        .test_support()
-                }),
-        )
+        .children(through_lines(&row, &tie.through, at, ink))
         .child(
             div()
                 .id(tie_turn_id(row.clone()))
                 .absolute()
                 .left(px(own))
-                .top_0()
-                .w(px(TIE_INDENT * tie.depth() as f32 + TIE_INTO - own))
-                .h(px(first_line))
-                .edge(Side::Left, p.line)
-                .edge(Side::Bottom, p.line)
+                .top(px(-at.from))
+                .w(px(at.indent * tie.depth() as f32 + at.into - own))
+                .h(px(first_line + at.from))
+                .edge(Side::Left, ink)
+                .edge(Side::Bottom, ink)
                 .corners_at(px(TIE_TURN), Which::BottomLeft)
                 .test_support(),
         )
         .when(!tie.last, |d| {
             d.child(
-                line(own)
+                tie_line(own, ink)
                     .top(px(first_line))
                     .id(tie_below_id(row.clone()))
                     .test_support(),
             )
         })
         .test_support()
+        .into_any_element()
+}
+
+/// The lines that go on past a block between the rows of a tree, one that is no row of it (what
+/// a row holds under it): `through` as a [`Tie`]'s, one entry for each level, true while its line
+/// goes on. Draw it over the block, in a block that starts where the first level starts.
+pub fn tree_through(
+    block: impl Into<ElementId>,
+    through: &[bool],
+    at: &TieAt,
+    cx: &App,
+) -> AnyElement {
+    let ink = at.ink(cx);
+    let block = block.into();
+    crate::seen::note_colour(&tie_id(block.clone()), ink);
+    div()
+        .id(tie_id(block.clone()))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left_0()
+        .w_full()
+        .children(through_lines(&block, through, at, ink))
+        .test_support()
+        .into_any_element()
+}
+
+/// A line of the connector at `x`, from the top of its block to its bottom.
+fn tie_line(x: f32, ink: Hsla) -> Div {
+    div()
+        .absolute()
+        .left(px(x))
+        .top_0()
+        .bottom_0()
+        .w(look().border)
+        .bg(ink)
+}
+
+/// The lines of the levels of `through` that go on past `row`.
+fn through_lines(row: &ElementId, through: &[bool], at: &TieAt, ink: Hsla) -> Vec<AnyElement> {
+    through
+        .iter()
+        .enumerate()
+        .filter(|(_, on)| **on)
+        .map(|(level, _)| {
+            tie_line(at.x(level), ink)
+                .id(tie_through_id(row.clone(), level))
+                .test_support()
+                .into_any_element()
+        })
+        .collect()
 }
 
 /// Mono, faint metadata: a time ago, a model, a count.
