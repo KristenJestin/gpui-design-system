@@ -16,12 +16,13 @@ use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Badge, Button, Card, ChipOption, ChipPicker, Corners, Drawer, Fold, Fonts, Icon, Icons,
+    Badge, Button, Card, ChipOption, ChipPicker, Corners, Drawer, Field, Fold, Fonts, Icon, Icons,
     Identity, ListRow, Look, MachineMark, MachineState, MarkSize, Piece, PulsingLabel, QrCode,
-    RemovableChip, Shadow, Side, Sizes, Token, TokenField, TokenLook, TokenText, TreeRow, Type,
-    enter, follow_theme, icon, meta, palette, section_label, tree_children, typography,
+    RemovableChip, SetHere, Shadow, Side, Sizes, Tag, Token, TokenField, TokenLook, TokenText,
+    TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, tree_children,
+    typography,
 };
-use gpui_kit::base::input::InputState;
+use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
@@ -114,6 +115,9 @@ struct Gallery {
     drawer: Entity<Drawer>,
     draft: Entity<TokenField>,
     picker_input: Entity<InputState>,
+    name_input: Entity<InputState>,
+    /// Whether the name is set here, over the one it would inherit.
+    here: bool,
     picked: Vec<SharedString>,
 }
 
@@ -254,6 +258,11 @@ impl Gallery {
             follow_theme(&mut input, cx);
             input
         });
+        let name_input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            follow_theme(&mut input, cx);
+            input
+        });
         if menu {
             let focus = picker_input.focus_handle(cx);
             window.focus(&focus, cx);
@@ -261,6 +270,8 @@ impl Gallery {
         Self {
             members,
             picker_input,
+            name_input,
+            here: true,
             picked: vec!["database".into(), "cache".into()],
             thinking,
             open_fold,
@@ -611,6 +622,49 @@ impl Render for Gallery {
                 }),
             );
 
+        // A field whose label line says where its value comes from: `Shared` while it is the
+        // inherited one, `Here` once set, with its way back sliding in beside the tag.
+        let here = cx.entity().downgrade();
+        let fields =
+            panel("Fields", cx)
+                .child(
+                    Field::new(
+                        "g-name",
+                        "Display name for the messages",
+                        Input::new(&self.name_input),
+                    )
+                    .trailing(
+                        SetHere::new("g-here", div(), "", "Use the shared value")
+                            .tag(Tag::new(
+                                "g-here-tag",
+                                if self.here { "Here" } else { "Shared" },
+                            ))
+                            .set(self.here)
+                            .on_reset({
+                                let this = here.clone();
+                                move |_, cx| {
+                                    this.update(cx, |gallery, cx| {
+                                        gallery.here = false;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }
+                            }),
+                    ),
+                )
+                .child(div().flex().child(
+                    Button::quiet("g-set-here", "Change the value").on_click({
+                        let this = here.clone();
+                        move |_, _, cx| {
+                            this.update(cx, |gallery, cx| {
+                                gallery.here = true;
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    }),
+                ));
+
         let machine_marks = {
             let states = [
                 (MachineState::Here, "here", "this machine"),
@@ -699,6 +753,7 @@ impl Render for Gallery {
                             .flex_col()
                             .gap(px(18.))
                             .child(chips)
+                            .child(fields)
                             .child(machine_marks),
                     )
                     .child(
