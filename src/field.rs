@@ -16,7 +16,9 @@ use gpui_kit::{
     Window, div, px,
 };
 
+use crate::cut::tipped_when_cut;
 use crate::reveal::presence_of;
+use crate::space;
 use crate::theme::{Colours, palette};
 
 /// The style of a text field in the palette of now: its ink and placeholder, its selection and
@@ -57,6 +59,7 @@ pub struct Field {
     id: ElementId,
     label: SharedString,
     optional: bool,
+    trailing: Option<AnyElement>,
     control: AnyElement,
     hint: Option<SharedString>,
     hint_mono: bool,
@@ -76,6 +79,7 @@ impl Field {
             id: id.into(),
             label: label.into(),
             optional: false,
+            trailing: None,
             control: control.into_any_element(),
             hint: None,
             hint_mono: false,
@@ -87,6 +91,15 @@ impl Field {
     /// "optional", faint, after the label.
     pub fn optional(mut self) -> Self {
         self.optional = true;
+        self
+    }
+
+    /// `content` at the right end of the label line, on its baseline: a mark of where the value
+    /// comes from, its way back. The label gives way to it (it is cut with an ellipsis, and says
+    /// itself whole when cut) and the line keeps its height whatever it holds, so the control never
+    /// moves when it comes, changes or goes.
+    pub fn trailing(mut self, content: impl IntoElement) -> Self {
+        self.trailing = Some(content.into_any_element());
         self
     }
 
@@ -124,12 +137,25 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
 }
 
 impl RenderOnce for Field {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::typography::Type as _;
         let p = palette(cx);
+        let text = tipped_when_cut(
+            div()
+                .id(part(&self.id, "label-text"))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(self.label.clone()),
+            self.label.clone(),
+            window,
+            cx,
+        );
         let label = div()
             .id(part(&self.id, "label"))
-            .aria_label(self.label.clone())
+            .aria_label(self.label)
+            .min_w_0()
             .flex()
             .items_baseline()
             .gap(px(4.))
@@ -137,16 +163,28 @@ impl RenderOnce for Field {
             .line_height(px(18.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
-            .child(self.label)
+            .child(text)
             .when(self.optional, |d| {
                 d.child(
                     div()
+                        .flex_none()
                         .font_weight(FontWeight::NORMAL)
                         .text_color(p.faint)
                         .child("optional"),
                 )
             })
             .test_support();
+        // One line high whatever the trailing content is: the control below never moves.
+        let label = div()
+            .flex()
+            .items_baseline()
+            .gap(space::SM)
+            .h(px(18.))
+            .child(label)
+            .children(
+                self.trailing
+                    .map(|trailing| div().flex_none().ml_auto().child(trailing)),
+            );
         let hint = self.hint.map(|hint| {
             let line = div()
                 .id(part(&self.id, "hint"))
