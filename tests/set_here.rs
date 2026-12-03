@@ -4,8 +4,8 @@
 mod common;
 
 use common::{advance, count_redraws, init, pending_frames};
-use gpui_design_system::SetHere;
 use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::{SetHere, Tag};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, Styled,
@@ -178,5 +178,102 @@ fn with_reduced_motion_the_way_back_changes_ink_at_once(cx: &mut TestAppContext)
     cx.update(|_, cx| cx.set_reduce_motion(true));
     cx.update(|window, cx| window.hover("lang-reset", cx));
     advance(cx, std::time::Duration::from_millis(16));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+// ── With a tag: the line that sits on a field's label line ─────────────────────────────────────
+
+struct Tagged {
+    set: bool,
+}
+
+impl Render for Tagged {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(400.)).flex().justify_end().child(
+            SetHere::new("lang", div(), "", "Use the shared value")
+                .tag(Tag::new("lang-tag", "Shared"))
+                .set(self.set),
+        )
+    }
+}
+
+fn tagged(set: bool, cx: &mut TestAppContext) -> (Entity<Tagged>, &mut VisualTestContext) {
+    init(cx);
+    let (view, cx) = cx.add_window_view(move |_, _| Tagged { set });
+    cx.update(|window, cx| window.render_frame(cx));
+    (view, cx)
+}
+
+fn tag_left(cx: &mut VisualTestContext) -> Pixels {
+    cx.update(|window, _| window.find("lang-tag").bounds().left())
+}
+
+fn flip(view: &Entity<Tagged>, set: bool, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        view.update(cx, |tagged, cx| {
+            tagged.set = set;
+            cx.notify();
+        })
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+}
+
+#[gpui_kit::test]
+fn set_here_with_a_tag_slides_the_tag_when_its_way_back_comes_and_goes(cx: &mut TestAppContext) {
+    let (view, cx) = tagged(false, cx);
+    cx.update(|window, _| {
+        assert_eq!(window.find("lang-tag").label(), Some("Shared"));
+        assert!(window.try_find("lang-reset").is_none());
+    });
+    let alone = tag_left(cx);
+
+    flip(&view, true, cx);
+    advance(cx, PANEL / 3);
+    let part = tag_left(cx);
+    assert!(
+        part < alone,
+        "sliding left, not jumping: {part:?} < {alone:?}"
+    );
+    advance(cx, PANEL * 2);
+    let beside = tag_left(cx);
+    assert!(beside < part, "and all the way: {beside:?} < {part:?}");
+    cx.update(|window, _| {
+        let (tag, back) = (
+            window.find("lang-tag").bounds(),
+            window.find("lang-reset").bounds(),
+        );
+        assert!(tag.right() <= back.left(), "the tag is before its way back");
+        assert_eq!(back.right(), px(400.), "which ends the line");
+        assert_eq!(
+            window.find("lang-reset").label(),
+            Some("Use the shared value")
+        );
+    });
+    assert_eq!(pending_frames(cx), 0);
+
+    flip(&view, false, cx);
+    advance(cx, PANEL / 3);
+    let back_part = tag_left(cx);
+    assert!(
+        beside < back_part && back_part < alone,
+        "sliding back: {back_part:?}"
+    );
+    advance(cx, PANEL * 2);
+    assert_eq!(tag_left(cx), alone, "no jump at the end");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_tag_in_set_here_at_rest_draws_nothing_and_jumps_with_reduced_motion(cx: &mut TestAppContext) {
+    let (view, cx) = tagged(true, cx);
+    let redraws = count_redraws(&view, cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(redraws.get(), 0);
+    assert_eq!(pending_frames(cx), 0);
+
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let beside = tag_left(cx);
+    flip(&view, false, cx);
+    assert!(tag_left(cx) > beside, "gone at once");
     assert_eq!(pending_frames(cx), 0);
 }
