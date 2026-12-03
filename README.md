@@ -268,15 +268,21 @@ transfer that starts again has a new id. Once it is full the ring fades and shri
 longer drawn. A test finds it as `<id>`, its share and how far it is in through `seen` (`<id>` and
 `<id>-fold`).
 
-`Popover::new(id, trigger, content, cx)` is an entity: `trigger(open, toggle)` draws the element
-that opens it (a button whose click calls `toggle(window, cx)`), `content(window, cx)` any element
-the panel holds. The panel opens under the trigger, above it when the window has no room, lined up
-on its right edge unless `.align(Align::Start)`, as wide as its content (at most a menu's width),
-on the `LIST` layer, over a backdrop. It rises and fades in and fades out over `PANEL`. Escape, a
-click outside, or the trigger again close it; the focus goes into it as it opens and back to the
-trigger (`trigger_focus()`) as it closes. It is the list of the dropdowns and the "⋯" menu, placed
-and closed by the same code: its panel is `<id>-menu`, its backdrop `<id>-backdrop`. `open`,
-`close` and `toggle` take the window; `is_open` says where it is.
+`Popover::new(id, trigger, content, cx)` is an entity. `trigger(open, toggle, window, cx)` draws the
+element that opens it, on every frame, and may read the owner's state (a dot or a ring that follows
+an entity): a button given `.track_focus(toggle.focus())` and whose click calls
+`toggle.call(window, cx)`. `content(window, cx)` draws any element the panel holds, also on every
+frame. The panel opens under the trigger, above it when the window has no room, lined up on its
+right edge unless `.align(Align::Start)`, as wide as its content (at most a menu's width), on the
+`LIST` layer, over a backdrop. It rises and fades in and fades out over `PANEL`.
+
+The focus goes into the panel's content as it opens. Escape, a click outside, or the trigger again
+close it, and the focus goes back to the trigger button (`trigger_focus()`), so that Enter and
+Space press it again; closed by the owner's navigation (`dismiss_top_overlay`, the mouse's back and
+forward buttons) the focus is left where the owner put it. It is the list of the dropdowns and the
+"⋯" menu, placed and closed by the same code: its panel is `<id>-menu`, its backdrop
+`<id>-backdrop`, its content `<id>-content`. `open`, `close` (which returns the focus) and `toggle`
+take the window; `is_open` says where it is.
 
 ## A QR code
 

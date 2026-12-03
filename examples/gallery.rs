@@ -202,6 +202,25 @@ impl Render for DrawerContent {
     }
 }
 
+/// The kind of dot the popover's button carries.
+struct Said(DotKind);
+
+trait Cycle {
+    fn next(self) -> Self;
+}
+
+impl Cycle for DotKind {
+    fn next(self) -> Self {
+        match self {
+            DotKind::Needs => DotKind::Run,
+            DotKind::Run => DotKind::Ok,
+            DotKind::Ok => DotKind::Hollow,
+            DotKind::Hollow => DotKind::Ink,
+            DotKind::Ink => DotKind::Needs,
+        }
+    }
+}
+
 impl Gallery {
     fn new(
         drawer_open: bool,
@@ -257,18 +276,25 @@ impl Gallery {
             }
             drawer
         });
+        // What the popover's button says: its dot follows this, and the panel changes it.
+        let said = cx.new(|_| Said(DotKind::Needs));
+        let (shown, change) = (said.clone(), said);
         let popover = cx.new(|cx| {
             Popover::new(
                 "pop",
-                |open, toggle| {
+                move |open, toggle, _, cx| {
+                    let kind = shown.read(cx).0;
+                    let on = toggle.clone();
                     Button::icon("pop-trigger", Icon::Bell, "Notifications")
                         .tooltip_hidden(open)
-                        .badge(Badge::dot(DotKind::Needs))
-                        .on_click(move |_, window, cx| toggle(window, cx))
+                        .badge(Badge::dot(kind))
+                        .track_focus(toggle.focus())
+                        .on_click(move |_, window, cx| on.call(window, cx))
                         .into_any_element()
                 },
-                |_, cx| {
+                move |_, cx| {
                     let p = palette(cx);
+                    let change = change.clone();
                     div()
                         .p(px(10.))
                         .flex()
@@ -288,7 +314,14 @@ impl Gallery {
                                     Button::primary("pop-apply", "Apply now")
                                         .on_click(|_, _, _| {}),
                                 )
-                                .child(Button::quiet("pop-later", "Later").on_click(|_, _, _| {})),
+                                .child(Button::quiet("pop-later", "Next state").on_click(
+                                    move |_, _, cx| {
+                                        change.update(cx, |said, cx| {
+                                            said.0 = said.0.next();
+                                            cx.notify();
+                                        })
+                                    },
+                                )),
                         )
                         .into_any_element()
                 },
