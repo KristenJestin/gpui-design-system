@@ -50,12 +50,12 @@ impl Render for Rows {
     }
 }
 
-fn open<'a>(
+fn open(
     tie: Tie,
     at: Option<TieAt>,
     block: bool,
-    cx: &'a mut TestAppContext,
-) -> &'a mut VisualTestContext {
+    cx: &mut TestAppContext,
+) -> &mut VisualTestContext {
     init(cx);
     let (_, cx) = cx.add_window_view(move |_, _| Rows { tie, at, block });
     cx.update(|window, cx| window.render_frame(cx));
