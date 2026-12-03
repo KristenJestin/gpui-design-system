@@ -103,7 +103,7 @@ fn the_default_tie_keeps_today_s_geometry(cx: &mut TestAppContext) {
         near(turn.top(), 100.) && near(turn.bottom(), 100. + FIRST_LINE),
         "{turn:?}"
     );
-    assert!(near(below.left(), turn.left()) && near(below.top(), 100. + FIRST_LINE));
+    assert!(near(below.left(), f32::from(turn.left())) && near(below.top(), 100. + FIRST_LINE));
     assert_eq!(
         TieAt::default(),
         TieAt {
