@@ -11,10 +11,10 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, RenderOnce, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Task, TestSupportExt, Window, anchored, deferred,
-    div, point, px,
+    Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Task, TestSupportExt,
+    Window, anchored, deferred, div, point, px,
 };
 
 use crate::color::mix;
@@ -62,6 +62,7 @@ pub struct Button {
     tooltip_hidden: bool,
     badge: Option<Badge>,
     ring: Option<ProgressRing>,
+    focus: Option<FocusHandle>,
     full_width: bool,
     disabled: bool,
     chosen: Option<bool>,
@@ -81,6 +82,7 @@ impl Button {
             tooltip_hidden: false,
             badge: None,
             ring: None,
+            focus: None,
             full_width: false,
             disabled: false,
             chosen: None,
@@ -196,6 +198,13 @@ impl Button {
         self
     }
 
+    /// The button is what `focus` is on: it takes the focus by a click or the Tab key, and Enter
+    /// and Space press it.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
         self
@@ -289,6 +298,7 @@ impl RenderOnce for Button {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
+            .when_some(self.focus.as_ref(), |d, focus| d.track_focus(focus))
             .when_some(shadow, |d, shadow| {
                 d.child(
                     div()

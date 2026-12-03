@@ -285,6 +285,14 @@ impl RenderOnce for Dropdown {
     }
 }
 
+/// How a list is dismissed: by a click on its backdrop, and by a navigation (the mouse's back and
+/// forward buttons, the owner's own `dismiss_top_overlay`). For most lists they are one thing.
+#[derive(Clone)]
+pub(crate) struct Dismissal {
+    pub click: Handler,
+    pub navigate: Handler,
+}
+
 /// The list a button opens, drawn after everything else: below the button, or above it when the
 /// window has no room below, on the opaque card colour. With a `dismiss`, a backdrop over the
 /// whole window takes the click that closes it. `fade` is how far into view it is (1 at rest):
@@ -301,29 +309,51 @@ pub(crate) fn list_overlay(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    let dismissal = dismiss.map(|dismiss| Dismissal {
+        click: dismiss.clone(),
+        navigate: dismiss,
+    });
+    list_overlay_with(
+        id, trigger, align, width, items, dismissal, fade, window, cx,
+    )
+}
+
+/// [`list_overlay`] for a list that answers a click and a navigation differently.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn list_overlay_with(
+    id: &ElementId,
+    trigger: f32,
+    align: Align,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Dismissal>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let p = palette(cx);
     let viewport = window.viewport_size();
-    let panel_dismiss = dismiss.clone();
+    let panel_dismiss = dismiss.clone().map(|dismiss| dismiss.navigate);
     if let Some(dismiss) = dismiss.clone() {
         open_holding_overlay(
             ElementId::Name(format!("{}-menu", id_text(id)).into()),
-            move |window, cx| dismiss(window, cx),
+            move |window, cx| (dismiss.navigate)(window, cx),
             cx,
         );
     }
     let backdrop = dismiss.map(|dismiss| {
-        let on_navigate = dismiss.clone();
+        let (click, navigate) = (dismiss.click, dismiss.navigate);
         let backdrop = div()
             .id(ElementId::Name(format!("{}-backdrop", id_text(id)).into()))
             .w(viewport.width)
             .h(viewport.height)
             .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| click(window, cx))
             .test_support();
         anchored()
             .position(point(px(0.), px(0.)))
             .child(dismiss_on_navigate(backdrop, move |window, cx| {
-                on_navigate(window, cx)
+                navigate(window, cx)
             }))
     });
     let menu = ElementId::Name(format!("{}-menu", id_text(id)).into());

@@ -19,15 +19,33 @@ use gpui_kit::{
     IntoElement, ParentElement, Pixels, Render, Styled, TestSupportExt, Window, canvas, div, px,
 };
 
-use crate::dropdown::{Align, Handler, Width, list_overlay};
+use crate::dropdown::{Align, Dismissal, Handler, Width, list_overlay_with};
 use crate::ids::part;
 use crate::look::look;
 use crate::motion::{Motion, PANEL};
 
-/// What a trigger calls to open the popover when it is closed and close it when it is open.
-pub type Toggle = Rc<dyn Fn(&mut Window, &mut App)>;
+/// What a trigger is given: what opens the popover when it is closed and closes it when it is
+/// open, and the focus the trigger button keeps (`Button::track_focus`), where the focus goes back
+/// to as the popover closes.
+#[derive(Clone)]
+pub struct Toggle {
+    call: Rc<dyn Fn(&mut Window, &mut App)>,
+    focus: FocusHandle,
+}
 
-type Trigger = Box<dyn Fn(bool, Toggle) -> AnyElement>;
+impl Toggle {
+    /// Opens the popover, or closes it if it is open.
+    pub fn call(&self, window: &mut Window, cx: &mut App) {
+        (self.call)(window, cx)
+    }
+
+    /// The focus of the trigger button.
+    pub fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+}
+
+type Trigger = Box<dyn Fn(bool, Toggle, &mut Window, &mut App) -> AnyElement>;
 type Content = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 pub struct Popover {
@@ -44,15 +62,17 @@ pub struct Popover {
 }
 
 impl Popover {
-    /// A closed popover. `trigger` draws the element that opens it, given whether the popover is
-    /// open and the [`Toggle`] its click calls (a button that hides its tooltip while open:
-    /// `Button::icon(..).tooltip_hidden(open).on_click(move |_, w, cx| toggle(w, cx))`); `content`
-    /// draws what the panel holds, on every frame while it is open or closing. The panel is
+    /// A closed popover. `trigger` draws the element that opens it, on every frame, given whether
+    /// the popover is open, the [`Toggle`] its click calls, and the window and app to read the
+    /// owner's state from (a button with a dot that follows an entity, which hides its tooltip
+    /// while open: `Button::icon(..).tooltip_hidden(open).track_focus(toggle.focus())
+    /// .on_click(move |_, w, cx| toggle.call(w, cx))`); `content` draws what the panel holds, on
+    /// every frame while it is open or closing. The panel is
     /// `<id>-menu`, over `<id>-backdrop`, and how far it is in is noted in `seen` under
     /// `<id>-fade`.
     pub fn new(
         id: impl Into<ElementId>,
-        trigger: impl Fn(bool, Toggle) -> AnyElement + 'static,
+        trigger: impl Fn(bool, Toggle, &mut Window, &mut App) -> AnyElement + 'static,
         content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -91,20 +111,33 @@ impl Popover {
         self.open = true;
         let now = cx.background_executor().now();
         self.fade.animate(1.0, PANEL, now, cx.reduce_motion());
-        // Escape goes to the focused element: the popover takes the focus while it is open.
+        // Escape goes to the focused element: the content takes the focus while it is open.
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
+    /// Closes it and puts the focus back on the trigger button.
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shut(cx) {
+            window.focus(&self.trigger_focus, cx);
+        }
+    }
+
+    /// Closes it where the owner has taken the focus away, as a navigation does: the focus is
+    /// left alone.
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        self.shut(cx);
+    }
+
+    fn shut(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.open {
-            return;
+            return false;
         }
         self.open = false;
         let now = cx.background_executor().now();
         self.fade.animate(0.0, PANEL, now, cx.reduce_motion());
-        window.focus(&self.trigger_focus, cx);
         cx.notify();
+        true
     }
 
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -133,13 +166,16 @@ impl Render for Popover {
         crate::seen::note(&part(&self.id, "fade"), t);
 
         let popover = cx.entity().downgrade();
-        let toggle: Toggle = {
-            let popover = popover.clone();
-            Rc::new(move |window, cx| {
-                popover
-                    .update(cx, |popover, cx| popover.toggle(window, cx))
-                    .ok();
-            })
+        let toggle = Toggle {
+            call: {
+                let popover = popover.clone();
+                Rc::new(move |window, cx| {
+                    popover
+                        .update(cx, |popover, cx| popover.toggle(window, cx))
+                        .ok();
+                })
+            },
+            focus: self.trigger_focus.clone(),
         };
         let at = self.at.clone();
         let measure = canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
@@ -150,6 +186,37 @@ impl Render for Popover {
                 Arc::new(self.id.clone()),
                 "root".into(),
             ))
+            .relative()
+            .flex_none()
+            .child((self.trigger)(self.open, toggle, window, cx))
+            .child(measure);
+        if t == 0.0 && !self.open {
+            return root.test_support();
+        }
+        // While it closes, nothing is over the window to take a click. A click takes the focus
+        // back to the trigger; a navigation leaves it where the owner put it.
+        let dismiss = self.open.then(|| Dismissal {
+            click: {
+                let popover = popover.clone();
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    popover
+                        .update(cx, |popover, cx| popover.close(window, cx))
+                        .ok();
+                }) as Handler
+            },
+            navigate: Rc::new(move |_: &mut Window, cx: &mut App| {
+                popover.update(cx, |popover, cx| popover.leave(cx)).ok();
+            }),
+        });
+        let height = self.at.get().size.height;
+        let height = if height > px(0.) {
+            f32::from(height)
+        } else {
+            f32::from(look().sizes.icon_button)
+        };
+        // The content is where the focus goes, and where Escape is heard.
+        let panel = div()
+            .id(part(&self.id, "content"))
             .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
@@ -159,37 +226,9 @@ impl Render for Popover {
                     }
                 }),
             )
-            .relative()
-            .flex_none()
-            .child(
-                div()
-                    .id(ElementId::NamedChild(
-                        Arc::new(self.id.clone()),
-                        "trigger".into(),
-                    ))
-                    .track_focus(&self.trigger_focus)
-                    .child((self.trigger)(self.open, toggle)),
-            )
-            .child(measure);
-        if t == 0.0 && !self.open {
-            return root.test_support();
-        }
-        // While it closes, nothing is over the window to take a click.
-        let dismiss: Option<Handler> = self.open.then(|| {
-            Rc::new(move |window: &mut Window, cx: &mut App| {
-                popover
-                    .update(cx, |popover, cx| popover.close(window, cx))
-                    .ok();
-            }) as Handler
-        });
-        let height = self.at.get().size.height;
-        let height = if height > px(0.) {
-            f32::from(height)
-        } else {
-            f32::from(look().sizes.icon_button)
-        };
-        let panel = (self.content)(window, cx);
-        root.child(list_overlay(
+            .child((self.content)(window, cx))
+            .into_any_element();
+        root.child(list_overlay_with(
             &self.id,
             height,
             self.align,

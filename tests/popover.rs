@@ -1,6 +1,7 @@
 //! An anchored popover: a panel under (or above) a trigger, on the list layer, that rises and
 //! fades in over `PANEL`, fades out, closes on Escape, on a click outside and on the trigger
-//! again, takes the focus in and gives it back, and draws no frame at rest.
+//! again, takes the focus into its content and gives it back to the trigger button, and draws no
+//! frame at rest. Its trigger and its content read the owner's state.
 
 mod common;
 
@@ -9,12 +10,15 @@ use std::rc::Rc;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{PANEL, RISE};
-use gpui_design_system::{Align, Button, Icon, Popover, seen};
+use gpui_design_system::{
+    Align, Badge, Button, DotKind, Icon, Popover, ProgressRing, dismiss_top_overlay, palette, seen,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AnyElement, AppContext as _, Bounds, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, Render, Styled, TestAppContext, TestSupportExt as _,
-    VisualTestContext, Window, div, px, size,
+    AnyElement, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, Styled, TestAppContext,
+    TestSupportExt as _, VisualTestContext, Window, div, px, size,
 };
 
 /// A way to close the popover.
@@ -27,9 +31,19 @@ enum Place {
     Bottom,
 }
 
+/// What the owner keeps and both the trigger and the content read.
+struct State {
+    dot: Option<DotKind>,
+    share: f32,
+    /// How wide the content's bar is.
+    bar: f32,
+}
+
 struct Host {
     popover: Entity<Popover>,
     place: Place,
+    /// Somewhere else the focus can be, to see that a popover closed by a navigation leaves it.
+    other: FocusHandle,
 }
 
 impl Render for Host {
@@ -45,17 +59,30 @@ impl Render for Host {
             .child(spot.child(self.popover.clone()))
             .child(
                 div()
+                    .id("other")
+                    .track_focus(&self.other)
                     .ml(px(20.))
-                    .mt(px(200.))
+                    .mt(px(100.))
+                    .w(px(100.))
+                    .child("Other"),
+            )
+            .child(
+                div()
+                    .ml(px(20.))
+                    .mt(px(100.))
                     .w(px(100.))
                     .child(Button::quiet("elsewhere", "Elsewhere").on_click(|_, _, _| {})),
             )
     }
 }
 
-fn content(picked: Rc<Cell<usize>>) -> impl Fn(&mut Window, &mut gpui_kit::App) -> AnyElement {
-    move |_, _| {
+fn content(
+    state: Entity<State>,
+    picked: Rc<Cell<usize>>,
+) -> impl Fn(&mut Window, &mut gpui_kit::App) -> AnyElement {
+    move |_, cx| {
         let (a, b) = (picked.clone(), picked.clone());
+        let bar = state.read(cx).bar;
         div()
             .flex()
             .flex_col()
@@ -73,6 +100,7 @@ fn content(picked: Rc<Cell<usize>>) -> impl Fn(&mut Window, &mut gpui_kit::App) 
                     .child("It takes a moment to apply")
                     .test_support(),
             )
+            .child(div().id("bar").h(px(4.)).w(px(bar)).test_support())
             .child(
                 div()
                     .flex()
@@ -90,39 +118,68 @@ fn content(picked: Rc<Cell<usize>>) -> impl Fn(&mut Window, &mut gpui_kit::App) 
     }
 }
 
+struct Built {
+    popover: Entity<Popover>,
+    state: Entity<State>,
+    other: FocusHandle,
+}
+
 fn host(
     place: Place,
     picked: Rc<Cell<usize>>,
     cx: &mut TestAppContext,
-) -> (Entity<Popover>, &mut VisualTestContext) {
+) -> (Built, &mut VisualTestContext) {
     init(cx);
-    let popover = Rc::new(std::cell::RefCell::new(None));
-    let kept = popover.clone();
+    let kept = Rc::new(std::cell::RefCell::new(None));
+    let keep = kept.clone();
     let (_, cx) = cx.add_window_view(move |_, cx| {
-        let entity = cx.new(|cx| {
+        let state = cx.new(|_| State {
+            dot: None,
+            share: 0.0,
+            bar: 40.,
+        });
+        let read = state.clone();
+        let popover = cx.new(|cx| {
             Popover::new(
                 "pop",
-                |open, toggle| {
+                move |open, toggle, _, cx| {
+                    // The trigger reads the owner's state on every frame.
+                    let (dot, share) = {
+                        let state = read.read(cx);
+                        (state.dot, state.share)
+                    };
+                    let on = toggle.clone();
                     Button::icon("bell", Icon::Bell, "Notifications")
                         .tooltip_hidden(open)
-                        .on_click(move |_, window, cx| toggle(window, cx))
+                        .when_some(dot, |button, kind| button.badge(Badge::dot(kind)))
+                        .when(share > 0.0, |button| {
+                            button.ring(ProgressRing::new("pull", share))
+                        })
+                        .track_focus(toggle.focus())
+                        .on_click(move |_, window, cx| on.call(window, cx))
                         .into_any_element()
                 },
-                content(picked),
+                content(state.clone(), picked),
                 cx,
             )
             .align(Align::End)
         });
-        *kept.borrow_mut() = Some(entity.clone());
+        let other = cx.focus_handle();
+        *keep.borrow_mut() = Some(Built {
+            popover: popover.clone(),
+            state,
+            other: other.clone(),
+        });
         Host {
-            popover: entity,
+            popover,
             place,
+            other,
         }
     });
     cx.simulate_resize(size(px(600.), px(400.)));
     cx.update(|window, cx| window.render_frame(cx));
-    let popover = popover.borrow().clone().unwrap();
-    (popover, cx)
+    let built = kept.borrow_mut().take().unwrap();
+    (built, cx)
 }
 
 fn bounds(id: &str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
@@ -134,22 +191,35 @@ fn is_open(popover: &Entity<Popover>, cx: &mut VisualTestContext) -> bool {
     popover.read_with(cx, |popover, _| popover.is_open())
 }
 
-fn focused_in(popover: &Entity<Popover>, cx: &mut VisualTestContext) -> bool {
+/// Whether the focus is in the popover's content: on a handle that is the panel's, whose
+/// subtree does not hold the trigger.
+fn focused_in_content(popover: &Entity<Popover>, cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| {
-        popover
-            .read(cx)
-            .focus_handle(cx)
-            .contains_focused(window, cx)
+        let content = popover.read(cx).focus_handle(cx);
+        let trigger = popover.read(cx).trigger_focus();
+        content.contains_focused(window, cx) && !content.contains(&trigger, window)
     })
 }
 
+/// Whether the focus is on the trigger button itself (which Enter and Space press).
 fn focused_on_trigger(popover: &Entity<Popover>, cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| popover.read(cx).trigger_focus().is_focused(window))
 }
 
+fn change(built: &Built, f: impl FnOnce(&mut State), cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        built.state.update(cx, |state, cx| {
+            f(state);
+            cx.notify();
+        })
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+}
+
 #[gpui_kit::test]
 fn a_popover_opens_under_its_trigger_and_rises_in(cx: &mut TestAppContext) {
-    let (popover, cx) = host(Place::Top, Rc::default(), cx);
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let popover = built.popover;
     assert!(bounds("pop-menu", cx).is_none(), "closed, nothing is drawn");
     cx.update(|window, cx| window.click("bell", cx));
     assert!(is_open(&popover, cx));
@@ -181,7 +251,7 @@ fn a_popover_opens_under_its_trigger_and_rises_in(cx: &mut TestAppContext) {
         "from its content: {panel:?}"
     );
 
-    // Its content is the owner's, and the focus is in.
+    // Its content is the owner's.
     for id in ["line-a", "line-b", "apply", "later"] {
         let part = bounds(id, cx).unwrap();
         assert!(
@@ -189,13 +259,81 @@ fn a_popover_opens_under_its_trigger_and_rises_in(cx: &mut TestAppContext) {
             "{id} in {panel:?}"
         );
     }
-    assert!(focused_in(&popover, cx), "the focus went in");
+}
+
+#[gpui_kit::test]
+fn a_popover_takes_the_focus_into_its_content_and_gives_it_back_to_its_trigger_button(
+    cx: &mut TestAppContext,
+) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let popover = built.popover;
+
+    let closes: [(&str, Close); 3] = [
+        ("Escape", |cx| {
+            cx.update(|window, cx| window.press("escape", cx))
+        }),
+        ("a click outside", |cx| {
+            cx.update(|window, cx| window.click("elsewhere", cx))
+        }),
+        ("its trigger again", |cx| {
+            cx.update(|window, cx| window.click("bell", cx))
+        }),
+    ];
+    for (name, close) in closes {
+        cx.update(|window, cx| window.click("bell", cx));
+        advance(cx, PANEL * 2);
+        assert!(
+            focused_in_content(&popover, cx) && !focused_on_trigger(&popover, cx),
+            "the focus is in the content, not on the trigger, before {name}"
+        );
+        close(cx);
+        advance(cx, PANEL * 2);
+        assert!(!is_open(&popover, cx), "closed by {name}");
+        assert!(
+            focused_on_trigger(&popover, cx),
+            "the focus is on the trigger button after {name}"
+        );
+    }
+
+    // The button is what has it: Enter and Space press it, so they open the popover again.
+    for key in ["enter", "space"] {
+        cx.update(|window, cx| window.press(key, cx));
+        assert!(is_open(&popover, cx), "{key} on the trigger opens it");
+        advance(cx, PANEL * 2);
+        cx.update(|window, cx| window.press("escape", cx));
+        advance(cx, PANEL * 2);
+        assert!(!is_open(&popover, cx));
+    }
+}
+
+#[gpui_kit::test]
+fn a_popover_closed_by_a_navigation_leaves_the_focus_alone(cx: &mut TestAppContext) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let (popover, other) = (built.popover, built.other);
+    cx.update(|window, cx| window.click("bell", cx));
+    advance(cx, PANEL * 2);
+    // The owner moved the focus on, to somewhere else, as it navigates.
+    cx.update(|window, cx| window.focus(&other, cx));
+    assert!(cx.update(|window, _| other.is_focused(window)));
+
+    assert!(cx.update(|window, cx| dismiss_top_overlay(window, cx)));
+    assert!(!is_open(&popover, cx), "closed");
+    advance(cx, PANEL * 2);
+    assert!(
+        cx.update(|window, _| other.is_focused(window)),
+        "the focus stays where the owner put it"
+    );
+    assert!(
+        !focused_on_trigger(&popover, cx),
+        "not taken by the trigger"
+    );
 }
 
 #[gpui_kit::test]
 fn a_popover_closes_on_escape_outside_click_and_its_trigger(cx: &mut TestAppContext) {
     let picked = Rc::new(Cell::new(0));
-    let (popover, cx) = host(Place::Top, picked.clone(), cx);
+    let (built, cx) = host(Place::Top, picked.clone(), cx);
+    let popover = built.popover;
 
     let closes: [(&str, Close); 3] = [
         ("Escape", |cx| {
@@ -229,10 +367,6 @@ fn a_popover_closes_on_escape_outside_click_and_its_trigger(cx: &mut TestAppCont
         );
         advance(cx, PANEL * 2);
         assert!(bounds("pop-menu", cx).is_none(), "gone after {name}");
-        assert!(
-            focused_on_trigger(&popover, cx),
-            "the focus is back after {name}"
-        );
     }
     assert_eq!(picked.get(), 3, "the clicks inside reached the content");
 }
@@ -261,4 +395,74 @@ fn a_popover_redraws_nothing_at_rest(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.press("escape", cx));
     advance(cx, PANEL * 2);
     assert_eq!(pending_frames(cx), 0, "closed again");
+}
+
+#[gpui_kit::test]
+fn a_trigger_follows_the_state_of_its_owner(cx: &mut TestAppContext) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let p = cx.update(|_, cx| palette(cx));
+    assert!(bounds("bell-dot", cx).is_none(), "no state, no dot");
+    assert!(seen::seen("pull").is_none(), "and no ring");
+
+    // The dot follows an entity of the owner, popover closed.
+    change(&built, |state| state.dot = Some(DotKind::Needs), cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(seen::colour("bell-dot-fill"), Some(p.wait));
+    change(&built, |state| state.dot = Some(DotKind::Run), cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(seen::colour("bell-dot-fill"), Some(p.run), "it changed");
+
+    // So does the ring.
+    change(&built, |state| state.share = 0.3, cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(seen::seen("pull"), Some(0.3));
+    change(&built, |state| state.share = 0.7, cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(seen::seen("pull"), Some(0.7));
+
+    // Open, it still follows; and the dot still goes away.
+    cx.update(|window, cx| window.click("bell", cx));
+    advance(cx, PANEL * 2);
+    change(&built, |state| state.dot = Some(DotKind::Ok), cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(seen::colour("bell-dot-fill"), Some(p.ok), "while open");
+    change(&built, |state| state.dot = None, cx);
+    advance(cx, PANEL * 2);
+    assert!(bounds("bell-dot", cx).is_none(), "gone");
+    assert_eq!(pending_frames(cx), 0, "and at rest");
+}
+
+#[gpui_kit::test]
+fn the_content_shows_what_changes_while_it_is_open(cx: &mut TestAppContext) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    cx.update(|window, cx| window.click("bell", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(bounds("bar", cx).unwrap().size.width, px(40.));
+
+    change(&built, |state| state.bar = 90., cx);
+    advance(cx, PANEL);
+    assert_eq!(
+        bounds("bar", cx).unwrap().size.width,
+        px(90.),
+        "the content read the entity again"
+    );
+    assert_eq!(pending_frames(cx), 0, "and rests");
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_popover_jumps(cx: &mut TestAppContext) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let popover = built.popover;
+
+    cx.update(|window, cx| window.click("bell", cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(seen::seen("pop-fade"), Some(1.0), "in at once");
+    let (panel, trigger) = (bounds("pop-menu", cx).unwrap(), bounds("bell", cx).unwrap());
+    assert!(panel.top() - trigger.bottom() < px(12.), "and in place");
+
+    cx.update(|window, cx| window.press("escape", cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(!is_open(&popover, cx));
+    assert!(bounds("pop-menu", cx).is_none(), "gone at once");
 }

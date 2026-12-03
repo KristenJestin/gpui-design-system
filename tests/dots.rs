@@ -6,8 +6,8 @@ mod common;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{Badge, Button, DotKind, Icon, palette, seen};
-use gpui_kit::test::TestWindowExt;
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Bounds, Context, Entity, Hsla, IntoElement, ParentElement, Pixels, Render, Styled,
     TestAppContext, VisualTestContext, Window, div, px,
@@ -19,11 +19,13 @@ struct Host {
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().p(px(20.)).child(div().w(px(28.)).child(
-            // A dot that is left out fades out: the button is not told it is gone.
-            Button::icon("bell", Icon::Bell, "Notifications")
-                .when_some(self.dot, |button, kind| button.badge(Badge::dot(kind))),
-        ))
+        div().size_full().p(px(20.)).child(
+            div().w(px(28.)).child(
+                // A dot that is left out fades out: the button is not told it is gone.
+                Button::icon("bell", Icon::Bell, "Notifications")
+                    .when_some(self.dot, |button, kind| button.badge(Badge::dot(kind))),
+            ),
+        )
     }
 }
 
