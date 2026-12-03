@@ -277,3 +277,54 @@ fn a_tag_in_set_here_at_rest_draws_nothing_and_jumps_with_reduced_motion(cx: &mu
     assert!(tag_left(cx) > beside, "gone at once");
     assert_eq!(pending_frames(cx), 0);
 }
+
+/// What the way back shows of itself, with the room before it: the line's end less the tag's.
+fn back_width(cx: &mut VisualTestContext) -> Pixels {
+    cx.update(|window, _| px(400.) - window.find("lang-tag").bounds().right())
+}
+
+#[gpui_kit::test]
+fn the_way_back_of_a_tagged_set_here_grows_in_steps_to_its_width(cx: &mut TestAppContext) {
+    let (view, cx) = tagged(true, cx);
+    let whole = back_width(cx);
+    assert!(whole > px(40.), "a real width: {whole:?}");
+
+    flip(&view, false, cx);
+    advance(cx, PANEL * 2);
+    flip(&view, true, cx);
+    let step = std::time::Duration::from_millis(16);
+    let mut seen = vec![back_width(cx)];
+    for _ in 0..(PANEL.as_millis() as u64 / 16 + 4) {
+        advance(cx, step);
+        seen.push(back_width(cx));
+    }
+    let share = whole / 4.;
+    for pair in seen.windows(2) {
+        assert!(
+            pair[0] <= pair[1] && pair[1] - pair[0] <= share,
+            "grows in steps, never jumps: {seen:?}"
+        );
+    }
+    assert!(
+        seen.iter().any(|w| *w > px(2.) && *w < whole - px(2.)),
+        "takes in-between values: {seen:?}"
+    );
+    assert_eq!(*seen.last().unwrap(), whole, "and ends at its width");
+
+    flip(&view, false, cx);
+    let mut seen = vec![back_width(cx)];
+    for _ in 0..(PANEL.as_millis() as u64 / 16 + 4) {
+        advance(cx, step);
+        seen.push(back_width(cx));
+    }
+    for pair in seen.windows(2) {
+        assert!(
+            pair[1] <= pair[0] && pair[0] - pair[1] <= share,
+            "shrinks in steps, never jumps: {seen:?}"
+        );
+    }
+    assert!(
+        seen.iter().any(|w| *w > px(2.) && *w < whole - px(2.)),
+        "takes in-between values: {seen:?}"
+    );
+}
