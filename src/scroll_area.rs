@@ -1,0 +1,106 @@
+//! `ScrollArea`: a column of rows that grows with them up to a maximum height, then scrolls
+//! inside it, a thin bar on its right side saying how far it is scrolled and how much it shows.
+//! Under the maximum it is as tall as its rows, with no bar and no empty space; its height follows
+//! the rows as they unfold and fold away (their own `Item`s). The bar fades in when the rows
+//! outgrow the area and out when they fit again, over [`HOVER`].
+//!
+//! The screen keeps the [`ScrollHandle`], so that the place is kept across renders. Its parts, for
+//! a test: the area `<id>`, the scrolling column `<id>-scroll`, the bar `<id>-scrollbar` (how far
+//! it is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows.
+
+use gpui_kit::{
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+};
+
+use crate::ids::part;
+use crate::interact::fade;
+use crate::look::{Shaped as _, Surface};
+use crate::motion::HOVER;
+use crate::seen;
+use crate::theme::palette;
+
+/// The bar's width.
+const BAR: Pixels = px(4.);
+/// The shortest the bar gets, however long the rows.
+const BAR_MIN: Pixels = px(16.);
+
+#[derive(IntoElement)]
+pub struct ScrollArea {
+    id: ElementId,
+    scroll: ScrollHandle,
+    max_height: Pixels,
+    rows: Vec<AnyElement>,
+}
+
+impl ScrollArea {
+    /// The area `id`, at most `max_height` tall, scrolled by `scroll`.
+    pub fn new(id: impl Into<ElementId>, scroll: &ScrollHandle, max_height: Pixels) -> Self {
+        Self {
+            id: id.into(),
+            scroll: scroll.clone(),
+            max_height,
+            rows: Vec::new(),
+        }
+    }
+}
+
+impl ParentElement for ScrollArea {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.rows.extend(elements);
+    }
+}
+
+impl RenderOnce for ScrollArea {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = palette(cx);
+        let bar_id = part(&self.id, "scrollbar");
+        // The handle says what the last layout measured: when it changed, one more frame draws
+        // the bar for it, and nothing is drawn again once it holds still.
+        let height = self.scroll.bounds().size.height;
+        let max = self.scroll.max_offset().y.max(px(0.));
+        let measured = window.use_keyed_state(part(&self.id, "measured"), cx, |_, _| None);
+        if *measured.read(cx) != Some((height, max)) {
+            measured.update(cx, |last, _| *last = Some((height, max)));
+            window.request_animation_frame();
+        }
+        let shown = fade(bar_id.clone(), max > px(0.), HOVER, window, cx);
+        seen::note(&bar_id, shown);
+        let bar = (shown > 0.0 && height > px(0.)).then(|| {
+            let whole = height + max;
+            let length = (height * (height / whole)).max(BAR_MIN).min(height);
+            let scrolled = (-self.scroll.offset().y).clamp(px(0.), max);
+            let top = if max > px(0.) {
+                (height - length) * (scrolled / max)
+            } else {
+                px(0.)
+            };
+            div()
+                .id(bar_id)
+                .absolute()
+                .top(top)
+                .right_0()
+                .w(BAR)
+                .h(length)
+                .surface(Surface::full().fill(p.faint.opacity(0.5 * shown)))
+                .test_support()
+        });
+        div()
+            .id(self.id.clone())
+            .relative()
+            .w_full()
+            .child(
+                div()
+                    .id(part(&self.id, "scroll"))
+                    .flex()
+                    .flex_col()
+                    .max_h(self.max_height)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(self.rows)
+                    .test_support(),
+            )
+            .children(bar)
+            .test_support()
+    }
+}
