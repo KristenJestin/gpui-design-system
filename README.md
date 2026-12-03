@@ -284,6 +284,20 @@ forward buttons) the focus is left where the owner put it. It is the list of the
 `<id>-backdrop`, its content `<id>-content`. `open`, `close` (which returns the focus) and `toggle`
 take the window; `is_open` says where it is.
 
+## A list that scrolls past a height
+
+`ScrollArea::new(id, &scroll, max_height)` holds rows (it is a parent: `.children(..)`, each row in
+its `Item` when they come from a `Listing`). Under `max_height` it is as tall as its rows, with no
+bar and no empty space; past it, it stops there and scrolls inside, a thin bar on its right side
+saying how far it is scrolled and how much it shows. Its height follows its rows as they unfold and
+fold away. The screen keeps the `ScrollHandle`, so that the place is kept across renders.
+
+The bar fades in over `HOVER` when the rows outgrow the area, and out when they fit again. It
+follows what the previous layout measured: an area that opens already overflowing fades its bar in
+on its first frames, as one whose rows grow past the maximum does. It takes no pointer: the wheel
+and the trackpad scroll the area. A test finds the area as `<id>`, its scrolling column as
+`<id>-scroll` and the bar as `<id>-scrollbar` (drawn only while it shows, how far through `seen`).
+
 ## A QR code
 
 `QrCode::new(id, text, label)` draws the QR code of `text` (a link, a pairing code): near-black

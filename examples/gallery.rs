@@ -18,16 +18,16 @@ use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, Corners, DotKind, Drawer, Field, Fold,
     Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize, Piece,
-    Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, SetHere, Shadow, Side, Sizes, Tag,
-    Token, TokenField, TokenLook, TokenText, TreeRow, Type, enter, follow_theme, icon, meta,
-    palette, section_label, tree_children, typography,
+    Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, SetHere, Shadow, Side,
+    Sizes, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, enter, follow_theme, icon,
+    meta, palette, section_label, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
-    IntoElement, ParentElement, Render, SharedString, Styled, Window, WindowBounds, WindowOptions,
-    div, hsla, px, size,
+    IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled, Window, WindowBounds,
+    WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -122,6 +122,8 @@ struct Gallery {
     /// Whether the name is set here, over the one it would inherit.
     here: bool,
     picked: Vec<SharedString>,
+    /// Where the list of the scroll area is scrolled.
+    scroll: ScrollHandle,
 }
 
 /// What the chip picker offers: a key, a label and the line under it.
@@ -357,6 +359,7 @@ impl Gallery {
             name_input,
             here: true,
             picked: vec!["database".into(), "cache".into()],
+            scroll: ScrollHandle::new(),
             thinking,
             open_fold,
             shut_fold,
@@ -825,6 +828,18 @@ impl Render for Gallery {
                 )
                 .children(sizes.map(|(size, px_size)| row(size, px_size)))
         };
+        // Twelve rows in an area of at most five: it scrolls, its bar on its right side.
+        let scroll_area = panel("Scroll area", cx).child(
+            ScrollArea::new("g-scroll", &self.scroll, px(5. * 24.)).children((1..=12).map(|n| {
+                div()
+                    .h(px(24.))
+                    .flex()
+                    .items_center()
+                    .text_color(p.mute)
+                    .child(format!("Row {n}"))
+                    .into_any_element()
+            })),
+        );
         let qr_code = panel("QR code", cx).child(
             QrCode::new(
                 "g-qr",
@@ -854,6 +869,7 @@ impl Render for Gallery {
                             .gap(px(18.))
                             .child(type_sample)
                             .child(inline_tokens)
+                            .child(scroll_area)
                             .child(qr_code),
                     )
                     .child(

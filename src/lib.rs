@@ -50,6 +50,7 @@ pub mod reorder;
 pub mod reveal;
 pub mod ring;
 pub mod rows;
+pub mod scroll_area;
 pub mod search_field;
 pub mod seen;
 pub mod segmented;
@@ -119,6 +120,7 @@ pub use rows::{
     ListCard, ListRow, Tie, TreeRow, meta, section_label, tie_below_id, tie_id, tie_through_id,
     tie_turn_id, toggle_id, tree_children, tree_tie, turning,
 };
+pub use scroll_area::ScrollArea;
 pub use search_field::SearchField;
 pub use segmented::Segmented;
 pub use select::{Select, SelectOption, Tone};

@@ -10,6 +10,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
@@ -44,6 +45,7 @@ pub struct Group {
     sentence: Option<SharedString>,
     open: bool,
     gap: f32,
+    header_height: Option<Pixels>,
     on_toggle: Option<OnToggle>,
     select: Option<Select>,
     rows: Vec<AnyElement>,
@@ -63,6 +65,7 @@ impl Group {
             sentence: None,
             open: true,
             gap: 0.0,
+            header_height: None,
             on_toggle: None,
             select: None,
             rows: Vec::new(),
@@ -72,6 +75,13 @@ impl Group {
     /// The gap the parent flex puts between its children, which comes and goes with the group.
     pub fn gap(mut self, gap: Pixels) -> Self {
         self.gap = f32::from(gap);
+        self
+    }
+
+    /// The header's height, its line in the middle: a heading among others of that height (a
+    /// side panel's). By default it is as tall as its line and its padding.
+    pub fn header_height(mut self, height: Pixels) -> Self {
+        self.header_height = Some(height);
         self
     }
 
@@ -121,6 +131,7 @@ impl RenderOnce for Group {
             sentence,
             open,
             gap,
+            header_height,
             on_toggle,
             select,
             rows,
@@ -131,6 +142,7 @@ impl RenderOnce for Group {
             title,
             sentence,
             open,
+            header_height,
             on_toggle,
             select,
             rows,
@@ -150,6 +162,7 @@ struct Shown {
     title: SharedString,
     sentence: Option<SharedString>,
     open: bool,
+    header_height: Option<Pixels>,
     on_toggle: Option<OnToggle>,
     select: Option<Select>,
     rows: Vec<AnyElement>,
@@ -165,8 +178,10 @@ impl RenderOnce for Shown {
             .aria_expanded(open)
             .w_full()
             .px(space::SM)
-            .pt(space::SM)
-            .pb(space::XS)
+            .map(|header| match self.header_height {
+                Some(height) => header.h(height),
+                None => header.pt(space::SM).pb(space::XS),
+            })
             .flex()
             .items_center()
             .gap(space::SM)

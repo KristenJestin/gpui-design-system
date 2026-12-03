@@ -428,3 +428,37 @@ fn a_group_without_a_tick_draws_none(cx: &mut TestAppContext) {
     let (_, cx) = host(&[("a", "asked")], false, cx);
     assert!(!shown("asked-pick", cx));
 }
+
+/// One group whose header is given its height, as a side panel's headings have one.
+struct Tall;
+
+impl Render for Tall {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(300.)).child(
+            Group::new("tall", "Tall", 1)
+                .header_height(px(32.))
+                .child(div().h(px(ROW))),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn a_group_header_takes_the_height_it_is_given(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Tall);
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL * 2);
+    let (header, title) = cx.update(|window, _| {
+        (
+            window.find("tall").bounds(),
+            window.find("tall-title").bounds(),
+        )
+    });
+    assert_eq!(f32::from(header.size.height), 32.);
+    assert_eq!(
+        header.center().y,
+        title.center().y,
+        "its line in the middle of it"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
