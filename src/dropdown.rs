@@ -342,13 +342,13 @@ pub(crate) fn list_overlay_with(
         );
     }
     let backdrop = dismiss.map(|dismiss| {
-        let (click, navigate) = (dismiss.click, dismiss.navigate);
+        let (dismiss, navigate) = (dismiss.click, dismiss.navigate);
         let backdrop = div()
             .id(ElementId::Name(format!("{}-backdrop", id_text(id)).into()))
             .w(viewport.width)
             .h(viewport.height)
             .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| click(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))
             .test_support();
         anchored()
             .position(point(px(0.), px(0.)))
