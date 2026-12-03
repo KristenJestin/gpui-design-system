@@ -5,13 +5,13 @@
 //! little over [`PANEL`], and is not drawn after. At rest nothing is redrawn, and with reduced
 //! motion the arc jumps and the ring is gone at once.
 //!
-//! A path has no arc of its own: the ring is a polygon of many sides, drawn on a canvas.
+//! The ring is drawn on a canvas, as elliptical arcs of a path, a quarter turn at most each.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Path,
     PathBuilder, Pixels, Point, Styled, TestSupportExt, Window, canvas, div, point, px,
 };
 
@@ -21,8 +21,6 @@ use crate::theme::palette;
 /// How thick the ring is, and how far it keeps from the button's edge.
 const STROKE: f32 = 1.5;
 const MARGIN: f32 = 1.0;
-/// How many sides a whole turn has.
-const SIDES: usize = 48;
 /// How much of its size the ring keeps once folded.
 const FOLDED: f32 = 0.8;
 
@@ -99,7 +97,7 @@ pub(crate) fn ring(ring: ProgressRing, window: &mut Window, cx: &mut App) -> Opt
     }
     crate::seen::note(&ring.id, share);
     crate::seen::note(&crate::ids::part(&ring.id, "fold"), shown);
-    let (track, arc) = (p.line2.opacity(shown), p.acc.opacity(shown));
+    let (track, ink) = (p.line2.opacity(shown), p.acc.opacity(shown));
     Some(
         div()
             .id(ring.id)
@@ -110,7 +108,7 @@ pub(crate) fn ring(ring: ProgressRing, window: &mut Window, cx: &mut App) -> Opt
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, (), window, _| paint(bounds, share, shown, track, arc, window),
+                    move |bounds, (), window, _| paint(bounds, share, shown, track, ink, window),
                 )
                 .size_full(),
             )
@@ -124,12 +122,25 @@ fn paint(
     share: f32,
     shown: f32,
     track: Hsla,
-    arc: Hsla,
+    arc_colour: Hsla,
     window: &mut Window,
 ) {
     let side = f32::from(bounds.size.width.min(bounds.size.height));
     let radius = (side / 2.0 - STROKE / 2.0 - MARGIN) * (FOLDED + (1.0 - FOLDED) * shown);
     let centre = bounds.center();
+    // The track is the whole ring; the arc lies on it from the top, clockwise.
+    if let Some(path) = arc(centre, radius, 1.0) {
+        window.paint_path(path, track);
+    }
+    if share > 0.0
+        && let Some(path) = arc(centre, radius, share)
+    {
+        window.paint_path(path, arc_colour);
+    }
+}
+
+/// The stroke of `turn` of a circle (0 to 1), from the top, clockwise.
+fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path<Pixels>> {
     let at = |turn: f32| -> Point<Pixels> {
         let angle = -FRAC_PI_2 + TAU * turn;
         point(
@@ -137,27 +148,53 @@ fn paint(
             centre.y + px(radius * angle.sin()),
         )
     };
-    // The track is the whole ring; the arc lies on it from the top, clockwise.
-    let mut whole = PathBuilder::stroke(px(STROKE));
-    whole.add_polygon(
-        &(0..SIDES)
-            .map(|i| at(i as f32 / SIDES as f32))
-            .collect::<Vec<_>>(),
-        true,
-    );
-    if let Ok(path) = whole.build() {
-        window.paint_path(path, track);
+    let mut path = PathBuilder::stroke(px(STROKE));
+    path.move_to(at(0.0));
+    // A sweep of more than half a turn is ambiguous to an arc with two ends: it goes in steps.
+    let steps = (turn * 4.0).ceil().max(1.0) as usize;
+    for step in 1..=steps {
+        let to = if step == steps {
+            turn
+        } else {
+            turn * step as f32 / steps as f32
+        };
+        path.arc_to(point(px(radius), px(radius)), px(0.), false, true, at(to));
     }
-    if share <= 0.0 {
-        return;
+    path.build().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far from the circle the farthest point of the stroke is.
+    fn off_the_circle(path: &Path<Pixels>, centre: Point<Pixels>, radius: f32) -> f32 {
+        path.vertices
+            .iter()
+            .map(|vertex| {
+                let (dx, dy) = (
+                    f32::from(vertex.xy_position.x - centre.x),
+                    f32::from(vertex.xy_position.y - centre.y),
+                );
+                (dx.hypot(dy) - radius).abs()
+            })
+            .fold(0.0, f32::max)
     }
-    let sides = ((SIDES as f32 * share).ceil() as usize).max(2);
-    let mut filled = PathBuilder::stroke(px(STROKE));
-    filled.move_to(at(0.0));
-    for i in 1..=sides {
-        filled.line_to(at(share * i as f32 / sides as f32));
-    }
-    if let Ok(path) = filled.build() {
-        window.paint_path(path, arc);
+
+    #[test]
+    fn an_arc_runs_clockwise_from_the_top_on_the_circle() {
+        let centre = point(px(50.), px(50.));
+        // An arc bulging the wrong way would leave the circle between its ends.
+        for turn in [0.25, 0.5, 0.75, 1.0] {
+            let path = arc(centre, 10., turn).unwrap();
+            let off = off_the_circle(&path, centre, 10.);
+            assert!(off <= STROKE, "{turn} of a turn is {off} off the circle");
+        }
+        // A quarter turn runs from the top to the right: nothing left of the centre nor below.
+        let quarter = arc(centre, 10., 0.25).unwrap().bounds;
+        let slack = px(STROKE);
+        assert!(quarter.left() >= px(50.) - slack, "{quarter:?}");
+        assert!(quarter.bottom() <= px(50.) + slack, "{quarter:?}");
+        assert!(quarter.right() >= px(60.) - slack && quarter.top() <= px(40.) + slack);
     }
 }
