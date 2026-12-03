@@ -169,7 +169,9 @@ fn on_the_label_line(
         .pl(space::SM)
         .child(back)
         .child(measure);
-    let outer = div().flex_none();
+    // A flex box, so the way back keeps its own width inside the clamped one: a block would hand it
+    // the clamped width, and it would measure (and unfold to) a few pixels.
+    let outer = div().flex().flex_none();
     if set && !at.running {
         return line.child(outer.child(whole)).into_any_element();
     }
