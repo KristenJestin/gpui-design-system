@@ -2,7 +2,9 @@
 //! inside it, a thin bar on its right side saying how far it is scrolled and how much it shows.
 //! Under the maximum it is as tall as its rows, with no bar and no empty space; its height follows
 //! the rows as they unfold and fold away (their own `Item`s). The bar fades in when the rows
-//! outgrow the area and out when they fit again, over [`HOVER`].
+//! outgrow the area and out when they fit again, over [`HOVER`]. The bar follows what the
+//! previous layout measured: an area that opens already overflowing has no bar on its first frame
+//! and fades it in on the next ones, as one whose rows grow past the maximum does.
 //!
 //! The screen keeps the [`ScrollHandle`], so that the place is kept across renders. Its parts, for
 //! a test: the area `<id>`, the scrolling column `<id>-scroll`, the bar `<id>-scrollbar` (how far
