@@ -263,7 +263,7 @@ impl Gallery {
                 |open, toggle| {
                     Button::icon("pop-trigger", Icon::Bell, "Notifications")
                         .tooltip_hidden(open)
-                        .with_badge(Some(Badge::dot(DotKind::Needs)))
+                        .badge(Badge::dot(DotKind::Needs))
                         .on_click(move |_, window, cx| toggle(window, cx))
                         .into_any_element()
                 },
@@ -439,7 +439,7 @@ impl Render for Gallery {
                         ]
                         .map(|(name, kind)| {
                             Button::icon(format!("dot-{name}"), Icon::Bell, format!("A {name} dot"))
-                                .with_badge(Some(Badge::dot(kind)))
+                                .badge(Badge::dot(kind))
                         }),
                     )
                     .child(

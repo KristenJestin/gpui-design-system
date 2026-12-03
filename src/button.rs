@@ -61,8 +61,6 @@ pub struct Button {
     tooltip: Option<SharedString>,
     tooltip_hidden: bool,
     badge: Option<Badge>,
-    /// The badge is given on every frame, `None` included: a dot that is gone fades out.
-    badge_tracked: bool,
     ring: Option<ProgressRing>,
     full_width: bool,
     disabled: bool,
@@ -82,7 +80,6 @@ impl Button {
             tooltip: None,
             tooltip_hidden: false,
             badge: None,
-            badge_tracked: false,
             ring: None,
             full_width: false,
             disabled: false,
@@ -196,14 +193,6 @@ impl Button {
     /// A ring around the button that fills with a share.
     pub fn ring(mut self, ring: ProgressRing) -> Self {
         self.ring = Some(ring);
-        self
-    }
-
-    /// A badge that may be absent: built on every frame with `None` when there is none, a dot
-    /// that goes away folds out instead of vanishing.
-    pub fn with_badge(mut self, badge: Option<Badge>) -> Self {
-        self.badge = badge;
-        self.badge_tracked = true;
         self
     }
 
@@ -381,9 +370,8 @@ impl RenderOnce for Button {
                     .child(badge),
             );
         }
-        if (kind.is_some() || self.badge_tracked)
-            && let Some(dot) = crate::dot::dot(&self.id, kind, window, cx)
-        {
+        // Always asked, with no dot too: one that is left out of a frame folds away.
+        if let Some(dot) = crate::dot::dot(&self.id, kind, window, cx) {
             button = button.child(
                 div()
                     .absolute()
@@ -456,8 +444,8 @@ impl Badge {
     }
 
     /// An 8 px dot on the button's corner, of `kind`: it says a state without a word. On a
-    /// button it scales and fades in, and cross-fades when its kind changes; to see it fade out
-    /// too, give the button `with_badge(None)` instead of leaving the badge out.
+    /// button it scales and fades in, cross-fades when its kind changes, and fades out when the
+    /// button is built without it.
     pub fn dot(kind: DotKind) -> Self {
         Self {
             face: Face::Dot(kind),

@@ -258,9 +258,8 @@ An icon button says a state without a word, and opens a small panel with that st
 `Button::icon(..).badge(Badge::dot(kind))` puts an 8 px dot on the button's corner. `DotKind` is
 `Run`, `Ok`, `Needs` (the colour of what waits for the user) and `Ink`, filled in a colour of the
 palette, or `Hollow`, a ring of the text colour with nothing inside. The dot scales and fades in
-over `PANEL`, and cross-fades to another kind (filled to hollow included) over the same. To see it
-fade out as well, give the button `.with_badge(Option<Badge>)` on every frame, `None` included: a
-badge that is left out is gone at once. A test finds it as `<button>-dot`, its two colours as
+over `PANEL`, cross-fades to another kind (filled to hollow included) over the same, and fades out
+when the button is built without it. A test finds it as `<button>-dot`, its two colours as
 `<button>-dot-fill` and `<button>-dot-ring` (`seen::colour`).
 
 `Button::icon(..).ring(ProgressRing::new(id, share))` draws a thin ring around the button that
