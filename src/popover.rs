@@ -24,12 +24,14 @@ use crate::ids::part;
 use crate::look::look;
 use crate::motion::{Motion, PANEL};
 
+type Call = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// What a trigger is given: what opens the popover when it is closed and closes it when it is
 /// open, and the focus the trigger button keeps (`Button::track_focus`), where the focus goes back
 /// to as the popover closes.
 #[derive(Clone)]
 pub struct Toggle {
-    call: Rc<dyn Fn(&mut Window, &mut App)>,
+    call: Call,
     focus: FocusHandle,
 }
 

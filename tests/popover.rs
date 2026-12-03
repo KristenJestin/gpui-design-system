@@ -316,7 +316,7 @@ fn a_popover_closed_by_a_navigation_leaves_the_focus_alone(cx: &mut TestAppConte
     cx.update(|window, cx| window.focus(&other, cx));
     assert!(cx.update(|window, _| other.is_focused(window)));
 
-    assert!(cx.update(|window, cx| dismiss_top_overlay(window, cx)));
+    assert!(cx.update(dismiss_top_overlay));
     assert!(!is_open(&popover, cx), "closed");
     advance(cx, PANEL * 2);
     assert!(
