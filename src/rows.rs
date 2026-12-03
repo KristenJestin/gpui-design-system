@@ -495,7 +495,7 @@ pub fn tree_tie_at(
     shown: f32,
     at: &TieAt,
     cx: &App,
-) -> impl IntoElement {
+) -> AnyElement {
     let ink = at.ink(cx);
     let row = row.into();
     crate::seen::note_colour(&tie_id(row.clone()), ink);
@@ -532,6 +532,7 @@ pub fn tree_tie_at(
             )
         })
         .test_support()
+        .into_any_element()
 }
 
 /// The lines that go on past a block between the rows of a tree, one that is no row of it (what
@@ -542,7 +543,7 @@ pub fn tree_through(
     through: &[bool],
     at: &TieAt,
     cx: &App,
-) -> impl IntoElement {
+) -> AnyElement {
     let ink = at.ink(cx);
     let block = block.into();
     crate::seen::note_colour(&tie_id(block.clone()), ink);
@@ -555,6 +556,7 @@ pub fn tree_through(
         .w_full()
         .children(through_lines(&block, through, at, ink))
         .test_support()
+        .into_any_element()
 }
 
 /// A line of the connector at `x`, from the top of its block to its bottom.
@@ -569,12 +571,7 @@ fn tie_line(x: f32, ink: Hsla) -> Div {
 }
 
 /// The lines of the levels of `through` that go on past `row`.
-fn through_lines(
-    row: &ElementId,
-    through: &[bool],
-    at: &TieAt,
-    ink: Hsla,
-) -> Vec<gpui_kit::Stateful<Div>> {
+fn through_lines(row: &ElementId, through: &[bool], at: &TieAt, ink: Hsla) -> Vec<AnyElement> {
     through
         .iter()
         .enumerate()
@@ -583,6 +580,7 @@ fn through_lines(
             tie_line(at.x(level), ink)
                 .id(tie_through_id(row.clone(), level))
                 .test_support()
+                .into_any_element()
         })
         .collect()
 }
