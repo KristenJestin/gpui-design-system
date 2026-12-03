@@ -153,3 +153,25 @@ fn a_dot_redraws_nothing_at_rest(cx: &mut TestAppContext) {
     advance(cx, PANEL * 2);
     assert_eq!(pending_frames(cx), 0, "a dot that has gone");
 }
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_dot_jumps(cx: &mut TestAppContext) {
+    let (view, cx) = host(None, cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let p = cx.update(|_, cx| palette(cx));
+
+    show(&view, Some(DotKind::Run), cx);
+    assert_eq!(seen::seen("bell-dot"), Some(1.0), "in at once");
+    assert_eq!(bounds("bell-dot", cx).unwrap().size.width, px(8.));
+    assert_eq!(fill(), p.run);
+
+    // Another kind, filled or hollow: the colours are there at once.
+    show(&view, Some(DotKind::Ok), cx);
+    assert_eq!(fill(), p.ok);
+    show(&view, Some(DotKind::Hollow), cx);
+    assert_eq!((fill().a, ring()), (0.0, p.text));
+
+    show(&view, None, cx);
+    assert!(bounds("bell-dot", cx).is_none(), "gone at once");
+    assert_eq!(pending_frames(cx), 0);
+}

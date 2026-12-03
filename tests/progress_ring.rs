@@ -118,3 +118,21 @@ fn a_progress_ring_redraws_nothing_at_rest(cx: &mut TestAppContext) {
     advance(cx, PANEL * 4);
     assert_eq!(pending_frames(cx), 0, "a ring that has folded away");
 }
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_progress_ring_jumps(cx: &mut TestAppContext) {
+    let (view, cx) = host(0.2, cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+
+    read(&view, 0.8, cx);
+    assert_eq!(shown(), 0.8, "the arc is at its share at once");
+    assert_eq!(pending_frames(cx), 0, "with nothing to animate");
+
+    read(&view, 1.0, cx);
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(
+        bounds("transfer", cx).is_none(),
+        "and the ring is gone at once"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
