@@ -116,8 +116,9 @@ pub use reveal::{
 };
 pub use ring::ProgressRing;
 pub use rows::{
-    ListCard, ListRow, Tie, TreeRow, meta, section_label, tie_below_id, tie_id, tie_through_id,
-    tie_turn_id, toggle_id, tree_children, tree_tie, turning,
+    ListCard, ListRow, Tie, TieAt, TreeRow, meta, section_label, tie_below_id, tie_id,
+    tie_through_id, tie_turn_id, toggle_id, tree_children, tree_through, tree_tie, tree_tie_at,
+    turning,
 };
 pub use search_field::SearchField;
 pub use segmented::Segmented;
