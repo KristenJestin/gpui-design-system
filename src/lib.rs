@@ -17,6 +17,7 @@ pub mod confirm;
 pub mod cut;
 pub mod diff;
 pub mod disclosure;
+pub mod dot;
 pub mod drawer;
 pub mod dropdown;
 pub mod field;
@@ -41,11 +42,13 @@ pub mod omarchy;
 pub mod page;
 pub mod pager;
 pub mod path;
+pub mod popover;
 pub mod progress;
 pub mod qr_code;
 pub mod radio;
 pub mod reorder;
 pub mod reveal;
+pub mod ring;
 pub mod rows;
 pub mod search_field;
 pub mod seen;
@@ -78,6 +81,7 @@ pub use confirm::Confirm;
 pub use cut::{QUOTED_CHARS, quoted, quoted_title, tipped_when_cut};
 pub use diff::{DiffLine, DiffLines};
 pub use disclosure::Disclosure;
+pub use dot::DotKind;
 pub use drawer::{Drawer, Side};
 pub use dropdown::{Align, Dropdown, MenuItem};
 pub use field::{Field, StyledField, field_style, follow_theme};
@@ -101,6 +105,7 @@ pub use model_choice::{Chosen, ModelChoice, ModelEntry, ModelPicker};
 pub use page::{EmptyLine, PageHeader, Section};
 pub use pager::{Dots, Sliding, sliding};
 pub use path::path_line;
+pub use popover::Popover;
 pub use progress::Progress;
 pub use qr_code::QrCode;
 pub use radio::RadioChoices;
@@ -109,6 +114,7 @@ pub use reveal::{
     Changing, Fold, Growing, Presence, PresenceOf, PulsingLabel, changed, changing, enter,
     fold_frame, growing, presence, presence_of,
 };
+pub use ring::ProgressRing;
 pub use rows::{
     ListCard, ListRow, Tie, TreeRow, meta, section_label, tie_below_id, tie_id, tie_through_id,
     tie_turn_id, toggle_id, tree_children, tree_tie, turning,

@@ -2,7 +2,7 @@
 //! pointer to be seen, so the page can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--menu]
+//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--menu] [--popover]
 //! ```
 //!
 //! The theme is chosen as an application's is: the desktop's when the kit has a source for this
@@ -10,17 +10,17 @@
 //! `/etc/os-release`), the kit's own look otherwise. `--drawer` shows the right drawer open.
 //! `--pixel` draws the kit in a pixel look: notched corners, a 2 px border, a hard shadow, a
 //! 4 px grid, the controls' words in the mono face. `--menu` puts the caret in the chip picker's
-//! field, which opens its menu.
+//! field, which opens its menu. `--popover` opens the popover under its button.
 
 use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Badge, Button, Card, ChipOption, ChipPicker, Corners, Drawer, Field, Fold, Fonts, Icon, Icons,
-    Identity, ListRow, Look, MachineMark, MachineState, MarkSize, Piece, PulsingLabel, QrCode,
-    RemovableChip, SetHere, Shadow, Side, Sizes, Tag, Token, TokenField, TokenLook, TokenText,
-    TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, tree_children,
-    typography,
+    Align, Badge, Button, Card, ChipOption, ChipPicker, Corners, DotKind, Drawer, Field, Fold,
+    Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize, Piece,
+    Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, SetHere, Shadow, Side, Sizes, Tag,
+    Token, TokenField, TokenLook, TokenText, TreeRow, Type, enter, follow_theme, icon, meta,
+    palette, section_label, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -34,6 +34,7 @@ fn main() {
     let mut os_release = None;
     let mut drawer = false;
     let mut menu = false;
+    let mut popover = false;
     let mut look = Look::default();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -41,6 +42,7 @@ fn main() {
             "--os-release" => os_release = Some(PathBuf::from(args.next().expect("a path"))),
             "--drawer" => drawer = true,
             "--menu" => menu = true,
+            "--popover" => popover = true,
             "--pixel" => look = pixel(),
             other => panic!("unknown argument {other}"),
         }
@@ -53,7 +55,7 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| Gallery::new(drawer, menu, window, cx))
+            cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
         })
         .expect("a window");
     });
@@ -113,6 +115,7 @@ struct Gallery {
     open_fold: Entity<Fold>,
     shut_fold: Entity<Fold>,
     drawer: Entity<Drawer>,
+    popover: Entity<Popover>,
     draft: Entity<TokenField>,
     picker_input: Entity<InputState>,
     name_input: Entity<InputState>,
@@ -199,8 +202,33 @@ impl Render for DrawerContent {
     }
 }
 
+/// The kind of dot the popover's button carries.
+struct Said(DotKind);
+
+trait Cycle {
+    fn next(self) -> Self;
+}
+
+impl Cycle for DotKind {
+    fn next(self) -> Self {
+        match self {
+            DotKind::Needs => DotKind::Run,
+            DotKind::Run => DotKind::Ok,
+            DotKind::Ok => DotKind::Hollow,
+            DotKind::Hollow => DotKind::Ink,
+            DotKind::Ink => DotKind::Needs,
+        }
+    }
+}
+
 impl Gallery {
-    fn new(drawer_open: bool, menu: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        drawer_open: bool,
+        menu: bool,
+        popover_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let member = |name, model, doing, mark, state| Member {
             name,
             model,
@@ -248,6 +276,62 @@ impl Gallery {
             }
             drawer
         });
+        // What the popover's button says: its dot follows this, and the panel changes it.
+        let said = cx.new(|_| Said(DotKind::Needs));
+        let (shown, change) = (said.clone(), said);
+        let popover = cx.new(|cx| {
+            Popover::new(
+                "pop",
+                move |open, toggle, _, cx| {
+                    let kind = shown.read(cx).0;
+                    let on = toggle.clone();
+                    Button::icon("pop-trigger", Icon::Bell, "Notifications")
+                        .tooltip_hidden(open)
+                        .badge(Badge::dot(kind))
+                        .track_focus(toggle.focus())
+                        .on_click(move |_, window, cx| on.call(window, cx))
+                        .into_any_element()
+                },
+                move |_, cx| {
+                    let p = palette(cx);
+                    let change = change.clone();
+                    div()
+                        .p(px(10.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(div().text_color(p.text).child("Something is ready"))
+                        .child(
+                            div()
+                                .text_color(p.mute)
+                                .child("Apply it now, or leave it for later."),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .child(
+                                    Button::primary("pop-apply", "Apply now")
+                                        .on_click(|_, _, _| {}),
+                                )
+                                .child(Button::quiet("pop-later", "Next state").on_click(
+                                    move |_, _, cx| {
+                                        change.update(cx, |said, cx| {
+                                            said.0 = said.0.next();
+                                            cx.notify();
+                                        })
+                                    },
+                                )),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            )
+            .align(Align::Start)
+        });
+        if popover_open {
+            popover.update(cx, |popover, cx| popover.open(window, cx));
+        }
         let draft = cx.new(|cx| {
             let mut field = TokenField::new("draft", window, cx);
             field.set_value(draft(), window, cx).expect("a valid draft");
@@ -277,6 +361,7 @@ impl Gallery {
             open_fold,
             shut_fold,
             drawer,
+            popover,
             draft,
         }
     }
@@ -370,6 +455,31 @@ impl Render for Gallery {
                         "Open the folder in your editor".into(),
                         cx,
                     ))),
+            )
+            .child(
+                // A dot of each kind, a ring at 40 %, and a popover under its button.
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .children(
+                        [
+                            ("run", DotKind::Run),
+                            ("ok", DotKind::Ok),
+                            ("needs", DotKind::Needs),
+                            ("ink", DotKind::Ink),
+                            ("hollow", DotKind::Hollow),
+                        ]
+                        .map(|(name, kind)| {
+                            Button::icon(format!("dot-{name}"), Icon::Bell, format!("A {name} dot"))
+                                .badge(Badge::dot(kind))
+                        }),
+                    )
+                    .child(
+                        Button::icon("ring-button", Icon::Bell, "A download at 40 %")
+                            .ring(ProgressRing::new("ring-gallery", 0.4)),
+                    )
+                    .child(self.popover.clone()),
             )
             .child(
                 div().flex().gap(px(10.)).children(

@@ -251,6 +251,39 @@ missing: its ink fades to the faint one (and back when it is enabled again), it 
 no click, and its second line says `reason` in place of a detail. A "⋯" menu that offers what
 cannot be done now is clearer than one that hides it.
 
+## A dot, a ring and a popover on an icon button
+
+An icon button says a state without a word, and opens a small panel with that state's actions.
+
+`Button::icon(..).badge(Badge::dot(kind))` puts an 8 px dot on the button's corner. `DotKind` is
+`Run`, `Ok`, `Needs` (the colour of what waits for the user) and `Ink`, filled in a colour of the
+palette, or `Hollow`, a ring of the text colour with nothing inside. The dot scales and fades in
+over `PANEL`, cross-fades to another kind (filled to hollow included) over the same, and fades out
+when the button is built without it. A test finds it as `<button>-dot`, its two colours as
+`<button>-dot-fill` and `<button>-dot-ring` (`seen::colour`).
+
+`Button::icon(..).ring(ProgressRing::new(id, share))` draws a thin ring around the button that
+fills with the share (0 to 1), easing to each new one over `PANEL` and never going back; a
+transfer that starts again has a new id. Once it is full the ring fades and shrinks away and is no
+longer drawn. A test finds it as `<id>`, its share and how far it is in through `seen` (`<id>` and
+`<id>-fold`).
+
+`Popover::new(id, trigger, content, cx)` is an entity. `trigger(open, toggle, window, cx)` draws the
+element that opens it, on every frame, and may read the owner's state (a dot or a ring that follows
+an entity): a button given `.track_focus(toggle.focus())` and whose click calls
+`toggle.call(window, cx)`. `content(window, cx)` draws any element the panel holds, also on every
+frame. The panel opens under the trigger, above it when the window has no room, lined up on its
+right edge unless `.align(Align::Start)`, as wide as its content (at most a menu's width), on the
+`LIST` layer, over a backdrop. It rises and fades in and fades out over `PANEL`.
+
+The focus goes into the panel's content as it opens. Escape, a click outside, or the trigger again
+close it, and the focus goes back to the trigger button (`trigger_focus()`), so that Enter and
+Space press it again; closed by the owner's navigation (`dismiss_top_overlay`, the mouse's back and
+forward buttons) the focus is left where the owner put it. It is the list of the dropdowns and the
+"⋯" menu, placed and closed by the same code: its panel is `<id>-menu`, its backdrop
+`<id>-backdrop`, its content `<id>-content`. `open`, `close` (which returns the focus) and `toggle`
+take the window; `is_open` says where it is.
+
 ## A QR code
 
 `QrCode::new(id, text, label)` draws the QR code of `text` (a link, a pairing code): near-black

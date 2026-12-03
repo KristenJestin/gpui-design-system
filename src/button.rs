@@ -11,18 +11,20 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, RenderOnce, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Task, TestSupportExt, Window, anchored, deferred,
-    div, point, px,
+    Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Task, TestSupportExt,
+    Window, anchored, deferred, div, point, px,
 };
 
 use crate::color::mix;
+use crate::dot::DotKind;
 use crate::icons::{Icon, icon};
 use crate::interact::{choose, fade, feel, wire_with};
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
+use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
 use crate::typography::Type;
@@ -59,6 +61,8 @@ pub struct Button {
     tooltip: Option<SharedString>,
     tooltip_hidden: bool,
     badge: Option<Badge>,
+    ring: Option<ProgressRing>,
+    focus: Option<FocusHandle>,
     full_width: bool,
     disabled: bool,
     chosen: Option<bool>,
@@ -77,6 +81,8 @@ impl Button {
             tooltip: None,
             tooltip_hidden: false,
             badge: None,
+            ring: None,
+            focus: None,
             full_width: false,
             disabled: false,
             chosen: None,
@@ -186,6 +192,19 @@ impl Button {
         self
     }
 
+    /// A ring around the button that fills with a share.
+    pub fn ring(mut self, ring: ProgressRing) -> Self {
+        self.ring = Some(ring);
+        self
+    }
+
+    /// The button is what `focus` is on: it takes the focus by a click or the Tab key, and Enter
+    /// and Space press it.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
         self
@@ -279,6 +298,7 @@ impl RenderOnce for Button {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
+            .when_some(self.focus.as_ref(), |d, focus| d.track_focus(focus))
             .when_some(shadow, |d, shadow| {
                 d.child(
                     div()
@@ -313,6 +333,12 @@ impl RenderOnce for Button {
         if self.full_width {
             button = button.w_full();
         }
+        if let Some(ring) = self
+            .ring
+            .and_then(|ring| crate::ring::ring(ring, window, cx))
+        {
+            button = button.child(ring);
+        }
         if let Some(glyph) = self.icon {
             let size = match self.kind {
                 ButtonKind::Icon => 15.,
@@ -339,13 +365,29 @@ impl RenderOnce for Button {
                     .test_support(),
             );
         }
-        if let Some(badge) = self.badge {
+        let (badge, kind) = match self.badge {
+            Some(Badge {
+                face: Face::Dot(kind),
+            }) => (None, Some(kind)),
+            badge => (badge, None),
+        };
+        if let Some(badge) = badge {
             button = button.child(
                 div()
                     .absolute()
                     .top(px(1.) + dy)
                     .right(px(0.) - dx)
                     .child(badge),
+            );
+        }
+        // Always asked, with no dot too: one that is left out of a frame folds away.
+        if let Some(dot) = crate::dot::dot(&self.id, kind, window, cx) {
+            button = button.child(
+                div()
+                    .absolute()
+                    .top(px(crate::dot::INSET) + dy)
+                    .right(px(crate::dot::INSET) - dx)
+                    .child(dot),
             );
         }
         // GPUI places its own tooltip under the pointer, in front of the element it describes:
@@ -389,24 +431,45 @@ use gpui_kit::prelude::FluentBuilder as _;
 /// Amber, because it only ever counts what waits for the user.
 #[derive(IntoElement, Clone)]
 pub struct Badge {
-    text: SharedString,
+    face: Face,
+}
+
+#[derive(Clone)]
+enum Face {
+    Text(SharedString),
+    Dot(DotKind),
 }
 
 impl Badge {
     pub fn count(n: usize) -> Self {
         Self {
-            text: n.to_string().into(),
+            face: Face::Text(n.to_string().into()),
         }
     }
 
     pub fn alert() -> Self {
-        Self { text: "!".into() }
+        Self {
+            face: Face::Text("!".into()),
+        }
+    }
+
+    /// An 8 px dot on the button's corner, of `kind`: it says a state without a word. On a
+    /// button it scales and fades in, cross-fades when its kind changes, and fades out when the
+    /// button is built without it.
+    pub fn dot(kind: DotKind) -> Self {
+        Self {
+            face: Face::Dot(kind),
+        }
     }
 }
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
+        let text = match self.face {
+            Face::Text(text) => text,
+            Face::Dot(kind) => return crate::dot::still(kind, p).into_any_element(),
+        };
         div()
             .min_w(px(14.))
             .h(px(14.))
@@ -418,7 +481,8 @@ impl RenderOnce for Badge {
             .font_weight(FontWeight::SEMIBOLD)
             .flex()
             .justify_center()
-            .child(self.text)
+            .child(text)
+            .into_any_element()
     }
 }
 
