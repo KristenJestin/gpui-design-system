@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use crate::color::mix;
+use crate::dot::DotKind;
 use crate::icons::{Icon, icon};
 use crate::interact::{choose, fade, feel, wire_with};
 use crate::layer;
@@ -59,6 +60,8 @@ pub struct Button {
     tooltip: Option<SharedString>,
     tooltip_hidden: bool,
     badge: Option<Badge>,
+    /// The badge is given on every frame, `None` included: a dot that is gone fades out.
+    badge_tracked: bool,
     full_width: bool,
     disabled: bool,
     chosen: Option<bool>,
@@ -77,6 +80,7 @@ impl Button {
             tooltip: None,
             tooltip_hidden: false,
             badge: None,
+            badge_tracked: false,
             full_width: false,
             disabled: false,
             chosen: None,
@@ -183,6 +187,14 @@ impl Button {
 
     pub fn badge(mut self, badge: Badge) -> Self {
         self.badge = Some(badge);
+        self
+    }
+
+    /// A badge that may be absent: built on every frame with `None` when there is none, a dot
+    /// that goes away folds out instead of vanishing.
+    pub fn with_badge(mut self, badge: Option<Badge>) -> Self {
+        self.badge = badge;
+        self.badge_tracked = true;
         self
     }
 
@@ -339,13 +351,30 @@ impl RenderOnce for Button {
                     .test_support(),
             );
         }
-        if let Some(badge) = self.badge {
+        let (badge, kind) = match self.badge {
+            Some(Badge {
+                face: Face::Dot(kind),
+            }) => (None, Some(kind)),
+            badge => (badge, None),
+        };
+        if let Some(badge) = badge {
             button = button.child(
                 div()
                     .absolute()
                     .top(px(1.) + dy)
                     .right(px(0.) - dx)
                     .child(badge),
+            );
+        }
+        if (kind.is_some() || self.badge_tracked)
+            && let Some(dot) = crate::dot::dot(&self.id, kind, window, cx)
+        {
+            button = button.child(
+                div()
+                    .absolute()
+                    .top(px(crate::dot::INSET) + dy)
+                    .right(px(crate::dot::INSET) - dx)
+                    .child(dot),
             );
         }
         // GPUI places its own tooltip under the pointer, in front of the element it describes:
@@ -389,24 +418,45 @@ use gpui_kit::prelude::FluentBuilder as _;
 /// Amber, because it only ever counts what waits for the user.
 #[derive(IntoElement, Clone)]
 pub struct Badge {
-    text: SharedString,
+    face: Face,
+}
+
+#[derive(Clone)]
+enum Face {
+    Text(SharedString),
+    Dot(DotKind),
 }
 
 impl Badge {
     pub fn count(n: usize) -> Self {
         Self {
-            text: n.to_string().into(),
+            face: Face::Text(n.to_string().into()),
         }
     }
 
     pub fn alert() -> Self {
-        Self { text: "!".into() }
+        Self {
+            face: Face::Text("!".into()),
+        }
+    }
+
+    /// An 8 px dot on the button's corner, of `kind`: it says a state without a word. On a
+    /// button it scales and fades in, and cross-fades when its kind changes; to see it fade out
+    /// too, give the button `with_badge(None)` instead of leaving the badge out.
+    pub fn dot(kind: DotKind) -> Self {
+        Self {
+            face: Face::Dot(kind),
+        }
     }
 }
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
+        let text = match self.face {
+            Face::Text(text) => text,
+            Face::Dot(kind) => return crate::dot::still(kind, p).into_any_element(),
+        };
         div()
             .min_w(px(14.))
             .h(px(14.))
@@ -418,7 +468,8 @@ impl RenderOnce for Badge {
             .font_weight(FontWeight::SEMIBOLD)
             .flex()
             .justify_center()
-            .child(self.text)
+            .child(text)
+            .into_any_element()
     }
 }
 
