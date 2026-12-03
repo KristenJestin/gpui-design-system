@@ -47,6 +47,7 @@ pub mod qr_code;
 pub mod radio;
 pub mod reorder;
 pub mod reveal;
+pub mod ring;
 pub mod rows;
 pub mod search_field;
 pub mod seen;
@@ -111,6 +112,7 @@ pub use reveal::{
     Changing, Fold, Growing, Presence, PresenceOf, PulsingLabel, changed, changing, enter,
     fold_frame, growing, presence, presence_of,
 };
+pub use ring::ProgressRing;
 pub use rows::{
     ListCard, ListRow, Tie, TreeRow, meta, section_label, tie_below_id, tie_id, tie_through_id,
     tie_turn_id, toggle_id, tree_children, tree_tie, turning,

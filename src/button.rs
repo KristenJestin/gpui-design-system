@@ -24,6 +24,7 @@ use crate::interact::{choose, fade, feel, wire_with};
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
+use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
 use crate::typography::Type;
@@ -62,6 +63,7 @@ pub struct Button {
     badge: Option<Badge>,
     /// The badge is given on every frame, `None` included: a dot that is gone fades out.
     badge_tracked: bool,
+    ring: Option<ProgressRing>,
     full_width: bool,
     disabled: bool,
     chosen: Option<bool>,
@@ -81,6 +83,7 @@ impl Button {
             tooltip_hidden: false,
             badge: None,
             badge_tracked: false,
+            ring: None,
             full_width: false,
             disabled: false,
             chosen: None,
@@ -187,6 +190,12 @@ impl Button {
 
     pub fn badge(mut self, badge: Badge) -> Self {
         self.badge = Some(badge);
+        self
+    }
+
+    /// A ring around the button that fills with a share.
+    pub fn ring(mut self, ring: ProgressRing) -> Self {
+        self.ring = Some(ring);
         self
     }
 
@@ -324,6 +333,12 @@ impl RenderOnce for Button {
         };
         if self.full_width {
             button = button.w_full();
+        }
+        if let Some(ring) = self
+            .ring
+            .and_then(|ring| crate::ring::ring(ring, window, cx))
+        {
+            button = button.child(ring);
         }
         if let Some(glyph) = self.icon {
             let size = match self.kind {
