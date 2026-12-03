@@ -79,14 +79,13 @@ fn bounds(id: &'static str, cx: &mut VisualTestContext) -> gpui_kit::Bounds<Pixe
 #[gpui_kit::test]
 fn a_field_s_trailing_content_sits_on_its_label_line(cx: &mut TestAppContext) {
     let (_, cx) = open(300., SHORT, Trailing::Mark, cx);
-    let (label, mark, input, field) = (
+    let (label, mark, input) = (
         bounds("name-label", cx),
         bounds("mark", cx),
         bounds("name-input", cx),
-        bounds("name", cx),
     );
     assert!(mark.left() >= label.right(), "after the label, not over it");
-    assert_eq!(mark.right(), field.right(), "at the right end of the line");
+    assert_eq!(mark.right(), input.right(), "at the right end of the line");
     assert!(
         mark.top() < label.bottom() && mark.bottom() > label.top(),
         "on the label's line: {mark:?} / {label:?}"
@@ -98,10 +97,10 @@ fn a_field_s_trailing_content_sits_on_its_label_line(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_long_label_is_cut_before_the_trailing_content_never_under_it(cx: &mut TestAppContext) {
     let (_, cx) = open(240., LONG, Trailing::Mark, cx);
-    let (label, mark, field) = (
+    let (label, mark, input) = (
         bounds("name-label", cx),
         bounds("mark", cx),
-        bounds("name", cx),
+        bounds("name-input", cx),
     );
     assert!(
         label.right() <= mark.left(),
@@ -109,7 +108,7 @@ fn a_long_label_is_cut_before_the_trailing_content_never_under_it(cx: &mut TestA
     );
     assert_eq!(
         mark.right(),
-        field.right(),
+        input.right(),
         "the trailing content keeps its room"
     );
     assert_eq!(mark.size.width, px(90.), "whole, not squeezed");
