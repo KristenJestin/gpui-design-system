@@ -336,7 +336,9 @@ fn a_right_click_on_another_row_opens_its_menu_instead(cx: &mut TestAppContext) 
     right_click("row", point(px(40.), px(10.)), cx);
     assert!(open(&view, cx));
     let header = bounds("list-group-g-header", cx);
-    let at = header.origin + point(px(60.), px(12.));
+    // Left of the open list, which hangs over the heading.
+    let at = header.origin + point(px(10.), px(12.));
+    assert!(at.x < bounds("row-menu-menu", cx).left(), "outside the list");
     cx.update(|window, cx| {
         window.click_with_options(
             "row-menu-backdrop",
