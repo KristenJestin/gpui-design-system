@@ -38,7 +38,7 @@ use gpui_kit::{
 use crate::color::mix;
 use crate::ids::part;
 use crate::interact::{fade, hoverable};
-use crate::look::{Shaped as _, Surface};
+use crate::look::{Shaped as _, Side, Surface};
 use crate::menu::{Menu, with_menu};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::reveal::presence;
@@ -1324,8 +1324,7 @@ impl RenderOnce for Reorderable {
                             .id(rule_id)
                             .flex_1()
                             .min_w_0()
-                            .h(px(1.))
-                            .bg(p.line)
+                            .edge(Side::Top, p.line)
                             .test_support(),
                     )
                     .child(slot.test_support())
