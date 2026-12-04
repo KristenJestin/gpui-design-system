@@ -5,7 +5,8 @@ mod common;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::{ReorderGroup, Reorderable};
+use gpui_design_system::{ReorderGroup, Reorderable, palette, seen};
+use gpui_kit::Hsla;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
@@ -525,6 +526,128 @@ fn a_group_folds_and_unfolds_with_its_count_and_its_mark(cx: &mut TestAppContext
     assert_eq!(said(&view, cx)[1], "toggle g true");
     advance(cx, PANEL * 2);
     assert_eq!(top("a", cx), a);
+    assert!(!shown("mark-g", cx));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+fn ink(id: &str) -> Hsla {
+    seen::colour(id.to_owned()).unwrap_or_else(|| panic!("{id} was drawn in a colour"))
+}
+
+fn near(a: Hsla, b: Hsla) -> bool {
+    (a.h - b.h).abs() < 0.01
+        && (a.s - b.s).abs() < 0.01
+        && (a.l - b.l).abs() < 0.01
+        && (a.a - b.a).abs() < 0.01
+}
+
+#[gpui_kit::test]
+fn a_group_heading_is_a_divider_with_its_name_and_count(cx: &mut TestAppContext) {
+    let (_, cx) = host(
+        &[("g", true, &["x", "y"]), ("h", true, &["z"])],
+        &[],
+        false,
+        cx,
+    );
+    let group = bounds("list-group-h", cx);
+    let header = bounds("list-group-h-header", cx);
+    assert_eq!(header.size.height, px(26.), "the heading is 26 px high");
+    assert_eq!(header.top() - group.top(), px(6.), "with 6 px above it");
+
+    // In order: the chevron, the name, the rule that fills the row, the mark's slot, the count.
+    let chevron = bounds("list-group-h-chevron", cx);
+    let title = bounds("list-group-h-title", cx);
+    let rule = bounds("list-group-h-rule", cx);
+    let slot = bounds("list-group-h-mark-slot", cx);
+    let count = bounds("list-group-h-count", cx);
+    assert!(
+        chevron.right() <= title.left(),
+        "{chevron:?} then {title:?}"
+    );
+    assert!(title.right() < rule.left(), "{title:?} then {rule:?}");
+    assert!(rule.right() <= slot.left(), "{rule:?} then {slot:?}");
+    assert!(slot.right() <= count.left(), "{slot:?} then {count:?}");
+    assert_eq!(rule.size.height, px(1.), "the rule is a 1 px line");
+    assert!(
+        rule.size.width > header.size.width / 2.,
+        "it fills the rest of the row: {rule:?} in {header:?}"
+    );
+    assert_eq!(slot.size.width, px(14.), "the mark has a fixed slot");
+    assert!(
+        header.right() - count.right() <= px(8.),
+        "the count sits at the right end: {count:?} in {header:?}"
+    );
+    let label = cx.update(|window, _| window.find("list-group-h-title").label().map(str::to_owned));
+    assert_eq!(label.as_deref(), Some("H"), "the name as given");
+
+    let p = cx.update(|_, cx| palette(cx));
+    assert!(
+        near(ink("list-group-h-chevron"), p.faint),
+        "the chevron is faint"
+    );
+    assert!(near(ink("list-group-h-title"), p.mute), "the name is muted");
+    assert!(
+        near(ink("list-group-h-count"), p.faint),
+        "the count is faint"
+    );
+    assert!(near(ink("list-group-h-rule"), p.line), "the rule is a line");
+}
+
+#[gpui_kit::test]
+fn a_group_heading_s_ink_goes_to_the_text_colour_on_hover_over_the_hover_time(
+    cx: &mut TestAppContext,
+) {
+    let (_, cx) = host(&[("g", true, &["x"])], &[], false, cx);
+    let p = cx.update(|_, cx| palette(cx));
+    cx.update(|window, cx| window.hover("list-group-g-header", cx));
+    advance(cx, HOVER / 3);
+    let mid = ink("list-group-g-title");
+    assert!(
+        !near(mid, p.mute) && !near(mid, p.text),
+        "the name's ink fades: {mid:?}"
+    );
+    advance(cx, HOVER * 2);
+    assert!(near(ink("list-group-g-title"), p.text));
+    assert!(near(ink("list-group-g-chevron"), p.text));
+    assert!(near(ink("list-group-g-count"), p.text));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_folded_group_shows_its_mark_in_its_slot_without_moving_its_name(cx: &mut TestAppContext) {
+    let (_, cx) = host(&[("g", true, &["x"])], &[], false, cx);
+    let (title, count) = (
+        bounds("list-group-g-title", cx),
+        bounds("list-group-g-count", cx),
+    );
+    assert!(!shown("mark-g", cx));
+
+    cx.update(|window, cx| window.click("list-group-g-header", cx));
+    advance(cx, PANEL / 3);
+    let fading = value("list-group-g-mark").expect("the mark is drawn as the group folds");
+    assert!(0. < fading && fading < 1., "it fades in: {fading}");
+    assert_eq!(
+        bounds("list-group-g-title", cx),
+        title,
+        "the name never moves"
+    );
+    assert_eq!(bounds("list-group-g-count", cx), count, "nor the count");
+    advance(cx, PANEL * 2);
+    assert_eq!(value("list-group-g-mark"), Some(1.));
+    let (slot, mark) = (bounds("list-group-g-mark-slot", cx), bounds("mark-g", cx));
+    assert!(
+        slot.contains(&mark.center()),
+        "the mark is in its slot: {mark:?} in {slot:?}"
+    );
+    assert_eq!(bounds("list-group-g-title", cx), title);
+    assert_eq!(bounds("list-group-g-count", cx), count);
+
+    cx.update(|window, cx| window.click("list-group-g-header", cx));
+    advance(cx, PANEL / 3);
+    let fading = value("list-group-g-mark").expect("it is drawn as it fades out");
+    assert!(0. < fading && fading < 1., "it fades out: {fading}");
+    assert_eq!(bounds("list-group-g-title", cx), title);
+    advance(cx, PANEL * 2);
     assert!(!shown("mark-g", cx));
     assert_eq!(pending_frames(cx), 0);
 }
