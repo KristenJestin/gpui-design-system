@@ -3,8 +3,9 @@
 //! A row is pressed and moved past a small threshold: it lifts and follows the pointer, the rows
 //! around slide aside to make room, and a dashed slot shows where it lands. Let go, and it settles
 //! into the slot while the list says what moved ([`Reorderable::on_move_row`]); Escape, or a drop
-//! to the side of the list, slides everything back and says nothing. A group (a header with a
-//! chevron, a name and a count, which folds its rows) is dragged by its header among the groups.
+//! to the side of the list, slides everything back and says nothing. A group (a heading that is a
+//! light divider: a chevron, its name, a rule that fills the row and its count, which folds its
+//! rows) is dragged by its heading among the groups.
 //!
 //! The list holds no data of its own beyond the drag in progress: the caller says the groups and
 //! the rows, each by a key, and is told what moved. It keeps the order, and changes it in the
@@ -25,7 +26,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::{
@@ -38,10 +38,10 @@ use gpui_kit::{
 use crate::color::mix;
 use crate::ids::part;
 use crate::interact::{fade, hoverable};
-use crate::look::{Shaped as _, Surface};
+use crate::look::{Shaped as _, Side, Surface};
 use crate::menu::{Menu, with_menu};
 use crate::motion::{HOVER, Motion, PANEL};
-use crate::reveal::{Shown, drive, presence};
+use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
@@ -50,6 +50,11 @@ use crate::unfolding::chevron;
 
 /// How far the pointer goes, in pixels, before a press is a drag and no longer a click.
 const THRESHOLD: f64 = 4.;
+/// A group's heading: a light divider this high, with this much space above it.
+const HEADING: f32 = 26.;
+const ABOVE_HEADING: f32 = 6.;
+/// The width of the slot a folded group's mark fades in, kept while it is empty.
+const MARK_SLOT: f32 = 14.;
 
 type OnMoveRow = Rc<dyn Fn(&RowMove, &mut Window, &mut App)>;
 type OnMoveGroup = Rc<dyn Fn(&str, usize, &mut Window, &mut App)>;
@@ -98,8 +103,9 @@ impl ReorderGroup {
         self
     }
 
-    /// What the header says of the rows it hides, before its name, while the group is folded: it
-    /// unfolds and fades in as the group folds, and folds away as it opens.
+    /// What the header says of the rows it hides while the group is folded, in a slot of its own
+    /// before the count: it fades in there as the group folds, and out as it opens, and nothing
+    /// else in the heading moves for it.
     ///
     /// It is given as a function, called each time the heading is drawn: every frame, and for up
     /// to [`PANEL`](crate::motion::PANEL) after the group is gone from the list, while its heading
@@ -145,9 +151,9 @@ impl ReorderGroup {
 }
 
 /// The list. Its parts, for a test: a row `<id>-row-<key>`, a group `<id>-group-<key>` with its
-/// header `-header`, its chevron `-chevron`, its name `-title`, its count `-count`, its mark
-/// `-mark` and its rows `-body`, the slot a held row lands in `<id>-slot` and the sheet that lies
-/// over the window while a row is held `<id>-sheet`.
+/// header `-header`, its chevron `-chevron`, its name `-title`, its rule `-rule`, its count
+/// `-count`, its mark `-mark` in its slot `-mark-slot` and its rows `-body`, the slot a held row
+/// lands in `<id>-slot` and the sheet that lies over the window while a row is held `<id>-sheet`.
 ///
 /// A row is a block of its own height: the `gap` is its own space below it, which counts in the
 /// place the others make for it.
@@ -1210,9 +1216,8 @@ impl RenderOnce for Reorderable {
                 .id(hid.clone())
                 .aria_expanded(open)
                 .w_full()
+                .h(px(HEADING))
                 .px(space::SM)
-                .pt(space::SM)
-                .pb(space::XS)
                 .flex()
                 .items_center()
                 .gap(space::SM)
@@ -1228,41 +1233,28 @@ impl RenderOnce for Reorderable {
                         }
                     });
             }
-            let mut header = header.child(chevron(part(&gid, "chevron"), open, window, cx));
+            let chevron_id = part(&gid, "chevron");
+            let chevron = chevron(chevron_id.clone(), open, window, cx);
             let rows = group.map(|g| g.rows).unwrap_or_default();
+            // The mark has a slot of its own, kept whether it shows or not: it fades in and out
+            // there, and nothing else in the heading moves for it.
+            let mut slot = div()
+                .id(part(&gid, "mark-slot"))
+                .flex_none()
+                .w(px(MARK_SLOT))
+                .flex()
+                .items_center()
+                .justify_center();
             if let Some(mark) = mark {
                 let mark = mark(window, cx);
-                header =
-                    header.children(unfolding_mark(part(&gid, "mark"), mark, !open, window, cx));
+                slot = slot.children(fading_mark(part(&gid, "mark"), mark, !open, window, cx));
             }
-            let mut header = header
-                .child(
-                    div()
-                        .id(part(&gid, "title"))
-                        .aria_label(title.clone())
-                        .flex_none()
-                        .mono(11.)
-                        .font_weight(FontWeight::MEDIUM)
-                        .whitespace_nowrap()
-                        .child(title.to_uppercase())
-                        .test_support(),
-                )
-                .child(
-                    div()
-                        .id(part(&gid, "count"))
-                        .aria_label(SharedString::from(count.to_string()))
-                        .flex_none()
-                        .mono(11.)
-                        .child(count.to_string())
-                        .test_support(),
-                );
-            if let Some(trailing) = trailing {
+            let trailing = trailing.map(|trailing| {
                 let trailing = trailing(window, cx);
                 // Its own press: the heading's drag and fold are not its business.
                 let mut slot = div()
                     .id(part(&gid, "trailing"))
                     .flex_none()
-                    .ml_auto()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
                 if *leaving {
@@ -1272,8 +1264,8 @@ impl RenderOnce for Reorderable {
                         .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                         .capture_any_mouse_up(|_, _, cx| cx.stop_propagation());
                 }
-                header = header.child(slot.child(trailing).test_support());
-            }
+                slot.child(trailing).test_support()
+            });
             // A heading with a menu is lit while it holds the focus, as under the pointer.
             let mut lit = 0.;
             if let Some(menu) = &menu {
@@ -1295,14 +1287,63 @@ impl RenderOnce for Reorderable {
                 cx,
             );
             let header_id = hid.clone();
+            let (title_id, rule_id, count_id) =
+                (part(&gid, "title"), part(&gid, "rule"), part(&gid, "count"));
+            // Its parts are drawn here, where the hover is known: the ink of each goes from its
+            // own tone to the text colour, under the pointer and while the heading is lit.
             let header = hoverable(header, move |d, t| {
                 seen::note(&header_id, t);
+                let ink = t.max(lit);
+                let faint = mix(p.faint, p.text, ink);
+                let name = mix(p.mute, p.text, ink);
+                for (id, colour) in [
+                    (&chevron_id, faint),
+                    (&title_id, name),
+                    (&rule_id, p.line),
+                    (&count_id, faint),
+                ] {
+                    seen::note_colour(id, colour);
+                }
                 d.bg(p.hover.opacity(into))
-                    .text_color(mix(p.faint, p.text, t.max(lit)))
+                    .child(div().flex_none().text_color(faint).child(chevron))
+                    .child(
+                        div()
+                            .id(title_id)
+                            .aria_label(title.clone())
+                            .flex_none()
+                            .ui_face()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(name)
+                            .whitespace_nowrap()
+                            .child(title)
+                            .test_support(),
+                    )
+                    .child(
+                        div()
+                            .id(rule_id)
+                            .flex_1()
+                            .min_w_0()
+                            .edge(Side::Top, p.line)
+                            .test_support(),
+                    )
+                    .child(slot.test_support())
+                    .child(
+                        div()
+                            .id(count_id)
+                            .aria_label(SharedString::from(count.to_string()))
+                            .flex_none()
+                            .mono(11.)
+                            .text_color(faint)
+                            .child(count.to_string())
+                            .test_support(),
+                    )
+                    .children(trailing)
             });
             let head_frame = div()
                 .w_full()
                 .relative()
+                .pt(px(ABOVE_HEADING))
                 .child(header)
                 .child(measure(header_unit.clone(), &heights));
             let head = placed(
@@ -1405,40 +1446,29 @@ impl RenderOnce for Reorderable {
     }
 }
 
-/// The mark a folded group's header shows: it unfolds sideways and fades in as the group folds,
-/// and goes the same way when it opens. Nothing while the group is open and the mark gone.
-fn unfolding_mark(
+/// The mark a folded group's heading shows, in its slot: it fades in as the group folds, and out
+/// as it opens. Nothing while the group is open and the mark gone.
+fn fading_mark(
     id: ElementId,
     mark: AnyElement,
     folded: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let key = ElementId::NamedChild(Arc::new(id.clone()), "shown".into());
-    let state = window.use_keyed_state(key, cx, move |_, _| {
-        Shown::new(Motion::settled(if folded { 1. } else { 0. }))
-    });
-    let at = drive(&state, folded, window, cx);
-    if !folded && !at.running {
+    let t = fade(id.clone(), folded, PANEL, window, cx);
+    seen::note(&id, t);
+    if !folded && t <= 0. {
         return None;
     }
-    let width = at.width.clone();
-    let measured = canvas(
-        move |bounds: Bounds<Pixels>, _, _| width.set(bounds.size.width),
-        |_, _, _, _| {},
+    Some(
+        div()
+            .id(id)
+            .flex_none()
+            .flex()
+            .items_center()
+            .opacity(t)
+            .child(mark)
+            .test_support()
+            .into_any_element(),
     )
-    .absolute()
-    .size_full();
-    let natural = div()
-        .flex_none()
-        .relative()
-        .flex()
-        .items_center()
-        .child(mark)
-        .child(measured);
-    let mut frame = div().id(id).flex_none().overflow_hidden().opacity(at.t);
-    if at.running {
-        frame = frame.w(at.width.get() * at.t);
-    }
-    Some(frame.child(natural).test_support().into_any_element())
 }
