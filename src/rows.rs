@@ -357,10 +357,11 @@ impl RenderOnce for TreeRow {
         if let Some(on_click) = self.on_click {
             row = row.cursor_pointer().on_click(on_click);
         }
-        if let Some(menu) = &menu {
-            row = crate::menu::with_menu(row, menu, window, cx).0;
+        let row = wire(row, state, false).test_support();
+        match &menu {
+            Some(menu) => crate::menu::with_menu(row, menu, window, cx).0,
+            None => row,
         }
-        wire(row, state, false).test_support()
     }
 }
 

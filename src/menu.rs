@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, ElementId, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    Keystroke, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Stateful,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Keystroke, MouseButton, ParentElement, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
@@ -73,14 +73,15 @@ fn opens_menu(keystroke: &Keystroke) -> bool {
 /// the Menu key or Shift+F10 on the focused row opens it below the row. The row becomes a tab
 /// stop and says it has a menu ([`MENU_HINT`]); nothing is drawn for the menu until it opens.
 ///
+/// A row observed by the tests is given here once `.test_support()` is on it, so that a test
+/// reads whether it holds the focus.
+///
 /// Also returns how far the row is lit for the focus (0 to 1, over [`HOVER`]), which it stays
 /// while its menu is open: the row adds it to its hover fill.
-pub fn with_menu(
-    row: Stateful<Div>,
-    menu: &Entity<Menu>,
-    window: &mut Window,
-    cx: &mut App,
-) -> (Stateful<Div>, f32) {
+pub fn with_menu<E>(row: E, menu: &Entity<Menu>, window: &mut Window, cx: &mut App) -> (E, f32)
+where
+    E: StatefulInteractiveElement + ParentElement + Styled,
+{
     let focus = row_focus(menu, window, cx);
     let lit = lit(menu, window, cx);
     let (pointer, key) = (menu.clone(), menu.clone());

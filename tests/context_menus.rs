@@ -103,6 +103,11 @@ fn focus_row(cx: &mut VisualTestContext) {
         window.focus_next(cx);
         window.render_frame(cx);
     });
+    assert_eq!(
+        cx.update(|window, _| window.find("row").focused()),
+        Some(true),
+        "a test reads the row's focus"
+    );
 }
 
 #[gpui_kit::test]
