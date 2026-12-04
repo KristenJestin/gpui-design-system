@@ -221,3 +221,15 @@ fn a_focused_row_with_a_menu_lights_up_over_the_hover_time(cx: &mut TestAppConte
     assert_ne!(rest, lit, "the focus lights the row");
     assert!(midway != rest && midway != lit, "it fades, never jumps");
 }
+
+#[gpui_kit::test]
+fn a_click_on_a_row_with_a_menu_leaves_the_focus_where_it_was(cx: &mut TestAppContext) {
+    let (_, _, cx) = host(cx);
+    cx.update(|window, cx| window.click("row", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(
+        cx.update(|window, _| window.find("row").focused()),
+        Some(false),
+        "a press does not take the focus: what the click opens may"
+    );
+}
