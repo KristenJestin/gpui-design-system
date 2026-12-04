@@ -486,13 +486,45 @@ fn a_click_on_a_switch_s_label_toggles_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-#[should_panic(expected = "at most three")]
-fn a_segmented_control_refuses_a_fourth_choice(cx: &mut TestAppContext) {
+fn a_segmented_choice_takes_four_values(cx: &mut TestAppContext) {
+    let chosen = Rc::new(Cell::new(None));
+    let seen = chosen.clone();
+    let (_, cx) = host(cx, move |_, _| {
+        let seen = seen.clone();
+        Segmented::new(
+            "level",
+            "Level",
+            [("a", "One"), ("b", "Two"), ("c", "Three"), ("d", "Four")],
+            0,
+        )
+        .on_choose(move |index, _, _| seen.set(Some(index)))
+        .into_any_element()
+    });
+    for key in ["a", "b", "c", "d"] {
+        assert!(bounds(&format!("level-{key}"), cx).size.width > px(0.));
+    }
+    cx.update(|window, cx| window.click("level-d", cx));
+    assert_eq!(
+        chosen.get(),
+        Some(3),
+        "the fourth is a choice like the others"
+    );
+}
+
+#[gpui_kit::test]
+#[should_panic(expected = "at most four")]
+fn a_segmented_control_refuses_a_fifth_choice(cx: &mut TestAppContext) {
     let (_, _cx) = host(cx, |_, _| {
         Segmented::new(
             "view",
             "View",
-            [("a", "One"), ("b", "Two"), ("c", "Three"), ("d", "Four")],
+            [
+                ("a", "One"),
+                ("b", "Two"),
+                ("c", "Three"),
+                ("d", "Four"),
+                ("e", "Five"),
+            ],
             0,
         )
         .into_any_element()
