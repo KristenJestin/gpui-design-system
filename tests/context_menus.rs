@@ -1,0 +1,204 @@
+//! A row's menu as a context menu, on GPUI's test platform: a tree row or a group's heading given
+//! a menu draws no button for it, on hover or otherwise; a right click opens it at the pointer,
+//! the Menu key or Shift+F10 on the focused row below the row; it closes as any menu does.
+
+mod common;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use common::{advance, init};
+use gpui_design_system::motion::{ENTER, PANEL};
+use gpui_design_system::{Icon, Menu, ReorderGroup, Reorderable, TreeRow};
+use gpui_kit::test::{ClickOptions, TestWindowExt};
+use gpui_kit::{
+    AppContext as _, Context, Entity, IntoElement, MouseButton, ParentElement, Pixels, Point,
+    Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px, size,
+};
+
+type Picked = Rc<RefCell<Vec<&'static str>>>;
+
+struct Host {
+    row: Entity<Menu>,
+    group: Entity<Menu>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p(px(40.))
+            .flex()
+            .flex_col()
+            .w(px(300.))
+            .child(TreeRow::new("row", "A row").menu(self.row.clone()))
+            .child(
+                Reorderable::new("list")
+                    .group(ReorderGroup::new("g", "Group").menu(self.group.clone())),
+            )
+    }
+}
+
+fn menu(id: &'static str, picked: &Picked, cx: &mut Context<Menu>) -> Menu {
+    let (rename, remove) = (picked.clone(), picked.clone());
+    Menu::new(id, "Row actions", cx)
+        .context()
+        .entry(
+            format!("{id}-rename"),
+            "Rename…",
+            Some(Icon::Edit),
+            move |_, _| rename.borrow_mut().push("rename"),
+        )
+        .danger(format!("{id}-remove"), "Remove", move |_, _| {
+            remove.borrow_mut().push("remove")
+        })
+}
+
+fn host(cx: &mut TestAppContext) -> (Entity<Host>, Picked, &mut VisualTestContext) {
+    init(cx);
+    let picked: Picked = Rc::default();
+    let made = picked.clone();
+    let (view, cx) = cx.add_window_view(move |_, cx| Host {
+        row: cx.new(|cx| menu("row-menu", &made, cx)),
+        group: cx.new(|cx| menu("group-menu", &made, cx)),
+    });
+    cx.simulate_resize(size(px(800.), px(600.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    (view, picked, cx)
+}
+
+fn bounds(id: &str, cx: &mut VisualTestContext) -> gpui_kit::Bounds<Pixels> {
+    let id = id.to_owned();
+    cx.update(|window, _| window.find(id).bounds())
+}
+
+fn shown(id: &str, cx: &mut VisualTestContext) -> bool {
+    let id = id.to_owned();
+    cx.update(|window, _| window.try_find(id).is_some())
+}
+
+fn open(view: &Entity<Host>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| view.read(cx).row.read(cx).is_open())
+}
+
+/// A right click on `id`, `at` from its top left corner.
+fn right_click(id: &str, at: Point<Pixels>, cx: &mut VisualTestContext) {
+    let id = id.to_owned();
+    cx.update(|window, cx| {
+        window.click_with_options(
+            id,
+            ClickOptions::new()
+                .with_button(MouseButton::Right)
+                .with_offset(at),
+            cx,
+        )
+    });
+    advance(cx, ENTER * 2);
+}
+
+/// The row focused, as the Tab key leaves it.
+fn focus_row(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.focus_next(cx);
+        window.render_frame(cx);
+    });
+}
+
+#[gpui_kit::test]
+fn a_tree_row_with_a_menu_shows_no_menu_button_on_hover(cx: &mut TestAppContext) {
+    let (_, _, cx) = host(cx);
+    cx.update(|window, cx| window.hover("row", cx));
+    advance(cx, PANEL * 2);
+    assert!(!shown("row-menu", cx), "no button on the hovered row");
+    cx.update(|window, cx| window.hover("list-group-g-header", cx));
+    advance(cx, PANEL * 2);
+    assert!(!shown("group-menu", cx), "no button on the hovered heading");
+}
+
+#[gpui_kit::test]
+fn a_right_click_on_a_tree_row_opens_its_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    let row = bounds("row", cx);
+    let at = point(px(120.), px(10.));
+    right_click("row", at, cx);
+    assert!(open(&view, cx));
+    let list = bounds("row-menu-menu", cx);
+    let pointer = row.origin + at;
+    assert!(
+        (list.left() - pointer.x).abs() <= px(1.),
+        "{list:?} starts at the pointer {pointer:?}"
+    );
+    assert!(
+        (list.top() - pointer.y).abs() <= px(1.),
+        "{list:?} hangs from the pointer {pointer:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_right_click_on_a_group_heading_opens_its_menu_at_the_pointer(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    let header = bounds("list-group-g-header", cx);
+    let at = point(px(60.), px(12.));
+    right_click("list-group-g-header", at, cx);
+    assert!(cx.update(|_, cx| view.read(cx).group.read(cx).is_open()));
+    let list = bounds("group-menu-menu", cx);
+    let pointer = header.origin + at;
+    assert!((list.left() - pointer.x).abs() <= px(1.), "{list:?}");
+    assert!((list.top() - pointer.y).abs() <= px(1.), "{list:?}");
+}
+
+#[gpui_kit::test]
+fn shift_f10_opens_the_focused_tree_row_s_menu_below_it(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    focus_row(cx);
+    cx.update(|window, cx| window.press("shift-f10", cx));
+    advance(cx, ENTER * 2);
+    assert!(open(&view, cx));
+    let (row, list) = (bounds("row", cx), bounds("row-menu-menu", cx));
+    assert!(
+        (list.left() - row.left()).abs() <= px(1.),
+        "{list:?} under {row:?}"
+    );
+    assert!(
+        list.top() >= row.bottom() - px(1.) && list.top() <= row.bottom() + px(8.),
+        "{list:?} under {row:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_menu_key_opens_the_focused_tree_row_s_menu(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    focus_row(cx);
+    cx.update(|window, cx| window.press("menu", cx));
+    advance(cx, ENTER * 2);
+    assert!(open(&view, cx));
+}
+
+#[gpui_kit::test]
+fn a_context_menu_closes_on_escape(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL * 2);
+    assert!(!open(&view, cx));
+    assert!(!shown("row-menu-menu", cx), "it faded out");
+}
+
+#[gpui_kit::test]
+fn a_context_menu_closes_on_a_click_outside(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    cx.update(|window, cx| window.click("row-menu-backdrop", cx));
+    advance(cx, PANEL * 2);
+    assert!(!open(&view, cx));
+}
+
+#[gpui_kit::test]
+fn picking_an_entry_of_a_context_menu_closes_it_and_runs_it(cx: &mut TestAppContext) {
+    let (view, picked, cx) = host(cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    cx.update(|window, cx| window.click("row-menu-rename", cx));
+    advance(cx, PANEL * 2);
+    assert!(!open(&view, cx));
+    assert_eq!(*picked.borrow(), vec!["rename"]);
+}
