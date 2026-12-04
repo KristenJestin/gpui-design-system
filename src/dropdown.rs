@@ -13,8 +13,9 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, BoxShadow, ElementId, Hsla, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, anchored, canvas, deferred, div, point, px,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas,
+    deferred, div, point, px,
 };
 
 use crate::color::mix;
@@ -285,6 +286,18 @@ impl RenderOnce for Dropdown {
     }
 }
 
+/// A right click outside a list closes it and then reaches what is under the pointer (another
+/// row opens its own menu): sent again once a frame was drawn without the list's backdrop.
+fn pass_on(event: MouseDownEvent, window: &mut Window) {
+    window.refresh();
+    window.on_next_frame(move |window, _| {
+        window.refresh();
+        window.on_next_frame(move |window, cx| {
+            window.dispatch_event(PlatformInput::MouseDown(event), cx);
+        });
+    });
+}
+
 /// How a list is dismissed: by a click on its backdrop, and by a navigation (the mouse's back and
 /// forward buttons, the owner's own `dismiss_top_overlay`). For most lists they are one thing.
 #[derive(Clone)]
@@ -331,6 +344,61 @@ pub(crate) fn list_overlay_with(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    overlay(
+        id,
+        Place::Below(trigger, align),
+        width,
+        items,
+        dismiss,
+        fade,
+        window,
+        cx,
+    )
+}
+
+/// [`list_overlay`] for a list that hangs from a point of the window (where a right click was)
+/// rather than from a button.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn list_overlay_at(
+    id: &ElementId,
+    at: Point<Pixels>,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Handler>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let dismissal = dismiss.map(|dismiss| Dismissal {
+        click: dismiss.clone(),
+        navigate: dismiss,
+    });
+    overlay(id, Place::At(at), width, items, dismissal, fade, window, cx)
+}
+
+/// Where a list hangs from: below a button `.0` high, lined up with its `.1` edge, or from a
+/// point of the window.
+#[derive(Clone, Copy)]
+enum Place {
+    Below(f32, Align),
+    At(Point<Pixels>),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overlay(
+    id: &ElementId,
+    place: Place,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Dismissal>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let (trigger, align) = match place {
+        Place::Below(trigger, align) => (trigger, align),
+        Place::At(_) => (0., Align::Start),
+    };
     let p = palette(cx);
     let viewport = window.viewport_size();
     let panel_dismiss = dismiss.clone().map(|dismiss| dismiss.navigate);
@@ -348,7 +416,14 @@ pub(crate) fn list_overlay_with(
             .w(viewport.width)
             .h(viewport.height)
             .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))
+            .on_mouse_down(MouseButton::Left, {
+                let dismiss = dismiss.clone();
+                move |_, window, cx| dismiss(window, cx)
+            })
+            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                dismiss(window, cx);
+                pass_on(event.clone(), window)
+            })
             .test_support();
         anchored()
             .position(point(px(0.), px(0.)))
@@ -398,6 +473,13 @@ pub(crate) fn list_overlay_with(
             Align::Start => Anchor::TopLeft,
             Align::End => Anchor::TopRight,
         })
+        .when_some(
+            match place {
+                Place::At(at) => Some(at),
+                Place::Below(..) => None,
+            },
+            |list, at| list.position(at),
+        )
         .offset(point(px(0.), px(trigger - GAP)))
         .child(match width {
             Width::Room(room) => div()

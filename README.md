@@ -251,6 +251,17 @@ missing: its ink fades to the faint one (and back when it is enabled again), it 
 no click, and its second line says `reason` in place of a detail. A "⋯" menu that offers what
 cannot be done now is clearer than one that hides it.
 
+## A row's menu, with a right click
+
+`Menu::new(..).context()` is a menu with no button of its own, a row's: `TreeRow::menu(menu)` and
+`ReorderGroup::menu(menu)` give it to a tree row or a group's heading, `with_menu(row, &menu, ..)`
+to a row the application draws itself. A right click on the row opens it at the pointer
+(`Menu::open_at(Some(point))`); the Menu key or Shift+F10 on the focused row opens it below the row
+(`open_at(None)`). Nothing shows on hover but the row's own fill. The row is a tab stop, lit as
+under the pointer while it (or its open menu) holds the focus, the light fading over `HOVER`, and
+its accessible description says it has a menu (`MENU_HINT`). The list rises and fades in and out as
+any menu's, and closes the same way: Escape, a click outside, an entry picked.
+
 ## A dot, a ring and a popover on an icon button
 
 An icon button says a state without a word, and opens a small panel with that state's actions.

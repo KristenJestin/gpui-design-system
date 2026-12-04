@@ -28,8 +28,13 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/dropdown.rs",
-        ".on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))",
+        ".on_mouse_down(MouseButton::Left, {",
         "the scrim behind an open list: a click outside dismisses it, it is no control",
+    ),
+    (
+        "src/dropdown.rs",
+        ".on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "the scrim behind an open list: a right click outside dismisses it and goes on below",
     ),
     (
         "src/modal.rs",
@@ -40,6 +45,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "src/drawer.rs",
         ".on_click(cx.listener(|this, _, _, cx| this.close(cx)))",
         "the scrim behind a drawer: a click outside dismisses it, it is no control",
+    ),
+    (
+        "src/menu.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from focusing a row with a menu: the row shows the hand its click needs",
+    ),
+    (
+        "src/menu.rs",
+        ".on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "a right click opens a row's menu: the row shows the hand its own click needs",
     ),
     (
         "src/interact.rs",

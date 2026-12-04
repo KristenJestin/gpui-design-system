@@ -39,6 +39,7 @@ use crate::color::mix;
 use crate::ids::part;
 use crate::interact::{fade, hoverable};
 use crate::look::{Shaped as _, Surface};
+use crate::menu::{Menu, with_menu};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::reveal::{Shown, drive, presence};
 use crate::seen;
@@ -73,6 +74,7 @@ pub struct ReorderGroup {
     open: bool,
     mark: Option<Build>,
     trailing: Option<Build>,
+    menu: Option<Entity<Menu>>,
     rows: Vec<(SharedString, AnyElement)>,
 }
 
@@ -85,6 +87,7 @@ impl ReorderGroup {
             open: true,
             mark: None,
             trailing: None,
+            menu: None,
             rows: Vec::new(),
         }
     }
@@ -123,6 +126,14 @@ impl ReorderGroup {
         self.trailing = Some(Rc::new(move |window, cx| {
             build(window, cx).into_any_element()
         }));
+        self
+    }
+
+    /// The heading's menu, a [`Menu::context`]: a right click on the heading opens it at the
+    /// pointer, the Menu key or Shift+F10 on the focused heading below it (see
+    /// [`with_menu`](crate::with_menu)). Nothing is drawn for it on hover.
+    pub fn menu(mut self, menu: Entity<Menu>) -> Self {
+        self.menu = Some(menu);
         self
     }
 
@@ -500,6 +511,7 @@ struct Memo {
     open: bool,
     mark: Option<Build>,
     trailing: Option<Build>,
+    menu: Option<Entity<Menu>>,
 }
 
 /// A group of the list or one that left and is folding away, in the order they are drawn.
@@ -1111,6 +1123,7 @@ impl RenderOnce for Reorderable {
                 open: g.open,
                 mark: g.mark.clone(),
                 trailing: g.trailing.clone(),
+                menu: g.menu.clone(),
             })
             .collect();
         let (plan, running) = state.update(cx, |s, _| {
@@ -1180,6 +1193,7 @@ impl RenderOnce for Reorderable {
                 open,
                 mark,
                 trailing,
+                menu,
             } = memo.clone();
             // A group that left has its heading alone, folding away, as it was drawn last.
             let group = live.remove(&key);
@@ -1260,6 +1274,18 @@ impl RenderOnce for Reorderable {
                 }
                 header = header.child(slot.child(trailing).test_support());
             }
+            // A heading with a menu is lit while it holds the focus, as under the pointer.
+            let mut lit = 0.;
+            if let Some(menu) = &menu {
+                if *leaving {
+                    header = header
+                        .relative()
+                        .child(div().absolute().left_0().bottom_0().child(menu.clone()));
+                } else {
+                    let (with, focused) = with_menu(header, menu, window, cx);
+                    (header, lit) = (with, focused);
+                }
+            }
             // The group a held row would go into says so.
             let into = fade(
                 part(&hid, "into"),
@@ -1272,7 +1298,7 @@ impl RenderOnce for Reorderable {
             let header = hoverable(header, move |d, t| {
                 seen::note(&header_id, t);
                 d.bg(p.hover.opacity(into))
-                    .text_color(mix(p.faint, p.text, t))
+                    .text_color(mix(p.faint, p.text, t.max(lit)))
             });
             let head_frame = div()
                 .w_full()
