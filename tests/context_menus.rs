@@ -13,8 +13,9 @@ use gpui_design_system::seen;
 use gpui_design_system::{Icon, Menu, ReorderGroup, Reorderable, TreeRow};
 use gpui_kit::test::{ClickOptions, TestWindowExt};
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, MouseButton, ParentElement, Pixels, Point,
-    Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px, size,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, Render, Styled, TestAppContext, TestSupportExt as _,
+    VisualTestContext, Window, div, point, px, size,
 };
 
 type Picked = Rc<RefCell<Vec<&'static str>>>;
@@ -22,6 +23,8 @@ type Picked = Rc<RefCell<Vec<&'static str>>>;
 struct Host {
     row: Entity<Menu>,
     group: Entity<Menu>,
+    /// Where the focus is before a menu opens: a field of the page, say.
+    elsewhere: gpui_kit::FocusHandle,
 }
 
 impl Render for Host {
@@ -36,6 +39,13 @@ impl Render for Host {
             .child(
                 Reorderable::new("list")
                     .group(ReorderGroup::new("g", "Group").menu(self.group.clone())),
+            )
+            .child(
+                div()
+                    .id("elsewhere")
+                    .h(px(20.))
+                    .test_support()
+                    .track_focus(&self.elsewhere),
             )
     }
 }
@@ -62,6 +72,7 @@ fn host(cx: &mut TestAppContext) -> (Entity<Host>, Picked, &mut VisualTestContex
     let (view, cx) = cx.add_window_view(move |_, cx| Host {
         row: cx.new(|cx| menu("row-menu", &made, cx)),
         group: cx.new(|cx| menu("group-menu", &made, cx)),
+        elsewhere: cx.focus_handle(),
     });
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.update(|window, cx| window.render_frame(cx));
@@ -232,4 +243,115 @@ fn a_click_on_a_row_with_a_menu_leaves_the_focus_where_it_was(cx: &mut TestAppCo
         Some(false),
         "a press does not take the focus: what the click opens may"
     );
+}
+
+fn focused(id: &str, cx: &mut VisualTestContext) -> Option<bool> {
+    let id = id.to_owned();
+    cx.update(|window, _| window.find(id).focused())
+}
+
+/// The focus put elsewhere, as a field of the page holds it.
+fn focus_elsewhere(view: &Entity<Host>, cx: &mut VisualTestContext) {
+    let focus = cx.update(|_, cx| view.read(cx).elsewhere.clone());
+    cx.update(|window, cx| {
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(focused("elsewhere", cx), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_right_clicked_row_is_not_lit_once_its_menu_closes(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    let rest = seen::colour("row-title").expect("the title was drawn");
+    focus_elsewhere(&view, cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        focused("row", cx),
+        Some(false),
+        "the row does not keep the focus"
+    );
+    assert_eq!(
+        seen::colour("row-title"),
+        Some(rest),
+        "the row is not lit once its menu closed"
+    );
+}
+
+#[gpui_kit::test]
+fn the_focus_goes_back_where_it_was_when_a_right_clicked_menu_closes(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    for close in ["escape", "outside", "entry"] {
+        focus_elsewhere(&view, cx);
+        right_click("row", point(px(40.), px(10.)), cx);
+        cx.update(|window, cx| match close {
+            "escape" => window.press("escape", cx),
+            "outside" => window.click("row-menu-backdrop", cx),
+            _ => window.click("row-menu-rename", cx),
+        });
+        advance(cx, PANEL * 2);
+        assert_eq!(focused("elsewhere", cx), Some(true), "back after {close}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_menu_opened_from_the_keyboard_gives_the_focus_back_to_its_row(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    focus_row(cx);
+    cx.update(|window, cx| window.press("shift-f10", cx));
+    advance(cx, ENTER * 2);
+    assert!(open(&view, cx));
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        focused("row", cx),
+        Some(true),
+        "the row has the focus again"
+    );
+}
+
+#[gpui_kit::test]
+fn a_right_click_outside_closes_an_open_menu(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    assert!(open(&view, cx));
+    cx.update(|window, cx| {
+        window.click_with_options(
+            "row-menu-backdrop",
+            ClickOptions::new()
+                .with_button(MouseButton::Right)
+                .with_offset(point(px(700.), px(500.))),
+            cx,
+        )
+    });
+    advance(cx, PANEL * 2);
+    assert!(!open(&view, cx));
+}
+
+#[gpui_kit::test]
+fn a_right_click_on_another_row_opens_its_menu_instead(cx: &mut TestAppContext) {
+    let (view, _, cx) = host(cx);
+    right_click("row", point(px(40.), px(10.)), cx);
+    assert!(open(&view, cx));
+    let header = bounds("list-group-g-header", cx);
+    let at = header.origin + point(px(60.), px(12.));
+    cx.update(|window, cx| {
+        window.click_with_options(
+            "row-menu-backdrop",
+            ClickOptions::new()
+                .with_button(MouseButton::Right)
+                .with_offset(at),
+            cx,
+        )
+    });
+    advance(cx, ENTER * 2);
+    assert!(!open(&view, cx), "the first menu closed");
+    assert!(
+        cx.update(|_, cx| view.read(cx).group.read(cx).is_open()),
+        "the other row's menu opened"
+    );
+    let list = bounds("group-menu-menu", cx);
+    assert!((list.left() - at.x).abs() <= px(1.), "{list:?} at {at:?}");
 }
