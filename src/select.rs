@@ -1,4 +1,4 @@
-//! `Select`: one option among a list that may grow, more than three, or with long labels (a
+//! `Select`: one option among a list that may grow, more than four, or with long labels (a
 //! tracker, a forge, a setup step's kind or place). A 34 px field showing the chosen option; a
 //! click opens its list, which fades in while rising, each option with its title and one line,
 //! the chosen one with a check that fades along it. Picking one closes the list; so do Escape and
