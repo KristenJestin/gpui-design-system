@@ -1,5 +1,5 @@
 //! `Tabs`: the row of names that switches a page between its sections, one of them chosen and
-//! shown alone. Unlike [`Segmented`] (two or three short words that switch a mode), it takes as
+//! shown alone. Unlike [`Segmented`] (two to four short words that switch a mode), it takes as
 //! many tabs as a page has sections, each with a count when it lists something. The chosen one is
 //! marked by a bar under it that slides to the one clicked over [`PANEL`], widening or narrowing
 //! to its words, while the inks fade along it; each tab fades its hover. A tab's count scales and

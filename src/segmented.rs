@@ -1,10 +1,10 @@
-//! `Segmented`: two or three short words that switch a mode or a view at once (the composer's
-//! Ask | Auto), one of them chosen. Sized to its words, never stretched, never in a form (a scan
-//! of the window's dialogs refuses it there: a form's choice of a kind is [`RadioChoices`] or a
-//! [`Select`]). The chosen one is a filled highlight that slides to the one clicked over
-//! [`PANEL`], the inks fade along it, and each segment fades its hover. A choice that must never be
-//! taken by mistake (Full) is an alarm: the highlight fades to the alarm colour as it slides onto
-//! it.
+//! `Segmented`: two to four short words that switch a mode, a view or a level at once (the
+//! composer's Ask | Auto), one of them chosen. Sized to its words, never stretched, never in a
+//! form (a scan of the window's dialogs refuses it there: a form's choice of a kind is
+//! [`RadioChoices`] or a [`Select`]). The chosen one is a filled highlight that slides to the one
+//! clicked over [`PANEL`], the inks fade along it, and each segment fades its hover. A choice that
+//! must never be taken by mistake (Full) is an alarm: the highlight fades to the alarm colour as it
+//! slides onto it.
 //!
 //! [`RadioChoices`]: crate::RadioChoices
 //! [`Select`]: crate::Select
@@ -26,7 +26,7 @@ use crate::typography::{Type as _, control_font};
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
 /// The most choices it takes: more is a select's.
-pub const MAX_CHOICES: usize = 3;
+pub const MAX_CHOICES: usize = 4;
 const INSET: f32 = 2.;
 const TEXT: f32 = 12.;
 /// How much of its opacity a segment that cannot be taken loses.
@@ -71,7 +71,7 @@ impl Segmented {
             .collect();
         assert!(
             options.len() <= MAX_CHOICES,
-            "a segmented control takes at most three choices; more is a Select"
+            "a segmented control takes at most four choices; more is a Select"
         );
         Self {
             id: id.into(),
