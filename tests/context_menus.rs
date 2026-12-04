@@ -8,7 +8,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use common::{advance, init};
-use gpui_design_system::motion::{ENTER, PANEL};
+use gpui_design_system::motion::{ENTER, HOVER, PANEL};
+use gpui_design_system::seen;
 use gpui_design_system::{Icon, Menu, ReorderGroup, Reorderable, TreeRow};
 use gpui_kit::test::{ClickOptions, TestWindowExt};
 use gpui_kit::{
@@ -201,4 +202,17 @@ fn picking_an_entry_of_a_context_menu_closes_it_and_runs_it(cx: &mut TestAppCont
     advance(cx, PANEL * 2);
     assert!(!open(&view, cx));
     assert_eq!(*picked.borrow(), vec!["rename"]);
+}
+
+#[gpui_kit::test]
+fn a_focused_row_with_a_menu_lights_up_over_the_hover_time(cx: &mut TestAppContext) {
+    let (_, _, cx) = host(cx);
+    let rest = seen::colour("row-title").expect("the title was drawn");
+    focus_row(cx);
+    advance(cx, HOVER / 3);
+    let midway = seen::colour("row-title").expect("the title was drawn");
+    advance(cx, HOVER * 2);
+    let lit = seen::colour("row-title").expect("the title was drawn");
+    assert_ne!(rest, lit, "the focus lights the row");
+    assert!(midway != rest && midway != lit, "it fades, never jumps");
 }

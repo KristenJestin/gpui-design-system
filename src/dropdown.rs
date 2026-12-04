@@ -13,8 +13,9 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, BoxShadow, ElementId, Hsla, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, anchored, canvas, deferred, div, point, px,
+    MouseButton, ParentElement, Pixels, Point, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas, deferred, div,
+    point, px,
 };
 
 use crate::color::mix;
@@ -331,6 +332,61 @@ pub(crate) fn list_overlay_with(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    overlay(
+        id,
+        Place::Below(trigger, align),
+        width,
+        items,
+        dismiss,
+        fade,
+        window,
+        cx,
+    )
+}
+
+/// [`list_overlay`] for a list that hangs from a point of the window (where a right click was)
+/// rather than from a button.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn list_overlay_at(
+    id: &ElementId,
+    at: Point<Pixels>,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Handler>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let dismissal = dismiss.map(|dismiss| Dismissal {
+        click: dismiss.clone(),
+        navigate: dismiss,
+    });
+    overlay(id, Place::At(at), width, items, dismissal, fade, window, cx)
+}
+
+/// Where a list hangs from: below a button `.0` high, lined up with its `.1` edge, or from a
+/// point of the window.
+#[derive(Clone, Copy)]
+enum Place {
+    Below(f32, Align),
+    At(Point<Pixels>),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overlay(
+    id: &ElementId,
+    place: Place,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Dismissal>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let (trigger, align) = match place {
+        Place::Below(trigger, align) => (trigger, align),
+        Place::At(_) => (0., Align::Start),
+    };
     let p = palette(cx);
     let viewport = window.viewport_size();
     let panel_dismiss = dismiss.clone().map(|dismiss| dismiss.navigate);
@@ -398,6 +454,13 @@ pub(crate) fn list_overlay_with(
             Align::Start => Anchor::TopLeft,
             Align::End => Anchor::TopRight,
         })
+        .when_some(
+            match place {
+                Place::At(at) => Some(at),
+                Place::Below(..) => None,
+            },
+            |list, at| list.position(at),
+        )
         .offset(point(px(0.), px(trigger - GAP)))
         .child(match width {
             Width::Room(room) => div()

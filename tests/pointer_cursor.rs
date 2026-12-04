@@ -42,6 +42,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "the scrim behind a drawer: a click outside dismisses it, it is no control",
     ),
     (
+        "src/menu.rs",
+        ".on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "a right click opens a row's menu: the row shows the hand its own click needs",
+    ),
+    (
         "src/interact.rs",
         "element.on_mouse_down(MouseButton::Navigate(direction), move |_, window, cx| {",
         "the mouse's back and forward buttons dismiss an overlay: no pointer to show",

@@ -1,5 +1,6 @@
 //! `Menu`: a "⋯" button and the small list of entries it opens, which fades in while rising and
-//! fades out on closing.
+//! fades out on closing. A row's menu ([`Menu::context`]) has no button: it opens at the pointer
+//! on a right click, or below its row from the keyboard.
 //!
 //! The list is the dropdowns' (drawn after everything else, inside the window). Escape closes it,
 //! so does a click anywhere outside it, and so does picking an entry, which runs after the menu
@@ -12,14 +13,17 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, ElementId, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Render, SharedString, Styled, TestSupportExt, Window, div, px,
+    App, Context, Div, ElementId, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Keystroke, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::button::Button;
-use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay};
+use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at};
 use crate::icons::Icon;
+use crate::interact::fade as fading;
 use crate::look::look;
 use crate::motion::{ENTER, HOVER, Motion};
 
@@ -46,6 +50,75 @@ pub struct Menu {
     open: bool,
     fade: Motion,
     focus: FocusHandle,
+    /// A row's menu: no button of its own.
+    context: bool,
+    /// Where it was last opened: a point of the window, or below where it is placed.
+    at: Option<Point<Pixels>>,
+}
+
+/// What a row with a menu says of it to a screen reader, since nothing on the row shows it.
+pub const MENU_HINT: &str = "More actions: right click or Shift+F10";
+
+/// Whether `keystroke` opens the menu of the focused row: the Menu key, or Shift+F10.
+fn opens_menu(keystroke: &Keystroke) -> bool {
+    let m = &keystroke.modifiers;
+    match keystroke.key.as_str() {
+        "menu" => !m.control && !m.alt && !m.platform,
+        "f10" => m.shift && !m.control && !m.alt && !m.platform,
+        _ => false,
+    }
+}
+
+/// Gives `row` its menu, a [`Menu::context`]: a right click on the row opens it at the pointer,
+/// the Menu key or Shift+F10 on the focused row opens it below the row. The row becomes a tab
+/// stop and says it has a menu ([`MENU_HINT`]); nothing is drawn for the menu until it opens.
+///
+/// Also returns how far the row is lit for the focus (0 to 1, over [`HOVER`]), which it stays
+/// while its menu is open: the row adds it to its hover fill.
+pub fn with_menu(
+    row: Stateful<Div>,
+    menu: &Entity<Menu>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Stateful<Div>, f32) {
+    let focus = row_focus(menu, window, cx);
+    let lit = lit(menu, window, cx);
+    let (pointer, key) = (menu.clone(), menu.clone());
+    let row = row
+        .relative()
+        .track_focus(&focus)
+        .aria_description(MENU_HINT)
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            cx.stop_propagation();
+            pointer.update(cx, |menu, cx| {
+                menu.open_at(Some(event.position), window, cx)
+            });
+        })
+        .on_key_down(move |event, window, cx| {
+            if opens_menu(&event.keystroke) {
+                cx.stop_propagation();
+                key.update(cx, |menu, cx| menu.open_at(None, window, cx));
+            }
+        })
+        // At the row's bottom left: the list a key opens hangs from there.
+        .child(div().absolute().left_0().bottom_0().child(menu.clone()));
+    (row, lit)
+}
+
+/// The focus of the row that holds `menu`.
+fn row_focus(menu: &Entity<Menu>, window: &mut Window, cx: &mut App) -> FocusHandle {
+    let id = ElementId::NamedChild(Arc::new(menu.read(cx).id.clone()), "row-focus".into());
+    window
+        .use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true))
+        .read(cx)
+        .clone()
+}
+
+/// How far the row that holds `menu` is lit for the focus, its own or its open menu's.
+pub(crate) fn lit(menu: &Entity<Menu>, window: &mut Window, cx: &mut App) -> f32 {
+    let focused = row_focus(menu, window, cx).contains_focused(window, cx);
+    let id = ElementId::NamedChild(Arc::new(menu.read(cx).id.clone()), "row-lit".into());
+    fading(id, focused, HOVER, window, cx)
 }
 
 impl Menu {
@@ -65,7 +138,19 @@ impl Menu {
             open: false,
             fade: Motion::settled(0.0),
             focus: cx.focus_handle(),
+            context: false,
+            at: None,
         }
+    }
+
+    /// A row's menu: it draws no button, and opens with [`open_at`](Self::open_at), which a
+    /// [`TreeRow::menu`](crate::TreeRow::menu) or a
+    /// [`ReorderGroup::menu`](crate::ReorderGroup::menu) calls on a right click or from the
+    /// keyboard. The list starts at its left edge.
+    pub fn context(mut self) -> Self {
+        self.context = true;
+        self.align = Align::Start;
+        self
     }
 
     /// An entry `id`, picked by a click. Another entry of the menu with the same icon fails the
@@ -224,6 +309,21 @@ impl Menu {
         cx.notify();
     }
 
+    /// Opens the menu hanging from `at`, a point of the window (where a right click was), or,
+    /// with `None`, from where the menu is placed (below a row, from the keyboard).
+    pub fn open_at(
+        &mut self,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open {
+            return;
+        }
+        self.at = at;
+        self.open(window, cx);
+    }
+
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if !self.open {
             return;
@@ -274,7 +374,7 @@ impl Render for Menu {
             }))
             .relative()
             .flex_none()
-            .child(trigger);
+            .when(!self.context, |d| d.child(trigger));
         if t == 0.0 && !self.open {
             return root.test_support();
         }
@@ -336,18 +436,36 @@ impl Render for Menu {
                 menu.update(cx, |menu, cx| menu.close(cx)).ok();
             }) as Handler
         });
-        // The list opens below the icon button that opens it.
-        root.child(list_overlay(
-            &self.id,
-            f32::from(look().sizes.icon_button),
-            self.align,
-            Width::Fit(self.width),
-            items,
-            dismiss,
-            t,
-            window,
-            cx,
-        ))
-        .test_support()
+        let list = match (self.context, self.at) {
+            (true, Some(at)) => list_overlay_at(
+                &self.id,
+                at,
+                Width::Fit(self.width),
+                items,
+                dismiss,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+            // The list opens below the icon button that opens it, or right where a row's menu
+            // is placed.
+            (context, _) => list_overlay(
+                &self.id,
+                match context {
+                    true => 0.,
+                    false => f32::from(look().sizes.icon_button),
+                },
+                self.align,
+                Width::Fit(self.width),
+                items,
+                dismiss,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+        };
+        root.child(list).test_support()
     }
 }

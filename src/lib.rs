@@ -100,7 +100,7 @@ pub use lines::{
 pub use listing::{Item, Listing, Placement};
 pub use look::{Corners, Fonts, Look, Shadow, Sizes, look};
 pub use machine_mark::{MachineMark, MachineState, MarkSize};
-pub use menu::Menu;
+pub use menu::{MENU_HINT, Menu, with_menu};
 pub use modal::Modal;
 pub use model_choice::{Chosen, ModelChoice, ModelEntry, ModelPicker};
 pub use page::{EmptyLine, PageHeader, Section};

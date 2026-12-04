@@ -49,6 +49,7 @@ pub struct TreeRow {
     selected: bool,
     trailing: Option<AnyElement>,
     actions: Option<(AnyElement, bool)>,
+    menu: Option<Entity<Menu>>,
     /// A faint line under the title: the row is two lines high.
     second: Option<AnyElement>,
     /// A mark before the title, where a folder or a branch has its icon.
@@ -79,6 +80,7 @@ impl TreeRow {
             selected: false,
             trailing: None,
             actions: None,
+            menu: None,
             second: None,
             leading: None,
             foldable: true,
@@ -168,6 +170,14 @@ impl TreeRow {
         self
     }
 
+    /// Its menu, a [`Menu::context`]: a right click on the row opens it at the pointer, the Menu
+    /// key or Shift+F10 on the focused row below the row (see [`with_menu`](crate::with_menu)).
+    /// Nothing is drawn for it on hover: the row's own fill is all the pointer brings.
+    pub fn menu(mut self, menu: Entity<Menu>) -> Self {
+        self.menu = Some(menu);
+        self
+    }
+
     /// A click on the chevron alone, which then does not reach the row's own click.
     pub fn on_toggle(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle = Some(Box::new(f));
@@ -181,6 +191,12 @@ impl RenderOnce for TreeRow {
         let (state, now) = feel(&self.id, window, cx);
         let top = self.top;
         let chosen = choose(&state, self.selected, window, cx);
+        // A row with a menu is lit while it holds the focus, as under the pointer.
+        let menu = self.menu.clone();
+        let mut now = now;
+        if let Some(menu) = &menu {
+            now.hover = now.hover.max(crate::menu::lit(menu, window, cx));
+        }
         let ink = if top {
             p.text
         } else {
@@ -340,6 +356,9 @@ impl RenderOnce for TreeRow {
         };
         if let Some(on_click) = self.on_click {
             row = row.cursor_pointer().on_click(on_click);
+        }
+        if let Some(menu) = &menu {
+            row = crate::menu::with_menu(row, menu, window, cx).0;
         }
         wire(row, state, false).test_support()
     }
