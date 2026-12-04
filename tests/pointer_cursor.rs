@@ -43,6 +43,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/menu.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from focusing a row with a menu: the row shows the hand its click needs",
+    ),
+    (
+        "src/menu.rs",
         ".on_mouse_down(MouseButton::Right, move |event, window, cx| {",
         "a right click opens a row's menu: the row shows the hand its own click needs",
     ),

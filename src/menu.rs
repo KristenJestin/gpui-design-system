@@ -89,6 +89,8 @@ where
         .relative()
         .track_focus(&focus)
         .aria_description(MENU_HINT)
+        // A press does not take the focus: the Tab key does, and what the click opens may.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
             cx.stop_propagation();
             pointer.update(cx, |menu, cx| {
