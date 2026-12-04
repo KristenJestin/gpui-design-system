@@ -13,9 +13,9 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, BoxShadow, ElementId, Hsla, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, Point, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas, deferred, div,
-    point, px,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas,
+    deferred, div, point, px,
 };
 
 use crate::color::mix;
@@ -286,6 +286,18 @@ impl RenderOnce for Dropdown {
     }
 }
 
+/// A right click outside a list closes it and then reaches what is under the pointer (another
+/// row opens its own menu): sent again once a frame was drawn without the list's backdrop.
+fn pass_on(event: MouseDownEvent, window: &mut Window) {
+    window.refresh();
+    window.on_next_frame(move |window, _| {
+        window.refresh();
+        window.on_next_frame(move |window, cx| {
+            window.dispatch_event(PlatformInput::MouseDown(event), cx);
+        });
+    });
+}
+
 /// How a list is dismissed: by a click on its backdrop, and by a navigation (the mouse's back and
 /// forward buttons, the owner's own `dismiss_top_overlay`). For most lists they are one thing.
 #[derive(Clone)]
@@ -404,7 +416,14 @@ fn overlay(
             .w(viewport.width)
             .h(viewport.height)
             .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))
+            .on_mouse_down(MouseButton::Left, {
+                let dismiss = dismiss.clone();
+                move |_, window, cx| dismiss(window, cx)
+            })
+            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                dismiss(window, cx);
+                pass_on(event.clone(), window)
+            })
             .test_support();
         anchored()
             .position(point(px(0.), px(0.)))

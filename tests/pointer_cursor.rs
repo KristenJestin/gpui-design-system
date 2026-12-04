@@ -28,8 +28,13 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/dropdown.rs",
-        ".on_mouse_down(MouseButton::Left, move |_, window, cx| dismiss(window, cx))",
+        ".on_mouse_down(MouseButton::Left, {",
         "the scrim behind an open list: a click outside dismisses it, it is no control",
+    ),
+    (
+        "src/dropdown.rs",
+        ".on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "the scrim behind an open list: a right click outside dismisses it and goes on below",
     ),
     (
         "src/modal.rs",

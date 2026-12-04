@@ -359,7 +359,7 @@ impl RenderOnce for TreeRow {
         }
         let row = wire(row, state, false).test_support();
         match &menu {
-            Some(menu) => crate::menu::with_menu(row, menu, window, cx).0,
+            Some(menu) => crate::menu::wire_menu(row, menu, window, cx),
             None => row,
         }
     }

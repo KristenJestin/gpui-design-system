@@ -54,6 +54,10 @@ pub struct Menu {
     context: bool,
     /// Where it was last opened: a point of the window, or below where it is placed.
     at: Option<Point<Pixels>>,
+    /// A row's menu open: what held the focus before it took it (`None`: nothing did).
+    held: Option<Option<FocusHandle>>,
+    /// A row's menu closed: the focus to give back once it is drawn closed.
+    give_back: Option<Option<FocusHandle>>,
 }
 
 /// What a row with a menu says of it to a screen reader, since nothing on the row shows it.
@@ -82,11 +86,18 @@ pub fn with_menu<E>(row: E, menu: &Entity<Menu>, window: &mut Window, cx: &mut A
 where
     E: StatefulInteractiveElement + ParentElement + Styled,
 {
-    let focus = row_focus(menu, window, cx);
     let lit = lit(menu, window, cx);
+    (wire_menu(row, menu, window, cx), lit)
+}
+
+/// [`with_menu`] for a row that knows already how far it is lit.
+pub(crate) fn wire_menu<E>(row: E, menu: &Entity<Menu>, window: &mut Window, cx: &mut App) -> E
+where
+    E: StatefulInteractiveElement + ParentElement + Styled,
+{
+    let focus = row_focus(menu, window, cx);
     let (pointer, key) = (menu.clone(), menu.clone());
-    let row = row
-        .relative()
+    row.relative()
         .track_focus(&focus)
         .aria_description(MENU_HINT)
         // A press does not take the focus: the Tab key does, and what the click opens may.
@@ -104,8 +115,7 @@ where
             }
         })
         // At the row's bottom left: the list a key opens hangs from there.
-        .child(div().absolute().left_0().bottom_0().child(menu.clone()));
-    (row, lit)
+        .child(div().absolute().left_0().bottom_0().child(menu.clone()))
 }
 
 /// The focus of the row that holds `menu`.
@@ -143,6 +153,8 @@ impl Menu {
             focus: cx.focus_handle(),
             context: false,
             at: None,
+            held: None,
+            give_back: None,
         }
     }
 
@@ -301,8 +313,24 @@ impl Menu {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_from(None, window, cx);
+    }
+
+    fn open_from(
+        &mut self,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.open {
             return;
+        }
+        self.at = at;
+        if self.context {
+            // Given back on closing: to the row opened from the keyboard, to what held it
+            // (a field, nothing) when a right click opened it.
+            self.held = Some(window.focused(cx));
+            self.give_back = None;
         }
         self.open = true;
         let now = cx.background_executor().now();
@@ -320,11 +348,7 @@ impl Menu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.open {
-            return;
-        }
-        self.at = at;
-        self.open(window, cx);
+        self.open_from(at, window, cx);
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -332,6 +356,7 @@ impl Menu {
             return;
         }
         self.open = false;
+        self.give_back = self.held.take();
         let now = cx.background_executor().now();
         self.fade.animate(0.0, HOVER, now, cx.reduce_motion());
         cx.notify();
@@ -378,6 +403,19 @@ impl Render for Menu {
             .relative()
             .flex_none()
             .when(!self.context, |d| d.child(trigger));
+        if let Some(back) = self.give_back.take() {
+            // Once the menu is drawn closed, and only if nothing took the focus from it meanwhile
+            // (an entry that opens a dialog keeps its own).
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| {
+                if focus.contains_focused(window, cx) {
+                    match back {
+                        Some(back) => window.focus(&back, cx),
+                        None => window.blur(cx),
+                    }
+                }
+            });
+        }
         if t == 0.0 && !self.open {
             return root.test_support();
         }
