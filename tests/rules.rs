@@ -937,3 +937,9 @@ fn the_spacing_scale_is_4_8_12_16_24_32_48() {
         (px(880.), px(520.), px(640.))
     );
 }
+
+#[test]
+fn a_short_field_fits_a_dialog_and_holds_a_few_words() {
+    assert_eq!(space::SHORT_FIELD, px(288.));
+    assert!(space::SHORT_FIELD < space::DIALOG - space::XL * 2.);
+}
