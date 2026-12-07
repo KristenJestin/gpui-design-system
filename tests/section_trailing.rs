@@ -46,7 +46,8 @@ impl Render for Host {
             );
         }
         let section = section.child(div().id("content").h(px(40.)).test_support());
-        div().w(px(600.)).child(section)
+        // The section is as wide as what holds it: its edges are the host's.
+        div().id("host").w(px(600.)).child(section).test_support()
     }
 }
 
@@ -78,7 +79,7 @@ fn a_section_s_trailing_content_sits_at_the_right_of_its_title(cx: &mut TestAppC
         cx,
     );
     let (section, title, mark) = (
-        bounds("section", cx),
+        bounds("host", cx),
         bounds("section-title", cx),
         bounds("mark", cx),
     );
@@ -101,7 +102,7 @@ fn a_section_s_trailing_content_comes_before_its_buttons(cx: &mut TestAppContext
         },
         cx,
     );
-    let (section, mark, add) = (bounds("section", cx), bounds("mark", cx), bounds("add", cx));
+    let (section, mark, add) = (bounds("host", cx), bounds("mark", cx), bounds("add", cx));
     assert_eq!(add.right(), section.right(), "the button keeps the end");
     assert!(mark.right() < add.left(), "the mark just before it");
 }
@@ -132,7 +133,7 @@ fn what_is_under_a_section_s_title_follows_its_sentence(cx: &mut TestAppContext)
 fn a_section_without_them_keeps_its_layout(cx: &mut TestAppContext) {
     let cx = open(NONE, cx);
     let (section, sentence, content) = (
-        bounds("section", cx),
+        bounds("host", cx),
         bounds("section-sentence", cx),
         bounds("content", cx),
     );
