@@ -10,8 +10,9 @@ use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{CheckState, Group, Grouped, Item};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, Styled,
-    TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
+    Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement as _, Styled, TestAppContext, TestSupportExt as _,
+    VisualTestContext, Window, div, px,
 };
 
 const GROUPS: [(&str, &str, &str); 2] = [
@@ -461,4 +462,119 @@ fn a_group_header_takes_the_height_it_is_given(cx: &mut TestAppContext) {
         "its line in the middle of it"
     );
     assert_eq!(pending_frames(cx), 0);
+}
+
+/// One group that stays with no rows, a control at the end of its header.
+struct Kept {
+    rows: usize,
+    open: bool,
+    toggled: usize,
+    pressed: usize,
+}
+
+impl Render for Kept {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (toggle, press) = (cx.entity().downgrade(), cx.entity().downgrade());
+        div().w(px(300.)).child(
+            Group::new("kept", "Kept", self.rows)
+                .kept()
+                .open(self.open)
+                .on_toggle(move |open, _, cx| {
+                    toggle
+                        .update(cx, |this, cx| {
+                            this.open = open;
+                            this.toggled += 1;
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .trailing(
+                    div()
+                        .id("kept-action")
+                        .w(px(20.))
+                        .h(px(20.))
+                        .on_click(move |_, _, cx| {
+                            press.update(cx, |this, _| this.pressed += 1).ok();
+                        })
+                        .test_support(),
+                )
+                .children((0..self.rows).map(|_| div().h(px(ROW)).into_any_element())),
+        )
+    }
+}
+
+fn kept(rows: usize, cx: &mut TestAppContext) -> (Entity<Kept>, &mut VisualTestContext) {
+    init(cx);
+    let (view, cx) = cx.add_window_view(move |_, _| Kept {
+        rows,
+        open: true,
+        toggled: 0,
+        pressed: 0,
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL * 2);
+    (view, cx)
+}
+
+#[gpui_kit::test]
+fn a_kept_group_stays_with_no_rows(cx: &mut TestAppContext) {
+    let (view, cx) = kept(0, cx);
+    assert!(shown("kept", cx), "the header is drawn with no row");
+    assert_eq!(
+        cx.update(|window, _| window.find("kept-title").label().map(str::to_owned)),
+        Some("Kept".to_owned())
+    );
+    assert_eq!(
+        cx.update(|window, _| window.find("kept-count").label().map(str::to_owned)),
+        Some(String::new()),
+        "no count while it holds none"
+    );
+    view.update(cx, |this, cx| {
+        this.rows = 2;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        cx.update(|window, _| window.find("kept-count").label().map(str::to_owned)),
+        Some("2".to_owned())
+    );
+    view.update(cx, |this, cx| {
+        this.rows = 0;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL * 2);
+    assert!(shown("kept", cx), "emptied, it stays");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_group_s_trailing_control_does_not_fold_it(cx: &mut TestAppContext) {
+    let (view, cx) = kept(1, cx);
+    let (header, action) = cx.update(|window, _| {
+        (
+            window.find("kept").bounds(),
+            window.find("kept-action").bounds(),
+        )
+    });
+    assert_eq!(
+        header.right(),
+        action.right() + px(8.),
+        "at the end of the header, within its padding"
+    );
+    cx.update(|window, cx| window.click("kept-action", cx));
+    assert_eq!(
+        view.read_with(cx, |this, _| (this.pressed, this.toggled)),
+        (1, 0)
+    );
+    cx.update(|window, cx| window.click("kept-title", cx));
+    assert_eq!(
+        view.read_with(cx, |this, _| (this.pressed, this.toggled)),
+        (1, 1)
+    );
+    assert!(
+        !view.read_with(cx, |this, _| this.open),
+        "the header's own click folds it"
+    );
 }

@@ -36,7 +36,8 @@ type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// `<id>-sentence`, each labelled with its text.
 ///
 /// `count` is how many rows it holds: at 0 the group folds away, and the header says what it held
-/// until it is gone. The group is a parent of its rows, which it folds when its header is clicked.
+/// until it is gone, unless it is [`kept`](Self::kept). The group is a parent of its rows, which it
+/// folds when its header is clicked. A control at the end of its header is `<id>-trailing`.
 #[derive(IntoElement)]
 pub struct Group {
     id: ElementId,
@@ -46,6 +47,8 @@ pub struct Group {
     open: bool,
     gap: f32,
     header_height: Option<Pixels>,
+    kept: bool,
+    trailing: Option<AnyElement>,
     on_toggle: Option<OnToggle>,
     select: Option<Select>,
     rows: Vec<AnyElement>,
@@ -66,6 +69,8 @@ impl Group {
             open: true,
             gap: 0.0,
             header_height: None,
+            kept: false,
+            trailing: None,
             on_toggle: None,
             select: None,
             rows: Vec::new(),
@@ -82,6 +87,20 @@ impl Group {
     /// side panel's). By default it is as tall as its line and its padding.
     pub fn header_height(mut self, height: Pixels) -> Self {
         self.header_height = Some(height);
+        self
+    }
+
+    /// It stays drawn whatever its count, which it says only while it holds rows: a section of a
+    /// side panel, there whether it lists something or not.
+    pub fn kept(mut self) -> Self {
+        self.kept = true;
+        self
+    }
+
+    /// A control at the end of the header (a menu, a button): its clicks are its own and do not
+    /// fold the group.
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing = Some(element.into_any_element());
         self
     }
 
@@ -124,7 +143,11 @@ impl ParentElement for Group {
 
 impl RenderOnce for Group {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let line = (self.count > 0).then(|| SharedString::from(self.count.to_string()));
+        let line = match self.count {
+            0 if self.kept => Some(SharedString::default()),
+            0 => None,
+            count => Some(SharedString::from(count.to_string())),
+        };
         let Group {
             id,
             title,
@@ -132,6 +155,7 @@ impl RenderOnce for Group {
             open,
             gap,
             header_height,
+            trailing,
             on_toggle,
             select,
             rows,
@@ -143,6 +167,7 @@ impl RenderOnce for Group {
             sentence,
             open,
             header_height,
+            trailing,
             on_toggle,
             select,
             rows,
@@ -163,6 +188,7 @@ struct Shown {
     sentence: Option<SharedString>,
     open: bool,
     header_height: Option<Pixels>,
+    trailing: Option<AnyElement>,
     on_toggle: Option<OnToggle>,
     select: Option<Select>,
     rows: Vec<AnyElement>,
@@ -229,6 +255,15 @@ impl RenderOnce for Shown {
                 .text_size(px(12.))
                 .child(sentence.clone());
             header = header.child(tipped_when_cut(said, sentence, window, cx));
+        }
+        if let Some(trailing) = self.trailing {
+            header = header.child(div().flex_1()).child(
+                div()
+                    .id(part(&self.id, "trailing"))
+                    .flex_none()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(trailing),
+            );
         }
         if let Some(on_toggle) = self.on_toggle {
             header = header
