@@ -17,6 +17,9 @@ pub const XXXL: Pixels = px(48.);
 
 /// The widest a page's column gets.
 pub const COLUMN: Pixels = px(880.);
+/// The widest a field that holds a few words gets (a name, a number): a long text keeps the
+/// column's width.
+pub const SHORT_FIELD: Pixels = px(288.);
 /// A dialog's width.
 pub const DIALOG: Pixels = px(520.);
 /// A dialog with a wide form.

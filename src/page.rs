@@ -208,8 +208,9 @@ impl RenderOnce for PageHeader {
     }
 }
 
-/// A section of a page: a 30 px title row (its title, a count when it is a list, its buttons on
-/// the right), one sentence that says what it is for, then its content 12 px under.
+/// A section of a page: a 30 px title row (its title, a count when it is a list, a mark and its
+/// buttons on the right), one sentence that says what it is for, what goes under them, then its
+/// content 12 px under.
 #[derive(IntoElement)]
 pub struct Section {
     id: ElementId,
@@ -217,7 +218,9 @@ pub struct Section {
     count: Option<SharedString>,
     tag: Option<SharedString>,
     sentence: Option<SharedString>,
+    trailing: Option<AnyElement>,
     actions: Vec<AnyElement>,
+    under: Vec<AnyElement>,
     content: Vec<AnyElement>,
 }
 
@@ -230,7 +233,9 @@ impl Section {
             count: None,
             tag: None,
             sentence: None,
+            trailing: None,
             actions: Vec::new(),
+            under: Vec::new(),
             content: Vec::new(),
         }
     }
@@ -257,6 +262,20 @@ impl Section {
     /// A button on the right of the title row: a secondary to add, a quiet for a lesser action.
     pub fn action(mut self, button: Button) -> Self {
         self.actions.push(button.into_any_element());
+        self
+    }
+
+    /// Content at the right end of the title row, before its buttons: a mark of what the section
+    /// applies to, as [`Field::trailing`](crate::Field::trailing) is on a field's label line.
+    pub fn trailing(mut self, content: impl IntoElement) -> Self {
+        self.trailing = Some(content.into_any_element());
+        self
+    }
+
+    /// Content under the title and its sentence, with no gap of its own: what it holds brings
+    /// its own space, so that a line that unfolds and folds away leaves the section as it was.
+    pub fn under(mut self, content: impl IntoElement) -> Self {
+        self.under.push(content.into_any_element());
         self
     }
 }
@@ -308,18 +327,29 @@ impl RenderOnce for Section {
             })
             .children(tag)
             .child(div().flex_1())
+            .children(
+                self.trailing
+                    .map(|trailing| div().flex_none().child(trailing)),
+            )
             .children(self.actions);
         let sentence = self.sentence.map(|sentence| {
             div()
                 .id(part(&self.id, "sentence"))
                 .aria_label(sentence.clone())
-                .mt(px(-6.))
+                .mt(px(6.))
                 .max_w(px(640.))
                 .text_size(px(13.))
                 .text_color(p.mute)
                 .child(sentence)
                 .test_support()
         });
+        // One block: what goes under the title brings its own space, the section's gap none.
+        let top = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .children(sentence)
+            .children(self.under);
         div()
             .id(self.id)
             .flex()
@@ -327,8 +357,7 @@ impl RenderOnce for Section {
             .gap(px(12.))
             .text_color(p.text)
             .ui_text()
-            .child(head)
-            .children(sentence)
+            .child(top)
             .children(self.content)
     }
 }
