@@ -309,6 +309,27 @@ on its first frames, as one whose rows grow past the maximum does. It takes no p
 and the trackpad scroll the area. A test finds the area as `<id>`, its scrolling column as
 `<id>-scroll` and the bar as `<id>-scrollbar` (drawn only while it shows, how far through `seen`).
 
+## A block drawn from a text
+
+`DrawnBlock::new(id, title, source)` is a card for what an application draws from a text: a figure
+from its source, a chart from its data. Its header holds the title, a mono `.meta(..)`, a
+`Segmented` between its two `.faces(..)` (`("drawing", "Figure"), ("source", "Source")`, or a chart
+and its table), copy (`.on_copy(..)`, enabled once the text is whole) and, with `.on_open(..)`,
+open larger, which a click on the drawing calls too. The block keeps the face the user chose.
+
+- `.arriving(line)`: the text is still coming. The source shows as it grows, a ring turns beside
+  `line`, and the controls are faded and inactive.
+- `.drawn(drawing, second)`: the faces. `DrawnBlock::source_face(id, source)` is the source drawn
+  as the block draws it before, as selectable text (gpui-base's `SelectableText`, which needs the
+  application's `TextSelectionLayer`). The source cross-fades into the drawing while the body's height
+  moves over `PANEL`; switching faces does the same, and the controls fade in.
+- `.failed(reason)`: the text cannot be drawn. It stays its source, and the line saying why
+  unfolds under it.
+
+With reduced motion the cross-fade and the height jump and the ring stands still. A test finds
+`<id>-title`, `<id>-meta`, `<id>-faces-<key>`, `<id>-copy`, `<id>-open`, `<id>-body` (the frame
+whose height moves), `<id>-drawing`, `<id>-source`, `<id>-arriving` and `<id>-reason`.
+
 ## A QR code
 
 `QrCode::new(id, text, label)` draws the QR code of `text` (a link, a pairing code): near-black
