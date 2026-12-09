@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::DrawnBlock;
-use gpui_design_system::motion::PANEL;
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-    TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
+    TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, point, px,
 };
 
 const SOURCE: &str = "first line\nsecond line";
@@ -227,4 +227,22 @@ fn the_waiting_line_keeps_its_words_while_it_folds_away(cx: &mut TestAppContext)
     );
     advance(cx, PANEL * 2);
     assert!(!present(cx, "blk-arriving"));
+}
+
+#[gpui_kit::test]
+fn the_drawing_fades_its_hover_in_and_out(cx: &mut TestAppContext) {
+    let (_, cx) = host(Stage::Drawn, cx);
+    assert_eq!(pending_frames(cx), 0);
+
+    cx.update(|window, cx| window.hover("blk-drawing", cx));
+    advance(cx, HOVER / 3);
+    assert!(pending_frames(cx) > 0, "the hover is on its way in");
+    advance(cx, HOVER * 2);
+    assert_eq!(pending_frames(cx), 0, "and stops once in");
+
+    cx.simulate_mouse_move(point(px(900.), px(900.)), None, Default::default());
+    advance(cx, HOVER / 3);
+    assert!(pending_frames(cx) > 0, "the hover is on its way out");
+    advance(cx, HOVER * 2);
+    assert_eq!(pending_frames(cx), 0);
 }
