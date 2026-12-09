@@ -320,7 +320,8 @@ open larger, which a click on the drawing calls too. The block keeps the face th
 - `.arriving(line)`: the text is still coming. The source shows as it grows, a ring turns beside
   `line`, and the controls are faded and inactive.
 - `.drawn(drawing, second)`: the faces. `DrawnBlock::source_face(id, source)` is the source drawn
-  as the block draws it before. The source cross-fades into the drawing while the body's height
+  as the block draws it before, as selectable text (gpui-base's `SelectableText`, which needs the
+  application's `TextSelectionLayer`). The source cross-fades into the drawing while the body's height
   moves over `PANEL`; switching faces does the same, and the controls fade in.
 - `.failed(reason)`: the text cannot be drawn. It stays its source, and the line saying why
   unfolds under it.

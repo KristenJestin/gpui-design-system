@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     PathBuilder, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
@@ -27,7 +28,7 @@ use gpui_kit::{
 
 use crate::button::Button;
 use crate::icons::{Icon, icon};
-use crate::interact::{fade, hoverable};
+use crate::interact::{fade, hoverable, text_region};
 use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{Motion, PANEL};
 use crate::reveal::{growing, presence_of};
@@ -170,20 +171,16 @@ struct SourceFace {
 impl RenderOnce for SourceFace {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
-        div()
-            .id(self.id)
+        let text = part(&self.id, "text");
+        // Selectable as the block of code it stands for: a part can be copied, not only all of it.
+        text_region(self.id)
             .w_full()
             .px(px(14.))
             .py(px(12.))
             .bg(p.card)
             .mono(12.)
             .text_color(p.mute)
-            .children(
-                self.source
-                    .lines()
-                    .map(|line| div().min_h(px(17.)).child(line.to_owned()))
-                    .collect::<Vec<_>>(),
-            )
+            .child(SelectableText::new(text, self.source).selection_color(p.sel))
             .test_support()
     }
 }
