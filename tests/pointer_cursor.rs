@@ -82,6 +82,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
+        "src/drawn.rs",
+        ".on_click({",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/drawn.rs",
+        ".on_click(move |_, window, cx| on_open(window, cx))",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/page.rs",
         ".on_click(move |_, window, cx| on_click(window, cx));",
         "a call on a `Button`, which sets its own hand while it can act",

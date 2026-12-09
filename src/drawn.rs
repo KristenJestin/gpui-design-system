@@ -28,10 +28,11 @@ use gpui_kit::{
 use crate::button::Button;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
+use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{Motion, PANEL};
 use crate::reveal::{growing, presence, presence_of};
 use crate::segmented::Segmented;
-use crate::theme::{Palette, palette};
+use crate::theme::{Palette, palette, radius};
 use crate::typography::Type;
 
 type Callback = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -287,8 +288,7 @@ impl RenderOnce for DrawnBlock {
             .pl(px(12.))
             .pr(px(6.))
             .bg(p.card)
-            .border_b_1()
-            .border_color(p.line)
+            .edge(Side::Bottom, p.line)
             .child(
                 div()
                     .id(part(&id, "title"))
@@ -425,8 +425,7 @@ impl RenderOnce for DrawnBlock {
                 .pt(px(8.))
                 .pb(px(10.))
                 .bg(p.card)
-                .border_t_1()
-                .border_color(p.line)
+                .edge(Side::Top, p.line)
                 .text_size(px(12.))
                 .text_color(p.mute)
                 .child(
@@ -446,10 +445,7 @@ impl RenderOnce for DrawnBlock {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(12.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
+            .surface(Surface::new(radius::CARD).fill(p.bg).line(p.line))
             .child(header)
             .child(growing(part(&id, "body"), body))
             .child(arriving_line)
