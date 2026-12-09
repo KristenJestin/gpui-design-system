@@ -213,3 +213,18 @@ fn with_reduced_motion_the_cross_fade_jumps(cx: &mut TestAppContext) {
     pending_frames(cx);
     assert_eq!(pending_frames(cx), 0);
 }
+
+#[gpui_kit::test]
+fn the_waiting_line_keeps_its_words_while_it_folds_away(cx: &mut TestAppContext) {
+    let (host, cx) = host(Stage::Arriving, cx);
+
+    set(&host, Stage::Drawn, cx);
+    advance(cx, PANEL / 3);
+    assert_eq!(
+        label(cx, "blk-arriving"),
+        "Drawn when complete",
+        "it folds away whole"
+    );
+    advance(cx, PANEL * 2);
+    assert!(!present(cx, "blk-arriving"));
+}

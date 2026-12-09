@@ -30,7 +30,7 @@ use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
 use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{Motion, PANEL};
-use crate::reveal::{growing, presence, presence_of};
+use crate::reveal::{growing, presence_of};
 use crate::segmented::Segmented;
 use crate::theme::{Palette, palette, radius};
 use crate::typography::Type;
@@ -393,13 +393,11 @@ impl RenderOnce for DrawnBlock {
         } else {
             0.0
         };
-        let waiting = arriving.clone().unwrap_or_default();
-        let arriving_line = presence(
-            part(&id, "waiting"),
-            arriving.is_some(),
+        let arriving_id = part(&id, "arriving");
+        let arriving_line = presence_of(part(&id, "waiting"), arriving.clone(), move |line| {
             div()
-                .id(part(&id, "arriving"))
-                .aria_label(waiting.clone())
+                .id(arriving_id)
+                .aria_label(line.clone())
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -410,9 +408,10 @@ impl RenderOnce for DrawnBlock {
                 .text_size(px(12.))
                 .text_color(p.faint)
                 .child(ring(&p, turn))
-                .child(waiting)
-                .test_support(),
-        );
+                .child(line)
+                .test_support()
+                .into_any_element()
+        });
         let reason_id = part(&id, "reason");
         let reason_line = presence_of(part(&id, "why"), reason, move |reason| {
             div()
