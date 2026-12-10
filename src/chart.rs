@@ -21,7 +21,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
-use crate::look::{Shaped as _, Side};
+use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{COVER, HOVER, ease_out_cubic};
 use crate::theme::{Palette, palette, radius};
 use crate::typography::Type as _;
@@ -281,8 +281,7 @@ impl RenderOnce for Chart {
                         div()
                             .size(px(8.))
                             .flex_none()
-                            .rounded(px(2.))
-                            .bg(colour(&p, series)),
+                            .surface(Surface::new(radius::PILL).fill(colour(&p, series))),
                     )
                     .child(name)
                     .test_support()
