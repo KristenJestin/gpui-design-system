@@ -9,6 +9,7 @@ pub mod appearance;
 pub mod bulk_bar;
 pub mod button;
 pub mod card;
+pub mod chart;
 pub mod checkbox;
 pub mod chip_picker;
 pub mod choice_row;
@@ -76,6 +77,7 @@ pub use appearance::{Appearance, DesktopTheme, Source};
 pub use bulk_bar::BulkBar;
 pub use button::{Badge, Button, ButtonKind, Tooltip, tipped};
 pub use card::{Block, Card};
+pub use chart::{Chart, ChartData, ChartTable, Series};
 pub use checkbox::{CheckState, Checkbox};
 pub use chip_picker::{ChipOption, ChipPicker, RemovableChip};
 pub use choice_row::ChoiceRow;
@@ -151,7 +153,11 @@ pub fn init(identity: Identity, cx: &mut App) {
 /// [`init`], the kit drawn in `look`: the application's faces, corners, borders, shadow and
 /// sizes. Register the files of its own faces with [`typography::add_fonts`].
 pub fn init_with(identity: Identity, look: Look, cx: &mut App) {
-    gpui_kit::init(cx);
+    // gpui-kit's own `init` would also start gpui-component's, whose theme restyles the base
+    // layer (its scrollbars): the kit needs its charts alone (`chart`), which read no more than a
+    // few colours it keeps to its palette.
+    gpui_kit::base::init(cx);
+    chart::install(cx);
     cx.set_global(identity);
     typography::register(cx);
     look::install(&look);

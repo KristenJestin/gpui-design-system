@@ -315,7 +315,9 @@ and the trackpad scroll the area. A test finds the area as `<id>`, its scrolling
 from its source, a chart from its data. Its header holds the title, a mono `.meta(..)`, a
 `Segmented` between its two `.faces(..)` (`("drawing", "Figure"), ("source", "Source")`, or a chart
 and its table), copy (`.on_copy(..)`, enabled once the text is whole) and, with `.on_open(..)`,
-open larger, which a click on the drawing calls too. The block keeps the face the user chose.
+open larger, which a click on the drawing calls too. `.copies(label)` says what copy copies
+("Copy the source" unless told; "Copy the table" for a chart). The block keeps the face the user
+chose.
 
 - `.arriving(line)`: the text is still coming. The source shows as it grows, a ring turns beside
   `line`, and the controls are faded and inactive.
@@ -329,6 +331,25 @@ open larger, which a click on the drawing calls too. The block keeps the face th
 With reduced motion the cross-fade and the height jump and the ring stands still. A test finds
 `<id>-title`, `<id>-meta`, `<id>-faces-<key>`, `<id>-copy`, `<id>-open`, `<id>-body` (the frame
 whose height moves), `<id>-drawing`, `<id>-source`, `<id>-arriving` and `<id>-reason`.
+
+## A chart
+
+`Chart::bar(id, data)` and `Chart::line(id, data)` draw a few named series over the same labels:
+`ChartData::new(labels, [Series::new(name, values), ..]).unit(..)`. A bar chart draws one series,
+the first (gpui-component's `BarChart` takes one); a line chart draws a line per series, and its
+tooltip lists them all. The legend under the drawing names each series in its colour, taken from
+the palette. `ChartTable::new(id, data)` is the same data as a table, the form a screen reader
+reads, and `data.text()` the table as tab-separated lines, what an application copies.
+
+The drawing is gpui-component's charts (gpui-kit's `component` feature), with their motion on the
+kit's durations: the data draws in over `COVER` the first time it is painted, and a crosshair and
+a tooltip follow the pointer, fading over `HOVER`. With reduced motion the data is drawn at once.
+They read gpui-component's theme for their grid, axes and tooltip: the kit sets those few colours
+from its palette and nothing else of that theme. `init` starts gpui-base alone, not
+gpui-component's whole `init`, whose theme would restyle the base layer's scrollbars.
+
+A test finds `<id>-plot` (the drawing), `<id>-legend-<series>` (its name as its label), and in a
+table `<id>-cell-<row>-<column>`, the header row 0 and the labels column 0.
 
 ## A QR code
 
