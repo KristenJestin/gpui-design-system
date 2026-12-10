@@ -246,3 +246,30 @@ fn the_drawing_fades_its_hover_in_and_out(cx: &mut TestAppContext) {
     advance(cx, HOVER * 2);
     assert_eq!(pending_frames(cx), 0);
 }
+
+struct Table;
+
+impl Render for Table {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let source = DrawnBlock::new("blk", "Figure", SOURCE).failed("no data");
+        let table = DrawnBlock::new("tbl", "Chart", SOURCE)
+            .faces(("chart", "Chart"), ("table", "Table"))
+            .copies("Copy the table")
+            .failed("no data");
+        div().w(px(600.)).child(source).child(table)
+    }
+}
+
+#[gpui_kit::test]
+fn copy_says_what_it_copies(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Table);
+    cx.run_until_parked();
+
+    assert_eq!(
+        label(cx, "blk-copy"),
+        "Copy the source",
+        "the source unless told"
+    );
+    assert_eq!(label(cx, "tbl-copy"), "Copy the table");
+}

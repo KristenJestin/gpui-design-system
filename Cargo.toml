@@ -11,6 +11,10 @@ default = ["omarchy"]
 # The current Omarchy theme as a desktop source (`omarchy::Omarchy`). Without it, nothing in the kit
 # reads Omarchy's files or names it.
 omarchy = ["dep:toml"]
+# `Chart` and `ChartTable`, drawn by gpui-component's charts (gpui-kit's `component`). With it,
+# `init` starts gpui-base alone, not the whole of gpui-component: an application that uses
+# gpui-component's own widgets beside the charts calls `gpui_kit::component::init` itself.
+chart = ["gpui-kit/component"]
 
 [dependencies]
 gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "gpui-fast"] }

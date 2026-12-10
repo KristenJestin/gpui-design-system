@@ -9,6 +9,8 @@ pub mod appearance;
 pub mod bulk_bar;
 pub mod button;
 pub mod card;
+#[cfg(feature = "chart")]
+pub mod chart;
 pub mod checkbox;
 pub mod chip_picker;
 pub mod choice_row;
@@ -76,6 +78,8 @@ pub use appearance::{Appearance, DesktopTheme, Source};
 pub use bulk_bar::BulkBar;
 pub use button::{Badge, Button, ButtonKind, Tooltip, tipped};
 pub use card::{Block, Card};
+#[cfg(feature = "chart")]
+pub use chart::{Chart, ChartData, ChartTable, Series};
 pub use checkbox::{CheckState, Checkbox};
 pub use chip_picker::{ChipOption, ChipPicker, RemovableChip};
 pub use choice_row::ChoiceRow;
@@ -151,6 +155,16 @@ pub fn init(identity: Identity, cx: &mut App) {
 /// [`init`], the kit drawn in `look`: the application's faces, corners, borders, shadow and
 /// sizes. Register the files of its own faces with [`typography::add_fonts`].
 pub fn init_with(identity: Identity, look: Look, cx: &mut App) {
+    // With charts, gpui-kit's own `init` would also start all of gpui-component, whose theme
+    // restyles the base layer (its scrollbars): the kit needs its charts alone, which read no
+    // more than a few colours it gives them. Without charts, gpui-kit starts what the application
+    // enabled, as it always did.
+    #[cfg(feature = "chart")]
+    {
+        gpui_kit::base::init(cx);
+        chart::install(cx);
+    }
+    #[cfg(not(feature = "chart"))]
     gpui_kit::init(cx);
     cx.set_global(identity);
     typography::register(cx);

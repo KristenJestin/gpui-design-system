@@ -49,8 +49,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      # With the chart feature: its scenarios, and `init` starting gpui-base alone.
+      - run: cargo clippy --all-targets --locked --features chart -- -D warnings
+      - run: cargo test --locked --features chart
       # Without the omarchy feature, the kit names no desktop: the app-word scan checks that build.
       - run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --locked --no-default-features
