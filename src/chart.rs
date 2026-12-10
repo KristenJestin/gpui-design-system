@@ -4,8 +4,12 @@
 //! The drawing is gpui-component's charts, with their motion on the kit's durations ([`install`]):
 //! the data draws in over [`COVER`] the first time it is painted (at once with reduced motion),
 //! and a crosshair and a tooltip follow the pointer, fading in and out over [`HOVER`]. They read
-//! gpui-component's theme for their grid, axes and tooltip; the kit keeps those few colours to its
-//! palette ([`drawn_in`]) and touches nothing else of that theme.
+//! gpui-component's theme for their grid, axes and tooltip. When the application has none, the kit
+//! makes it and keeps those few colours to its palette ([`drawn_in`]); when the application has its
+//! own (it uses gpui-component's widgets), the kit sets only the series' colours and the grid in it.
+//!
+//! The series take a categorical sequence that starts with the primary and never names a state:
+//! no green, no red, nothing that reads as done, failed or waiting.
 //!
 //! Ids, from the chart's `id`: `<id>-plot` (the drawing), `<id>-legend` and its entries
 //! `<id>-legend-<series>`. From the table's: `<id>-cell-<row>-<column>`, the header row 0 and the
@@ -17,8 +21,8 @@ use gpui_kit::base::{PlotMotion, PlotTheme, Spring, Theme as Base, Transition};
 use gpui_kit::component::chart::{AreaChart, BarChart};
 use gpui_kit::component::theme::Theme as Charts;
 use gpui_kit::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, ElementId, Global, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::look::{Shaped as _, Side, Surface};
@@ -84,6 +88,11 @@ impl ChartData {
         }
     }
 
+    /// A cell of the text: a tab or a line break inside it would split the table.
+    fn cell(text: &str) -> String {
+        text.replace(['\t', '\n', '\r'], " ")
+    }
+
     fn with_unit(&self, value: f64) -> SharedString {
         match &self.unit {
             Some(unit) => format!("{value} {unit}").into(),
@@ -96,11 +105,11 @@ impl ChartData {
         let mut text = String::new();
         for series in 0..self.series.len() {
             text.push('\t');
-            text.push_str(&self.heading(series));
+            text.push_str(&Self::cell(&self.heading(series)));
         }
         text.push('\n');
         for (at, label) in self.labels.iter().enumerate() {
-            text.push_str(label);
+            text.push_str(&Self::cell(label));
             for series in 0..self.series.len() {
                 text.push('\t');
                 text.push_str(&self.value(series, at).to_string());
@@ -122,10 +131,21 @@ pub(crate) fn install(cx: &mut App) {
     Base::global_mut(cx).plot = PlotTheme::new().with_motion(motion);
 }
 
-/// The colour of the `index`th series.
-fn colour(p: &Palette, index: usize) -> Hsla {
-    let colours = [p.acc, p.ok, p.wait, p.pend, p.away, p.fail];
-    colours[index % colours.len()]
+/// The hues after the primary, in turns: sky, magenta, olive, pink, lime. Each stays clear of
+/// the hue of every state of the palette (done, failed, waiting, pending, away, running) and of
+/// the others.
+const HUES: [f32; 5] = [200., 300., 75., 330., 105.];
+
+/// The colour of the `index`th series: the primary, then [`HUES`], lighter on a dark palette.
+pub fn colour(p: &Palette, index: usize) -> Hsla {
+    let count = HUES.len() + 1;
+    match index % count {
+        0 => p.acc,
+        at => {
+            let lightness = if p.bg.l < 0.5 { 0.66 } else { 0.42 };
+            gpui_kit::hsla(HUES[at - 1] / 360., 0.55, lightness, 1.)
+        }
+    }
 }
 
 /// The colours gpui-component's charts take from its theme, as the kit gives them.
@@ -139,45 +159,66 @@ pub struct DrawnIn {
     pub text: Hsla,
 }
 
-/// The colours the charts are drawn in now.
+/// The colours the charts are drawn in now: gpui-component's theme's, or, before any chart was
+/// drawn without one, those the kit will give it.
 pub fn drawn_in(cx: &App) -> DrawnIn {
-    let theme = cx.global::<Charts>();
-    DrawnIn {
-        grid: theme.chart_grid,
-        ink: theme.muted_foreground,
-        text: theme.foreground,
+    match cx.try_global::<Charts>() {
+        Some(theme) => DrawnIn {
+            grid: theme.chart_grid,
+            ink: theme.muted_foreground,
+            text: theme.foreground,
+        },
+        None => {
+            let p = palette(cx);
+            DrawnIn {
+                grid: p.line,
+                ink: p.mute,
+                text: p.text,
+            }
+        }
     }
 }
 
-/// Gives gpui-component's theme the palette's colours where its charts read them. It is never
-/// carried anywhere else: what the kit draws keeps its own look.
+/// gpui-component's theme is the kit's own: it made it, the application having none.
+struct Made;
+
+impl Global for Made {}
+
+/// Gives gpui-component's theme the palette's colours where its charts read them. A theme the kit
+/// made follows the palette whole; an application's own keeps everything but the series' colours
+/// and the grid. Nothing of it is carried anywhere else: what the kit draws keeps its own look.
 fn keep_to(p: &Palette, cx: &mut App) {
     if !cx.has_global::<Charts>() {
         cx.set_global(Charts::default());
+        cx.set_global(Made);
     }
+    let made = cx.has_global::<Made>();
     let wanted = |theme: &Charts| {
         theme.chart_grid == p.line
-            && theme.muted_foreground == p.mute
-            && theme.foreground == p.text
-            && theme.background == p.card
-            && theme.border == p.line2
             && theme.chart_1 == colour(p, 0)
+            && (!made
+                || theme.muted_foreground == p.mute
+                    && theme.foreground == p.text
+                    && theme.background == p.card
+                    && theme.border == p.line2)
     };
     if wanted(cx.global::<Charts>()) {
         return;
     }
     let theme = cx.global_mut::<Charts>();
     theme.chart_grid = p.line;
-    theme.muted_foreground = p.mute;
-    theme.foreground = p.text;
-    theme.background = p.card;
-    theme.border = p.line2;
     theme.chart_1 = colour(p, 0);
     theme.chart_2 = colour(p, 1);
     theme.chart_3 = colour(p, 2);
     theme.chart_4 = colour(p, 3);
     theme.chart_5 = colour(p, 4);
-    theme.radius = radius::PILL;
+    if made {
+        theme.muted_foreground = p.mute;
+        theme.foreground = p.text;
+        theme.background = p.card;
+        theme.border = p.line2;
+        theme.radius = radius::PILL;
+    }
 }
 
 #[derive(Clone, Copy)]
