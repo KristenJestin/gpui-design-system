@@ -334,19 +334,28 @@ whose height moves), `<id>-drawing`, `<id>-source`, `<id>-arriving` and `<id>-re
 
 ## A chart
 
-`Chart::bar(id, data)` and `Chart::line(id, data)` draw a few named series over the same labels:
-`ChartData::new(labels, [Series::new(name, values), ..]).unit(..)`. A bar chart draws one series,
-the first (gpui-component's `BarChart` takes one); a line chart draws a line per series, and its
-tooltip lists them all. The legend under the drawing names each series in its colour, taken from
-the palette. `ChartTable::new(id, data)` is the same data as a table, the form a screen reader
-reads, and `data.text()` the table as tab-separated lines, what an application copies.
+With the `chart` feature, `Chart::bar(id, data)` and `Chart::line(id, data)` draw a few named
+series over the same labels: `ChartData::new(labels, [Series::new(name, values), ..]).unit(..)`. A
+bar chart draws one series, the first (gpui-component's `BarChart` takes one); a line chart draws a
+line per series, and its tooltip lists them all. The legend under the drawing names each series in
+its colour: the primary, then a categorical sequence (`chart::colour`) that stays clear of every
+state's hue, so no series reads as done, failed or waiting. `ChartTable::new(id, data)` is the same
+data as a table, the form a screen reader reads, and `data.text()` the table as tab-separated
+lines, what an application copies (a tab or a line break inside a label or a name becomes a space).
 
-The drawing is gpui-component's charts (gpui-kit's `component` feature), with their motion on the
-kit's durations: the data draws in over `COVER` the first time it is painted, and a crosshair and
-a tooltip follow the pointer, fading over `HOVER`. With reduced motion the data is drawn at once.
-They read gpui-component's theme for their grid, axes and tooltip: the kit sets those few colours
-from its palette and nothing else of that theme. `init` starts gpui-base alone, not
-gpui-component's whole `init`, whose theme would restyle the base layer's scrollbars.
+The drawing is gpui-component's charts (the feature enables gpui-kit's `component`), with their
+motion on the kit's durations: the data draws in over `COVER` the first time it is painted, and a
+crosshair and a tooltip follow the pointer, fading over `HOVER`. With reduced motion the data is
+drawn at once. They read gpui-component's theme for their grid, axes and tooltip:
+
+- an application with no such theme gets one the kit makes, which follows the palette;
+- an application with its own (it uses gpui-component's widgets) keeps it, and the kit sets only
+  the series' colours and the grid in it.
+
+With the feature, `init` starts gpui-base alone, not the whole of gpui-component, whose theme would
+restyle the base layer's scrollbars: an application that uses gpui-component's own widgets beside
+the charts calls `gpui_kit::component::init` itself. Without the feature, nothing changes: `init`
+starts what gpui-kit's features the application enabled start, as before.
 
 A test finds `<id>-plot` (the drawing), `<id>-legend-<series>` (its name as its label), and in a
 table `<id>-cell-<row>-<column>`, the header row 0 and the labels column 0.
