@@ -61,6 +61,7 @@ pub struct DrawnBlock {
     source: SharedString,
     faces: [(&'static str, &'static str); 2],
     stage: Stage,
+    copies: SharedString,
     on_copy: Option<Callback>,
     on_open: Option<Callback>,
 }
@@ -99,6 +100,7 @@ impl DrawnBlock {
             source: source.into(),
             faces: [("drawing", "Drawing"), ("source", "Source")],
             stage: Stage::Failed(SharedString::default()),
+            copies: "Copy the source".into(),
             on_copy: None,
             on_open: None,
         }
@@ -137,6 +139,12 @@ impl DrawnBlock {
     /// It cannot be drawn: the source shows, and `reason` under it.
     pub fn failed(mut self, reason: impl Into<SharedString>) -> Self {
         self.stage = Stage::Failed(reason.into());
+        self
+    }
+
+    /// What copy says it copies: "Copy the source" unless told ("Copy the table").
+    pub fn copies(mut self, label: impl Into<SharedString>) -> Self {
+        self.copies = label.into();
         self
     }
 
@@ -262,7 +270,7 @@ impl RenderOnce for DrawnBlock {
                 }
             });
         let can_copy = !matches!(self.stage, Stage::Arriving(_));
-        let copy = Button::icon(part(&id, "copy"), Icon::Copy, "Copy the source")
+        let copy = Button::icon(part(&id, "copy"), Icon::Copy, self.copies.clone())
             .disabled(!can_copy)
             .on_click({
                 let on_copy = self.on_copy.clone();
