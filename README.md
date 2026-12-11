@@ -360,6 +360,15 @@ starts what gpui-kit's features the application enabled start, as before.
 A test finds `<id>-plot` (the drawing), `<id>-legend-<series>` (its name as its label), and in a
 table `<id>-cell-<row>-<column>`, the header row 0 and the labels column 0.
 
+## The inks of code
+
+`Syntax::of(&palette)`, or `syntax(cx)` for the palette in use, gives the ink of each kind of token
+a highlighter tells apart: `keyword`, `string`, `comment`, `type_`, `number`, `function`,
+`constant`, `punctuation`, and the `inserted` and `deleted` lines of a diff. They are the palette's
+own inks (its states, `faint` for a comment, `text` for punctuation), which read on every surface:
+every theme colours code in its colours, and code cross-fades with the theme. The kit holds no
+highlighter: the application tells the kinds apart and draws each in its ink.
+
 ## A QR code
 
 `QrCode::new(id, text, label)` draws the QR code of `text` (a link, a pairing code): near-black
