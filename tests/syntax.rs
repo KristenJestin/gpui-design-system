@@ -3,7 +3,7 @@
 mod common;
 
 use common::init_as;
-use gpui_design_system::color::{TEXT_CONTRAST, contrast, hex};
+use gpui_design_system::color::{TEXT_CONTRAST, contrast};
 use gpui_design_system::syntax::{Syntax, syntax};
 use gpui_design_system::theme::{Shade, palette};
 use gpui_design_system::{Identity, Palette, Theme};
