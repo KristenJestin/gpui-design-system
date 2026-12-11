@@ -364,10 +364,13 @@ table `<id>-cell-<row>-<column>`, the header row 0 and the labels column 0.
 
 `Syntax::of(&palette)`, or `syntax(cx)` for the palette in use, gives the ink of each kind of token
 a highlighter tells apart: `keyword`, `string`, `comment`, `type_`, `number`, `function`,
-`constant`, `punctuation`, and the `inserted` and `deleted` lines of a diff. They are the palette's
-own inks (its states, `faint` for a comment, `text` for punctuation), which read on every surface:
-every theme colours code in its colours, and code cross-fades with the theme. The kit holds no
-highlighter: the application tells the kinds apart and draws each in its ink.
+`constant`, `punctuation`, and the `inserted` and `deleted` lines of a diff. A token is not a
+state: keyword (magenta), string (lime), type (yellow), number and constant (pink) and function
+(sky) are hues of their own, clear of every state's hue and of each other, lighter on a dark page
+as a chart's series are, and moved until they read on `card` and `card2`. A comment is `faint`,
+punctuation `text`, and a diff's lines `ok` and `fail`, as `add` and `del` are. Code cross-fades
+with the theme. The kit holds no highlighter: the application tells the kinds apart and draws
+each in its ink.
 
 ## A QR code
 

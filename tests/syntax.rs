@@ -68,20 +68,72 @@ fn punctuation_keeps_the_text_ink_and_a_comment_the_faint_one() {
     }
 }
 
-/// The kit's own look with an invented violet in place of the palette's.
-fn plum(shade: Shade) -> Palette {
-    let mut palette = Palette::own(shade);
-    palette.pend = hex(0xc678dd);
-    palette
+/// How far apart two hues are on the wheel, in degrees.
+fn apart(a: f32, b: f32) -> f32 {
+    let d = (a - b).abs().rem_euclid(1.) * 360.;
+    d.min(360. - d)
+}
+
+#[test]
+fn the_inks_of_code_stay_clear_of_every_state_s_hue() {
+    for shade in [Shade::Dark, Shade::Light] {
+        let p = Palette::own(shade);
+        let s = Syntax::of(&p);
+        let states = [
+            ("run", p.run),
+            ("wait", p.wait),
+            ("pend", p.pend),
+            ("away", p.away),
+            ("ok", p.ok),
+            ("fail", p.fail),
+        ];
+        let inks = [
+            ("keyword", s.keyword),
+            ("string", s.string),
+            ("type", s.type_),
+            ("number", s.number),
+            ("function", s.function),
+            ("constant", s.constant),
+        ];
+        for (name, ink) in inks {
+            for (state, other) in states {
+                let degrees = apart(ink.h, other.h);
+                assert!(
+                    degrees >= 20.,
+                    "{shade:?}: {name} is {degrees:.0}° from {state}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_diff_s_lines_keep_the_inks_of_what_is_added_and_removed() {
+    for shade in [Shade::Dark, Shade::Light] {
+        let p = Palette::own(shade);
+        let s = Syntax::of(&p);
+        assert_eq!(s.inserted, p.ok, "{shade:?}");
+        assert_eq!(s.deleted, p.fail, "{shade:?}");
+    }
+}
+
+/// A theme that is light in both shades.
+fn paper(_: Shade) -> Palette {
+    Palette::own(Shade::Light)
 }
 
 #[gpui_kit::test]
 fn code_is_coloured_in_the_palette_in_use(cx: &mut TestAppContext) {
     init_as(
-        Identity::new("Notes").themes([Theme::new("plum", "Plum", plum)]),
+        Identity::new("Notes").themes([Theme::new("paper", "Paper", paper)]),
         cx,
     );
     let (inks, p) = cx.update(|cx| (syntax(cx), palette(cx)));
     assert_eq!(inks, Syntax::of(&p));
-    assert_eq!(inks.keyword, hex(0xc678dd));
+    assert_eq!(inks, Syntax::of(&Palette::own(Shade::Light)));
+    assert_ne!(
+        inks,
+        Syntax::of(&Palette::own(Shade::Dark)),
+        "the inks of a light page"
+    );
 }
