@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, MODAL, PANEL};
+use gpui_design_system::seen::colour;
+use gpui_design_system::theme::palette;
 use gpui_design_system::{Modal, Unfolding};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -317,6 +319,17 @@ fn an_unfolding_row_fades_its_hover(cx: &mut TestAppContext) {
     assert!(0.0 < part && part < 1.0, "part way: {part}");
     advance(cx, HOVER * 2);
     assert_eq!(value("row"), Some(1.0));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn an_unfolding_row_shows_its_chevron_in_the_faint_ink(cx: &mut TestAppContext) {
+    let (_, cx) = host(false, SHORT, false, cx);
+    let p = cx.update(|_, cx| palette(cx));
+    assert_eq!(colour("row-chevron"), Some(p.faint), "faint at rest");
+    cx.update(|window, cx| window.hover("row", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(colour("row-chevron"), Some(p.text), "lit under the pointer");
     assert_eq!(pending_frames(cx), 0);
 }
 

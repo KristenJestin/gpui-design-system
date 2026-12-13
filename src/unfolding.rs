@@ -13,7 +13,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation,
     Window, div, px, radians,
 };
@@ -33,20 +33,37 @@ use crate::theme::{palette, radius};
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// A chevron that turns from pointing down (open) to pointing right (folded) over the fold's
-/// time, as `id` is open or not.
-pub(crate) fn chevron(id: ElementId, open: bool, window: &mut Window, cx: &mut App) -> AnyElement {
+/// time, as `id` is open or not. It is drawn in the ink its line gives it under the pointer
+/// ([`Chevron::ink`]): an icon paints with its own ink only and inherits none, so one without
+/// is not drawn at all.
+pub(crate) fn chevron(id: ElementId, open: bool, window: &mut Window, cx: &mut App) -> Chevron {
     let turned = turning(id.clone(), open, window, cx);
     seen::note(&id, turned);
-    div()
-        .id(id)
-        .flex_none()
-        .child(
-            icon(Icon::Chevron)
-                .size(px(12.))
-                .with_transformation(Transformation::rotate(radians(-FRAC_PI_2 * turned))),
-        )
-        .test_support()
-        .into_any_element()
+    Chevron { id, turned }
+}
+
+/// A [`chevron`] turned as far as its fold is, waiting for its ink.
+pub(crate) struct Chevron {
+    id: ElementId,
+    turned: f32,
+}
+
+impl Chevron {
+    /// The chevron drawn in `ink`.
+    pub(crate) fn ink(self, ink: Hsla) -> AnyElement {
+        seen::note_colour(&self.id, ink);
+        div()
+            .id(self.id)
+            .flex_none()
+            .child(
+                icon(Icon::Chevron)
+                    .size(px(12.))
+                    .text_color(ink)
+                    .with_transformation(Transformation::rotate(radians(-FRAC_PI_2 * self.turned))),
+            )
+            .test_support()
+            .into_any_element()
+    }
 }
 
 /// A line that unfolds its content in place. A click on the line toggles it; what the screen
@@ -134,7 +151,8 @@ impl RenderOnce for Unfolding {
             .gap(space::SM)
             .text_size(px(12.5));
         // The children go in after the surface, which the hover paints.
-        let mut content = vec![chevron(part(&self.id, "chevron"), open, window, cx)];
+        let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
+        let mut content = Vec::new();
         if let Some(leading) = self.leading {
             content.push(control(part(&self.id, "leading"), leading));
         }
@@ -158,6 +176,7 @@ impl RenderOnce for Unfolding {
         let line = hoverable(line, move |d, t| {
             seen::note(&line_id, t);
             d.surface(Surface::new(radius::LIST_ROW).fill(p.hover.opacity(t)))
+                .child(chevron.ink(mix(p.faint, p.text, t)))
                 .children(content)
         });
         div()
@@ -280,7 +299,7 @@ impl RenderOnce for Summary {
             content.push(tipped_when_cut(said, detail, window, cx).into_any_element());
         }
         content.push(div().flex_1().into_any_element());
-        content.push(chevron(part(&self.id, "chevron"), open, window, cx));
+        let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let on_toggle = self.on_toggle;
         line = line.cursor_pointer().on_click(move |_, window, cx| {
             dismissed.update(cx, |dismissed, cx| {
@@ -302,6 +321,7 @@ impl RenderOnce for Summary {
                         .dashed(),
                 )
                 .children(content)
+                .child(chevron.ink(mix(p.faint, p.text, t)))
         });
         div()
             .id(part(&self.id, "root"))

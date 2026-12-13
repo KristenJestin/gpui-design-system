@@ -1305,7 +1305,7 @@ impl RenderOnce for Reorderable {
                     seen::note_colour(id, colour);
                 }
                 d.bg(p.hover.opacity(into))
-                    .child(div().flex_none().text_color(faint).child(chevron))
+                    .child(chevron.ink(faint))
                     .child(
                         div()
                             .id(title_id)

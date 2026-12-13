@@ -8,6 +8,8 @@ use std::time::Duration;
 use common::{advance, init, pending_frames};
 use gpui_design_system::Summary;
 use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::seen::colour;
+use gpui_design_system::theme::palette;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, Styled,
@@ -153,6 +155,23 @@ fn a_summary_row_fades_its_hover(cx: &mut TestAppContext) {
     assert!(0.0 < part && part < 1.0, "part way: {part}");
     advance(cx, HOVER * 2);
     assert_eq!(value("rest"), Some(1.0));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_summary_row_shows_its_chevron_in_the_faint_ink(cx: &mut TestAppContext) {
+    let (_, cx) = host(false, cx);
+    let p = cx.update(|_, cx| palette(cx));
+    cx.update(|window, cx| window.hover("after", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(colour("rest-chevron"), Some(p.faint), "faint at rest");
+    cx.update(|window, cx| window.hover("rest", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(
+        colour("rest-chevron"),
+        Some(p.text),
+        "lit under the pointer"
+    );
     assert_eq!(pending_frames(cx), 0);
 }
 
