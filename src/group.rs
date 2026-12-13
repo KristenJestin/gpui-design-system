@@ -199,6 +199,7 @@ impl RenderOnce for Shown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let open = self.open;
+        let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let mut header = div()
             .id(self.id.clone())
             .aria_expanded(open)
@@ -210,40 +211,44 @@ impl RenderOnce for Shown {
             })
             .flex()
             .items_center()
-            .gap(space::SM)
-            .child(chevron(part(&self.id, "chevron"), open, window, cx))
-            .children(self.select.map(|(state, on_select)| {
-                let pick = part(&self.id, "pick");
-                // The header's own click folds the group; the tick is not that click.
-                div()
-                    .id(part(&self.id, "pick-slot"))
-                    .flex_none()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        Checkbox::new(pick, state, format!("Select every row of {}", self.title))
-                            .on_change(move |state, window, cx| on_select(state, window, cx)),
-                    )
-            }))
-            .child(
-                div()
-                    .id(part(&self.id, "title"))
-                    .aria_label(self.title.clone())
-                    .flex_none()
-                    .mono(11.)
-                    .font_weight(FontWeight::MEDIUM)
-                    .whitespace_nowrap()
-                    .child(self.title.to_uppercase())
-                    .test_support(),
-            )
-            .child(
-                div()
-                    .id(part(&self.id, "count"))
-                    .aria_label(self.count.clone())
-                    .flex_none()
-                    .mono(11.)
-                    .child(self.count)
-                    .test_support(),
-            );
+            .gap(space::SM);
+        // The children go in after the chevron, which the hover inks.
+        let mut content: Vec<AnyElement> = Vec::new();
+        content.extend(self.select.map(|(state, on_select)| {
+            let pick = part(&self.id, "pick");
+            // The header's own click folds the group; the tick is not that click.
+            div()
+                .id(part(&self.id, "pick-slot"))
+                .flex_none()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    Checkbox::new(pick, state, format!("Select every row of {}", self.title))
+                        .on_change(move |state, window, cx| on_select(state, window, cx)),
+                )
+                .into_any_element()
+        }));
+        content.push(
+            div()
+                .id(part(&self.id, "title"))
+                .aria_label(self.title.clone())
+                .flex_none()
+                .mono(11.)
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                .child(self.title.to_uppercase())
+                .test_support()
+                .into_any_element(),
+        );
+        content.push(
+            div()
+                .id(part(&self.id, "count"))
+                .aria_label(self.count.clone())
+                .flex_none()
+                .mono(11.)
+                .child(self.count)
+                .test_support()
+                .into_any_element(),
+        );
         if let Some(sentence) = self.sentence {
             let said = div()
                 .id(part(&self.id, "sentence"))
@@ -254,15 +259,17 @@ impl RenderOnce for Shown {
                 .text_ellipsis()
                 .text_size(px(12.))
                 .child(sentence.clone());
-            header = header.child(tipped_when_cut(said, sentence, window, cx));
+            content.push(tipped_when_cut(said, sentence, window, cx).into_any_element());
         }
         if let Some(trailing) = self.trailing {
-            header = header.child(div().flex_1()).child(
+            content.push(div().flex_1().into_any_element());
+            content.push(
                 div()
                     .id(part(&self.id, "trailing"))
                     .flex_none()
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(trailing),
+                    .child(trailing)
+                    .into_any_element(),
             );
         }
         if let Some(on_toggle) = self.on_toggle {
@@ -273,7 +280,8 @@ impl RenderOnce for Shown {
         let header_id = self.id.clone();
         let header = hoverable(header, move |d, t| {
             seen::note(&header_id, t);
-            d.text_color(mix(p.faint, p.text, t))
+            let ink = mix(p.faint, p.text, t);
+            d.text_color(ink).child(chevron.ink(ink)).children(content)
         });
         div()
             .w_full()

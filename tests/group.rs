@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::seen::colour;
+use gpui_design_system::theme::palette;
 use gpui_design_system::{CheckState, Group, Grouped, Item};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -377,6 +379,45 @@ fn a_group_header_fades_its_hover(cx: &mut TestAppContext) {
     assert!(0.0 < part && part < 1.0, "part way: {part}");
     advance(cx, HOVER * 2);
     assert_eq!(value("judged"), Some(1.0));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_group_s_heading_shows_its_chevron_in_the_faint_ink(cx: &mut TestAppContext) {
+    let (_, cx) = host(&[("a", "judged")], false, cx);
+    let p = cx.update(|_, cx| palette(cx));
+    cx.update(|window, cx| window.hover("after", cx));
+    advance(cx, HOVER * 2);
+    // An icon paints with its own ink only: one that inherits none is not drawn at all.
+    assert_eq!(colour("judged-chevron"), Some(p.faint), "faint at rest");
+    cx.update(|window, cx| window.hover("judged", cx));
+    advance(cx, HOVER / 3);
+    let part = colour("judged-chevron").unwrap();
+    assert!(part != p.faint && part != p.text, "fading: {part:?}");
+    advance(cx, HOVER * 2);
+    assert_eq!(
+        colour("judged-chevron"),
+        Some(p.text),
+        "the header's ink under the pointer"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_group_s_chevron_turns_when_the_group_folds(cx: &mut TestAppContext) {
+    let (_, cx) = host(&[("a", "judged")], false, cx);
+    assert_eq!(value("judged-chevron"), Some(0.0), "open, it points down");
+    cx.update(|window, cx| window.click("judged", cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL / 3);
+    let turned = value("judged-chevron").unwrap();
+    assert!(0.0 < turned && turned < 1.0, "turning: {turned}");
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        value("judged-chevron"),
+        Some(1.0),
+        "folded, it points right"
+    );
     assert_eq!(pending_frames(cx), 0);
 }
 
