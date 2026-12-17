@@ -238,6 +238,27 @@ are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the cal
   Backspace in an empty field removes the last chip.
 - `MenuItem::marked(bool)` is the row the keys are on: its fill fades over `HOVER`.
 
+## Quoting a passage: a floating action, a quote chip and a quote block
+
+`FloatingAction::new(id, label).leading(Icon).at(Option<Point>).on_click(f)` is a button that
+floats by a point of the window, over the page: the action a text selection offers by the end of
+what is selected. Build it on every frame with the point, or `None` to have it go: it stands centred
+above the point, inside the window, on the `LIST` layer and the card's colour, rises a little and
+fades in over `HOVER`, and fades out where it was. A press on it is its own (the selection under it
+stays). Its frame is `<id>`, its button `<id>-button`.
+
+`QuoteChip::new(id, passage).open(bool).slot(el).on_toggle(f).on_remove(f)` is a passage taken into
+a field to be answered: a full-width line, a quote icon, the passage's first words on one line (its
+tooltip says it once cut), a chevron and a remove button ("Remove quote"). A click on the line asks
+for the other state; while open, the slot (a field for the answer) unfolds under it, and folds away
+when it closes. Its fill and ink fade over `HOVER`, the chevron turns over `PANEL`. Chips that are
+added and removed are the rows of a `Listing`. Its line is `<id>-line`, its words `<id>-words`, its
+chevron `<id>-chevron`, its remove button `<id>-remove`, its slot `<id>-slot`.
+
+`QuoteBlock::new(id, passage).label(what_a_click_does).on_click(f)` draws a passage as a block
+quote: a bar on its left, the whole passage wrapped in the muted ink. With `on_click`, its fill
+fades in and its bar takes the accent under the pointer. Its text is `<id>-text`.
+
 ## Swatches, and a menu entry that waits
 
 `Swatches::new(id, label).swatch(Swatch::new(key, title, colour))…` is a few colours to choose
