@@ -52,7 +52,8 @@ gpui_kit::assets::icon_assets!(
         Unlink,
         Unplug,
         Trash,
-        Replace
+        Replace,
+        Quote
     ]
 );
 
@@ -169,10 +170,12 @@ pub enum Icon {
     Trash,
     /// Swaps one thing for another: Change the ticket.
     Change,
+    /// A passage taken from a text: a quote to answer.
+    Quote,
 }
 
 impl Icon {
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::Folder,
         Self::Branch,
         Self::Repository,
@@ -216,6 +219,7 @@ impl Icon {
         Self::Detach,
         Self::Trash,
         Self::Change,
+        Self::Quote,
     ];
 
     /// The path of the icon's file in the assets.
@@ -269,6 +273,7 @@ impl Icon {
             Self::Detach => IconName::Unplug,
             Self::Trash => IconName::Trash,
             Self::Change => IconName::Replace,
+            Self::Quote => IconName::Quote,
             Self::Lucide(_) | Self::Asset(_) | Self::Filled(_) => {
                 unreachable!("an icon of the application, returned above")
             }
