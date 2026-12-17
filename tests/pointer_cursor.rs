@@ -17,6 +17,16 @@ const AFTER: usize = 3;
 /// of the same shape is not excused by it.
 const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     (
+        "src/quote.rs",
+        "button.on_click(move |event, window, cx| {",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/floating.rs",
+        "button.on_click(move |event, window, cx| on_click(event, window, cx))",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/button.rs",
         "button = button.on_mouse_down(MouseButton::Left, move |_, _, cx| {",
         "hides the tooltip of a `Button` on press: the button sets its own hand",
