@@ -14,8 +14,8 @@ use gpui_design_system::face::{Expression, Face, FaceSize, Head};
 use gpui_design_system::seen::{colour, seen};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, Entity, Hsla, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div, px, size,
+    Context, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Render, Styled,
+    TestAppContext, VisualTestContext, Window, div, px, size,
 };
 
 const SIZES: [(FaceSize, f32); 4] = [
@@ -300,8 +300,9 @@ fn a_still_face_draws_no_frame_between_blinks(cx: &mut TestAppContext) {
     let lids = watch(3750, || seen("face-blink").unwrap_or(0.0), cx);
     assert!(!blink_starts(&lids).is_empty(), "it blinks");
     for (i, (asked, _)) in lids.iter().enumerate() {
-        // A blink asks for the frame that starts it and the one that ends it.
-        let blinking = lids[i.saturating_sub(2)..(i + 3).min(lids.len())]
+        // A blink asks for the frame that starts it and the one that ends it, and a double
+        // blink for the 120 ms (8 frames) between its two.
+        let blinking = lids[i.saturating_sub(8)..(i + 3).min(lids.len())]
             .iter()
             .any(|(_, lid)| *lid > 0.0);
         assert!(
@@ -364,4 +365,36 @@ fn two_faces_seeded_differently_are_not_in_step(cx: &mut TestAppContext) {
         blink_starts(&blinks.1),
         "nor blink together"
     );
+}
+
+/// A row of a list, named `row`, whose face has the same local id as every other row's.
+struct Row {
+    row: &'static str,
+}
+
+impl Render for Row {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().id(self.row).child(Face::new(
+            "face",
+            Head::Circle,
+            teal(),
+            Expression::Thinking,
+        ))
+    }
+}
+
+#[gpui_kit::test]
+fn faces_with_the_same_local_id_in_different_rows_are_not_in_step(cx: &mut TestAppContext) {
+    init(cx);
+    // `seen` knows a face by its local id: one row at a time, each over the same 20 s from its
+    // first frame.
+    let mut starts = Vec::new();
+    for row in ["row-one", "row-two"] {
+        let (_, cx) = cx.add_window_view(move |_, _| Row { row });
+        cx.update(|window, cx| window.render_frame(cx));
+        let lids = watch(1250, || seen("face-blink").unwrap_or(0.0), cx);
+        starts.push(blink_starts(&lids));
+    }
+    assert!(!starts[0].is_empty(), "the first blinks: {starts:?}");
+    assert_ne!(starts[0], starts[1], "the rows blink at their own times");
 }

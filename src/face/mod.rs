@@ -161,6 +161,10 @@ impl FaceSize {
 /// still unless `.alive()`. Build it on every frame with the expression of the moment: it is its
 /// own state, and a first expression is simply there. A new head or colour eases in.
 ///
+/// `id` is the stable identity of what the face stands for, never a place in a list: the face's
+/// state and the seed of its blinks and life come from it, with the ids of the elements around
+/// it. Two faces with the same `id` in two rows with their own ids are two faces, out of step.
+///
 /// The element is `<id>`, labelled with its expression. For the kit's tests, it notes in `seen`
 /// how far its change is under `<id>`, its cross-fade under `<id>-fade` (1 when none), its blink
 /// under `<id>-blink`, its head's tilt in degrees under `<id>-tilt` and its head's morph under
@@ -232,9 +236,12 @@ impl RenderOnce for Face {
         let reduce = cx.reduce_motion();
         let (expression, head, size, alive) = (self.expression, self.head, self.size, self.alive);
         let rgb = rgb_of(self.colour);
-        let seed = seed_of(&format!("{:?}", self.id));
+        let key = ElementId::NamedChild(Arc::new(self.id.clone()), "face".into());
+        // The whole path of ids, as the keyed state has it: the same local id in two rows of a
+        // list is two faces, which must not blink in step.
+        let seed = window.with_global_id(key.clone(), |path, _| seed_of(&path.to_string()));
         let state = window.use_keyed_state(
-            ElementId::NamedChild(Arc::new(self.id.clone()), "face".into()),
+            key,
             cx,
             move |_, _| FaceState {
                 epoch: now,

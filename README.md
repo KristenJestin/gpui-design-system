@@ -444,6 +444,9 @@ the badge's **shape**, so it never relies on the machine's colour.
 `Face::new(id, head, colour, expression)` (`gpui_design_system::face`) is a face: two round,
 near-black eyes on a head filled with the caller's colour, with no mouth. The design and every
 number are the prototype's, [`docs/face/prototype.html`](docs/face/prototype.html) ("The model").
+`id` is the stable identity of what the face stands for, never an index in a list: its state and
+the seed of its blinks and life come from it, with the ids of the elements around it, so the same
+`id` in two rows that have their own ids gives two faces that are not in step.
 
 - `Head`: `Squircle`, `Dome`, `Pill`, `Circle`, `Hexagon` (soft corners), `Tv` (a rounded
   trapezoid), `Bean`, `Egg`, `Eared` (a capsule with ears), `Cloud`. A new head morphs from the
