@@ -14,6 +14,7 @@
 
 use std::path::PathBuf;
 
+use gpui_design_system::face::{Expression, Face, FaceSize, Head};
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, Corners, DotKind, Drawer, Field, Fold,
@@ -778,6 +779,49 @@ impl Render for Gallery {
                     }),
                 ));
 
+        let faces = {
+            let colour = hsla(0.48, 0.62, 0.47, 1.0);
+            panel("Faces", cx)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .children(Expression::ALL.map(|expression| {
+                            Face::new(
+                                format!("face-{}", expression.name()),
+                                Head::Squircle,
+                                colour,
+                                expression,
+                            )
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .children(Head::ALL.map(|head| {
+                            Face::new(format!("face-{head:?}"), head, colour, Expression::Busy)
+                                .size(FaceSize::Tiny)
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(px(10.))
+                        .child(
+                            Face::new("face-medium", Head::Egg, colour, Expression::Asking)
+                                .size(FaceSize::Medium),
+                        )
+                        .child(
+                            Face::new("face-large", Head::Dome, colour, Expression::Thinking)
+                                .size(FaceSize::Large),
+                        ),
+                )
+        };
+
         let machine_marks = {
             let states = [
                 (MachineState::Here, "here", "this machine"),
@@ -880,7 +924,8 @@ impl Render for Gallery {
                             .gap(px(18.))
                             .child(chips)
                             .child(fields)
-                            .child(machine_marks),
+                            .child(machine_marks)
+                            .child(faces),
                     )
                     .child(
                         div()

@@ -438,6 +438,34 @@ the badge's **shape**, so it never relies on the machine's colour.
   their own. The house, the arrow and both rings are painted as paths (GPUI draws no solid house
   and no dashed circle from a style; a ring keeps its thickness in a look with a thick border); the dots are
   boxes shaped by the look.
+
+## A face
+
+`Face::new(id, head, colour, expression)` (`gpui_design_system::face`) is a face: two round,
+near-black eyes on a head filled with the caller's colour, with no mouth. The design and every
+number are the prototype's, [`docs/face/prototype.html`](docs/face/prototype.html) ("The model").
+
+- `Head`: `Squircle`, `Dome`, `Pill`, `Circle`, `Hexagon` (soft corners), `Tv` (a rounded
+  trapezoid), `Bean`, `Egg`, `Eared` (a capsule with ears), `Cloud`. A new head morphs from the
+  old over 0.4 s, and so does a new colour.
+- `Expression`: `Asleep`, `Thinking`, `Busy`, `Asking`, `Offline` (grey, dim, no blinks),
+  `Loading`, `Done`, `Error`, `Blocked`. An expression moves only the lids, the size and the place
+  of the eyes, and the head; the eyes stay round. Loading is the wave: the eyes bob in turn and a
+  shimmer crosses the head. Nothing is ever drawn outside the head's outline.
+- A white glint in each eye from 22 px, opposite the light, sliding a little against the gaze and
+  cut by the lids; a second, smaller one from 40 px.
+- `.size(FaceSize::Tiny | Small | Medium | Large)`: 16, 22 (the default and main size), 40 or
+  128 px, each with its own tuning.
+- A change from any expression to any other starts from what is on screen, with anticipation and
+  overshoot, and the new expression's entry beat (a hop for done, a shake for error, a tremble for
+  blocked).
+- A still face (the default: a row of a list) only blinks and changes: at rest it draws no frame,
+  a timer waking it for its next blink. `.alive()` adds an idle life seeded by the face's id
+  (glances, breathing, sways) that never loops visibly, and draws every frame: for a face that is
+  looked at, a page's header. A loading face draws every frame, alive or not.
+- With reduced motion, expressions are stills, with no blink and no life, and a change
+  cross-fades from one still to the next over 0.4 s.
+- Its accessible label is its expression. The face is painted as paths on a canvas.
 - A test finds the mark as `<id>`, its icon `<id>-icon`, its badge `<id>-badge`, the cut-out
   `<id>-cutout` and the shape drawn `<id>-here`, `-online`, `-offline`, `-update` or `-unknown`.
 
