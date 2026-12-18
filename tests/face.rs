@@ -243,3 +243,125 @@ fn a_new_head_morphs_from_the_old(cx: &mut TestAppContext) {
     advance(cx, Duration::from_millis(400));
     assert_eq!(seen("face-head"), Some(1.0));
 }
+
+/// Each face of `ids`, still or alive, thinking.
+struct Pair {
+    ids: [&'static str; 2],
+    alive: bool,
+}
+
+impl Render for Pair {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let alive = self.alive;
+        div().flex().children(self.ids.map(|id| {
+            let face = Face::new(id, Head::Circle, teal(), Expression::Thinking);
+            if alive { face.alive() } else { face }
+        }))
+    }
+}
+
+/// Steps of 16 ms over `steps`: whether each asked for a frame, and what `read` saw after it.
+fn watch(steps: usize, read: impl Fn() -> f32, cx: &mut VisualTestContext) -> Vec<(bool, f32)> {
+    (0..steps)
+        .map(|_| {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.run_until_parked();
+            let asked = pending_frames(cx) > 0;
+            (asked, read())
+        })
+        .collect()
+}
+
+/// When each blink began, in steps: where the lid leaves 0.
+fn blink_starts(seen_lids: &[(bool, f32)]) -> Vec<usize> {
+    (1..seen_lids.len())
+        .filter(|&i| seen_lids[i].1 > 0.0 && seen_lids[i - 1].1 == 0.0)
+        .collect()
+}
+
+#[gpui_kit::test]
+fn blinks_happen_at_irregular_intervals(cx: &mut TestAppContext) {
+    let (_, cx) = faced(Expression::Thinking, false, false, cx);
+    // A minute of a still face.
+    let lids = watch(3750, || seen("face-blink").unwrap_or(0.0), cx);
+    let starts = blink_starts(&lids);
+    assert!(starts.len() >= 8, "it blinks: {starts:?}");
+    let gaps: Vec<usize> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    let (shortest, longest) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+    assert!(
+        longest - shortest > 60,
+        "never on a beat: gaps of {gaps:?} steps"
+    );
+}
+
+#[gpui_kit::test]
+fn a_still_face_draws_no_frame_between_blinks(cx: &mut TestAppContext) {
+    let (_, cx) = faced(Expression::Thinking, false, false, cx);
+    let lids = watch(3750, || seen("face-blink").unwrap_or(0.0), cx);
+    assert!(!blink_starts(&lids).is_empty(), "it blinks");
+    for (i, (asked, _)) in lids.iter().enumerate() {
+        // A blink asks for the frame that starts it and the one that ends it.
+        let blinking = lids[i.saturating_sub(2)..(i + 3).min(lids.len())]
+            .iter()
+            .any(|(_, lid)| *lid > 0.0);
+        assert!(
+            !asked || blinking,
+            "a frame asked at step {i}, out of a blink"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn two_faces_seeded_differently_are_not_in_step(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Pair {
+        ids: ["one", "two"],
+        alive: true,
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    let both = || {
+        let read = |id: &'static str| seen(id).unwrap_or(f32::NAN);
+        (
+            read("one-tilt"),
+            read("two-tilt"),
+            read("one-blink"),
+            read("two-blink"),
+        )
+    };
+    let mut tilts = Vec::new();
+    let mut blinks = (Vec::new(), Vec::new());
+    for i in 0..1250 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        let (one, two, blink_one, blink_two) = both();
+        if i % 25 == 0 {
+            tilts.push((one, two));
+        }
+        blinks.0.push((false, blink_one));
+        blinks.1.push((false, blink_two));
+    }
+    assert!(
+        tilts
+            .iter()
+            .all(|(one, two)| one.is_finite() && two.is_finite()),
+        "each notes its tilt"
+    );
+    let apart = tilts
+        .iter()
+        .filter(|(one, two)| (one - two).abs() > 0.05)
+        .count();
+    assert!(
+        apart > tilts.len() * 3 / 4,
+        "the heads move apart: {tilts:?}"
+    );
+    let one_tilts: Vec<f32> = tilts.iter().map(|t| t.0).collect();
+    let swing = one_tilts.iter().fold(f32::MIN, |a, &b| a.max(b))
+        - one_tilts.iter().fold(f32::MAX, |a, &b| a.min(b));
+    assert!(swing > 0.5, "a head moves: {swing}");
+    assert_ne!(
+        blink_starts(&blinks.0),
+        blink_starts(&blinks.1),
+        "nor blink together"
+    );
+}

@@ -278,6 +278,11 @@ pub(crate) struct Drawing {
 }
 
 impl Drawing {
+    /// How far the head is tilted, in degrees.
+    pub(crate) fn tilt(&self) -> f64 {
+        self.roll
+    }
+
     /// A point of the head's square where it is drawn: scaled and tilted about the base, moved.
     pub(crate) fn place(&self, [x, y]: P) -> P {
         let (cx, cy) = (16.0, self.base);

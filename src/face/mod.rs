@@ -163,7 +163,8 @@ impl FaceSize {
 ///
 /// The element is `<id>`, labelled with its expression. For the kit's tests, it notes in `seen`
 /// how far its change is under `<id>`, its cross-fade under `<id>-fade` (1 when none), its blink
-/// under `<id>-blink` and its head's morph under `<id>-head`, and the colour of the head under
+/// under `<id>-blink`, its head's tilt in degrees under `<id>-tilt` and its head's morph under
+/// `<id>-head`, and the colour of the head under
 /// `<id>-head`.
 #[derive(IntoElement)]
 pub struct Face {
@@ -276,6 +277,7 @@ impl RenderOnce for Face {
                 progress: if reduce { 1.0 } else { face.life.progress(t) },
                 fade: faded,
                 blink: drawing.blink,
+                tilt: drawing.tilt(),
                 head: if reduce {
                     1.0
                 } else {
@@ -303,6 +305,7 @@ impl RenderOnce for Face {
         crate::seen::note(&self.id, notes.progress as f32);
         crate::seen::note(&part(&self.id, "fade"), notes.fade as f32);
         crate::seen::note(&part(&self.id, "blink"), notes.blink as f32);
+        crate::seen::note(&part(&self.id, "tilt"), notes.tilt as f32);
         crate::seen::note(&part(&self.id, "head"), notes.head as f32);
         crate::seen::note_colour(&part(&self.id, "head"), notes.colour);
 
@@ -332,6 +335,7 @@ struct Notes {
     progress: f64,
     fade: f64,
     blink: f64,
+    tilt: f64,
     head: f64,
     colour: Hsla,
 }
@@ -357,7 +361,8 @@ fn wake_for_blink(
         return;
     }
     let view = window.current_view();
-    let delay = Duration::from_secs_f64((at - t).max(0.0));
+    // A millisecond late: woken a rounding early, the face would find its blink not yet due.
+    let delay = Duration::from_secs_f64((at - t).max(0.0)) + Duration::from_millis(1);
     let task = window.spawn(cx, async move |cx| {
         cx.background_executor().timer(delay).await;
         cx.update(|_, cx| cx.notify(view)).ok();
