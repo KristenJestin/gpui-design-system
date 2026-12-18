@@ -398,3 +398,17 @@ fn faces_with_the_same_local_id_in_different_rows_are_not_in_step(cx: &mut TestA
     assert!(!starts[0].is_empty(), "the first blinks: {starts:?}");
     assert_ne!(starts[0], starts[1], "the rows blink at their own times");
 }
+
+#[gpui_kit::test]
+fn a_still_face_woken_before_its_blink_is_woken_again(cx: &mut TestAppContext) {
+    init(cx);
+    // A timer may wake a face a rounding before its blink is due: it must be set again, for
+    // every seed, and not leave the face still for good.
+    for row in ["a", "b", "c", "d", "e", "f"] {
+        let (_, cx) = cx.add_window_view(move |_, _| Row { row });
+        cx.update(|window, cx| window.render_frame(cx));
+        let lids = watch(1250, || seen("face-blink").unwrap_or(0.0), cx);
+        let starts = blink_starts(&lids);
+        assert!(starts.len() >= 3, "row {row} keeps blinking: {starts:?}");
+    }
+}

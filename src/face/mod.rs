@@ -240,16 +240,12 @@ impl RenderOnce for Face {
         // The whole path of ids, as the keyed state has it: the same local id in two rows of a
         // list is two faces, which must not blink in step.
         let seed = window.with_global_id(key.clone(), |path, _| seed_of(&path.to_string()));
-        let state = window.use_keyed_state(
-            key,
-            cx,
-            move |_, _| FaceState {
-                epoch: now,
-                life: Life::new(seed, expression, head, rgb, size),
-                fade: None,
-                wake: None,
-            },
-        );
+        let state = window.use_keyed_state(key, cx, move |_, _| FaceState {
+            epoch: now,
+            life: Life::new(seed, expression, head, rgb, size),
+            fade: None,
+            wake: None,
+        });
 
         let (layers, t, moving, next_blink, notes) = state.update(cx, |face, _| {
             let t = now.saturating_duration_since(face.epoch).as_secs_f64();
@@ -347,7 +343,9 @@ struct Notes {
     colour: Hsla,
 }
 
-/// A still face at rest draws no frame: a timer redraws it when its next blink is due.
+/// A still face at rest draws no frame: a timer redraws it when its next blink is due. A timer
+/// that has fired is forgotten, so a face it woke before its blink (a rounding early) sets
+/// another, and nothing depends on the timer being exact.
 fn wake_for_blink(
     state: &gpui_kit::Entity<FaceState>,
     next: Option<f64>,
@@ -368,11 +366,22 @@ fn wake_for_blink(
         return;
     }
     let view = window.current_view();
-    // A millisecond late: woken a rounding early, the face would find its blink not yet due.
-    let delay = Duration::from_secs_f64((at - t).max(0.0)) + Duration::from_millis(1);
+    let face = state.downgrade();
+    // Whole nanoseconds, rounded up: never a timer of nothing that would wake the face at once.
+    let delay = Duration::from_nanos(((at - t) * 1e9).ceil().max(1.0) as u64);
     let task = window.spawn(cx, async move |cx| {
         cx.background_executor().timer(delay).await;
-        cx.update(|_, cx| cx.notify(view)).ok();
+        cx.update(|_, cx| {
+            // This very task: detached, not dropped, which would cancel it as it runs.
+            face.update(cx, |face, _| {
+                if let Some((_, task)) = face.wake.take() {
+                    task.detach();
+                }
+            })
+            .ok();
+            cx.notify(view);
+        })
+        .ok();
     });
     state.update(cx, |face, _| face.wake = Some((at, task)));
 }
