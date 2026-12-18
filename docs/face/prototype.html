@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flottille — a head for each bot (v5)</title>
+<title>A face: a head for each avatar (v5)</title>
 <style>
   :root {
     --bg: #15171c; --panel: #1d2027; --ink: #e6e8ee; --muted: #9aa0ad; --line: #2c3039;
     --light-panel: #ffffff; --light-ink: #22252b; --light-line: #e1e1dc;
-    --bot: #2ec4b6;
+    --face: #2ec4b6;
     --ease: cubic-bezier(.2,.7,.2,1);
   }
   * { box-sizing: border-box; }
@@ -18,7 +18,7 @@
   h2 { font-size: 15px; margin: 32px 0 10px; }
   h3 { font-size: 13px; margin: 16px 0 6px; }
   p.sub { color: var(--muted); margin: 0 0 16px; }
-  .note { background: #232733; border-left: 3px solid var(--bot); padding: 10px 14px; border-radius: 6px; margin: 0 0 18px; transition: border-color .3s var(--ease); }
+  .note { background: #232733; border-left: 3px solid var(--face); padding: 10px 14px; border-radius: 6px; margin: 0 0 18px; transition: border-color .3s var(--ease); }
   .note p { margin: 4px 0; }
   .note ul { margin: 4px 0 4px 18px; padding: 0; }
   .note li { margin: 2px 0; }
@@ -28,9 +28,9 @@
   button, .toggle { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; cursor: pointer;
     transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease); }
   button:hover, .toggle:hover { background: #262a33; border-color: #3a3f4b; }
-  button[aria-pressed="true"] { background: color-mix(in srgb, var(--bot) 22%, var(--panel)); border-color: var(--bot); }
+  button[aria-pressed="true"] { background: color-mix(in srgb, var(--face) 22%, var(--panel)); border-color: var(--face); }
   .toggle { display: inline-flex; gap: 6px; align-items: center; }
-  .toggle input { accent-color: var(--bot); margin: 0; }
+  .toggle input { accent-color: var(--face); margin: 0; }
   .swatch { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 2px solid transparent; transition: border-color .15s var(--ease), transform .15s var(--ease); }
   .swatch:hover { transform: scale(1.08); }
   .swatch[aria-pressed="true"] { border-color: var(--ink); }
@@ -85,26 +85,26 @@
 </head>
 <body>
 <main>
-  <div class="note" lang="fr">
-    <p><strong>À regarder :</strong> la tête (squircle, dôme, pilule, cercle) se lit-elle encore comme un visage à <strong>16 px</strong> ? Voir « 16 px up close » (les vrais pixels, en 1× et en 2×) et la barre latérale, sur fond sombre et sur fond clair. v3 : <strong>aucune bouche</strong>, dans aucune expression ; la bouche ne reste que sur la carte de comparaison « With a mouth ». Rien n'est dessiné hors du contour de la tête, dans aucun état ni à aucune taille. v4 : <strong>les yeux restent ronds partout</strong>, comme chez BoopFace. Une expression ne bouge que les paupières (une coupe droite, à plat ou en biais, par le haut ou par le bas), la taille et la place des yeux, et la tête. « blocked » est l'« angry » de BoopFace : paupières en biais vers le centre, yeux enfoncés, tête baissée, un tremblement puis une bouffée. « loading » garde les yeux ronds, qui ondulent l'un après l'autre, avec le reflet dans la tête.</p>
-    <p><strong>Les temps, à reporter tels quels en Rust</strong> (tous dans <code>TIMING</code>, détaillés dans « The model » en bas de page) :</p>
+  <div class="note">
+    <p><strong>To look at:</strong> does the head (squircle, dome, pill, circle) still read as a face at <strong>16 px</strong>? See "16 px up close" (the real pixels, at 1× and 2×) and the mock list, on a dark and a light background. v3: <strong>no mouth</strong>, in any expression; the mouth stays only on the comparison card "With a mouth". Nothing is drawn outside the head's outline, in any state or at any size. v4: <strong>the eyes stay round everywhere</strong>. An expression moves only the lids (a straight cut, level or slanted, from above or below), the size and place of the eyes, and the head. "blocked" is an angry look: lids slanting down to the middle, eyes pressed down, the head lowered, a tremble then a puff. "loading" keeps the eyes round, bobbing one after the other, with the shimmer inside the head.</p>
+    <p><strong>The timings, to carry over to Rust as they are</strong> (all in <code>TIMING</code>, detailed in "The model" at the bottom of the page):</p>
     <ul>
-      <li>Changement d'état : <strong>0,50 s</strong> ; vers « asleep » 1,6 s, vers « offline » 1,3 s, réveil 0,9 s, vers « error » 0,42 s, vers « loading » 0,45 s. Tête et regard en <code>inOutBack(c=1)</code> : environ 4 % d'anticipation au départ et 4 % de dépassement à l'arrivée. Formes des yeux en <code>outBack(s=1,3)</code> : dépassement seul, environ 6 %. Paupière, couleur, gris et opacité en <code>smoothstep</code>. S'endormir et passer hors ligne : tout en <code>smoothstep</code>, sans anticipation ni dépassement.</li>
-      <li>Un changement part toujours de ce qui est à l'écran (vie et rebond compris) : rien ne saute, même au milieu d'un autre changement. La vie du nouvel état monte en <code>smoothstep</code> sur la durée du changement.</li>
-      <li>Clignement : fermeture en <strong>70 ms</strong> (<code>inCubic</code>), tenue 30 ms, ouverture en <strong>160 ms</strong> (<code>outCubic</code>). L'intervalle est retiré à chaque fois entre les bornes de l'état, biaisé vers le court (<code>min + (max−min)·r^1,5</code>). Double clignement dans 10 à 30 % des cas (120 ms d'écart) ; une saccade ample fait cligner une fois sur trois. Un changement d'état ne coupe jamais un clignement.</li>
-      <li>Saccade du regard : <strong>90 ms</strong> en <code>outBack(s=1)</code>. La tête suit 80 ms plus tard, en <strong>0,7 s</strong> <code>smoothstep</code>.</li>
-      <li>« done » : un saut de 0,95 s. Écrasement d'anticipation 120 ms, montée étirée 220 ms (<code>outCubic</code>), chute 200 ms (<code>inCubic</code>), écrasement à l'atterrissage 120 ms, retour 290 ms (<code>outBack(1,6)</code>). « error » : secousse de 0,65 s à 3,2 Hz, qui s'installe en 80 ms et s'amortit en (1−x)². « asking » : petit sursaut de 0,6 s (tassement puis étirement), puis la tête penche. Réveil : étirement de 0,6 s. « blocked » : les yeux s'enfoncent avec le changement (0,5 s, <code>inOutBack</code>, dépassement compris), la tête baisse ; de 0,33 à 0,72 s la tête tremble (lacet 14 Hz, roulis 10 Hz, entrée 120 ms, sortie 80 ms en <code>smoothstep</code>), puis une bouffée de 6 % (montée 70 ms, retour 170 ms en <code>outCubic</code>). Au repos, le même tremblement et la même bouffée reviennent toutes les 2,6 à 5 s.</li>
-      <li>Vie au repos, jamais en boucle visible : la respiration (environ 4,3 s) a une phase qui dérive sur un bruit lisse. Micro-roulis et micro-regard suivent un bruit de valeur à deux octaves, avec une graine par bot. Les cibles du regard et les intervalles sont retirés à chaque passe.</li>
-      <li>« loading » : <strong>quatre styles au choix</strong> (section « Loading: pick one » et bouton « Loading style »), chacun d'après un style d'attente de BoopFace. Les yeux restent ronds ; seules leur place et leur taille (uniforme) changent. <em>Wave</em> (celui de la v4, d'après <code>waiting-wave</code>) : les yeux ondulent de haut en bas, la droite en retard de 0,15 cycle (cycle 1,2 s, amplitude 1,1), avec le reflet qui traverse la tête toutes les 1,6 s ; c'est le seul style qui garde le reflet. <em>Spin</em> (<code>waiting-spin</code>) : les yeux tournent l'un autour de l'autre comme un manège vu de face, et changent de place deux fois par cycle de 3,2 s, à vitesse constante ; l'œil de devant est 14 % plus grand et un peu plus bas, et il passe devant l'autre. <em>Roll</em> (<code>waiting-wrap</code>) : le visage fait le tour de la tête comme sur une boule. Il reste de face 0,6 s, puis fait un tour en 1,8 s en <code>inOutCubic</code> ; les yeux rapetissent en passant sur le côté et s'effacent avant le bord. <em>Gather</em> (<code>waiting-bloom</code>, en yeux ronds) : les yeux se rejoignent en un seul œil rond au centre, 30 % plus grand, puis se séparent (cycle 2,8 s, en cosinus et <code>smoothstep</code>), pendant que la tête décrit un petit cercle en 3,2 s. Le passage d'un style à l'autre se fond en 0,4 s.</li>
-      <li><strong>22 px est la taille principale</strong> : tout est réglé pour elle d'abord (yeux × 1,2, un peu plus écartés, × 1,04 ; paupières plus profondes, × 0,85 ; traits × 1,32 ; reflet × 1,3). Voir « 22 px (the main size) and 16 px up close » et la barre latérale, maintenant à 22 px.</li>
-      <li><strong>Têtes</strong> : dix silhouettes, qui se fondent toutes les unes dans les autres : squircle, dôme, pilule, cercle, hexagone doux, TV (trapèze arrondi), haricot, œuf, capsule à oreilles, nuage.</li>
-      <li><strong>Reflet</strong> : visible dès 22 px. La lumière vient d'en haut à droite. Le reflet glisse un peu à l'opposé du regard, rapetisse quand les paupières se ferment, et il est découpé par le contour de l'œil : il n'en sort jamais. Il grandit pour « asking » et « done », et faiblit pour « asleep » et « offline ». À partir de 40 px, un second reflet, plus petit, apparaît en bas à gauche.</li>
-      <li>Variantes (forme de tête, bouche, yeux ovales, rotation, couleur) : la forme se fond en <strong>0,40 s</strong> <code>smoothstep</code>. Mouvement réduit : des images fixes en fondu d'opacité de 0,40 s.</li>
+      <li>A change of state: <strong>0.50 s</strong>; to "asleep" 1.6 s, to "offline" 1.3 s, waking 0.9 s, to "error" 0.42 s, to "loading" 0.45 s. Head and gaze on <code>inOutBack(c=1)</code>: about 4 % anticipation at the start and 4 % overshoot at the end. Eye shapes on <code>outBack(s=1.3)</code>: overshoot only, about 6 %. Lid, colour, grey and opacity on <code>smoothstep</code>. Falling asleep and going offline: everything on <code>smoothstep</code>, with no anticipation and no overshoot.</li>
+      <li>A change always starts from what is on screen (life and bounce included): nothing jumps, even in the middle of another change. The new state's life rises on <code>smoothstep</code> over the change.</li>
+      <li>A blink: closing in <strong>70 ms</strong> (<code>inCubic</code>), held 30 ms, opening in <strong>160 ms</strong> (<code>outCubic</code>). The interval is drawn afresh each time between the state's bounds, biased towards short (<code>min + (max−min)·r^1.5</code>). A double blink in 10 to 30 % of cases (120 ms apart); a wide glance brings a blink one time in three. A change of state never cuts a blink.</li>
+      <li>A glance: <strong>90 ms</strong> on <code>outBack(s=1)</code>. The head follows 80 ms later, over <strong>0.7 s</strong> <code>smoothstep</code>.</li>
+      <li>"done": a hop of 0.95 s. An anticipating squash of 120 ms, a stretched rise of 220 ms (<code>outCubic</code>), a fall of 200 ms (<code>inCubic</code>), a squash on landing of 120 ms, a return of 290 ms (<code>outBack(1.6)</code>). "error": a shake of 0.65 s at 3.2 Hz, setting in over 80 ms and damped by (1−x)². "asking": a small start of 0.6 s (a squash then a stretch), then the head tilts. Waking: a stretch of 0.6 s. "blocked": the eyes are pressed down with the change (0.5 s, <code>inOutBack</code>, overshoot included), the head lowers; from 0.33 to 0.72 s the head trembles (yaw 14 Hz, roll 10 Hz, in over 120 ms, out over 80 ms on <code>smoothstep</code>), then a puff of 6 % (rising over 70 ms, back over 170 ms on <code>outCubic</code>). At rest, the same tremble and puff come back every 2.6 to 5 s.</li>
+      <li>Idle life, never visibly looping: breathing (about 4.3 s) has a phase that drifts on smooth noise. A micro roll and a micro gaze follow two-octave value noise, with a seed per face. Glance targets and intervals are drawn afresh each time.</li>
+      <li>"loading": <strong>four styles to pick from</strong> (the section "Loading: pick one" and the "Loading style" button). The eyes stay round; only their place and their (uniform) size change. <em>Wave</em> (v4's): the eyes bob up and down, the right one 0.15 of a cycle behind (a cycle of 1.2 s, amplitude 1.1), with the shimmer crossing the head every 1.6 s; it is the only style that keeps the shimmer. <em>Spin</em>: the eyes turn around each other like a merry-go-round seen from the front, and swap places twice per 3.2 s cycle, at a constant speed; the front eye is 14 % larger and a little lower, and passes in front of the other. <em>Roll</em>: the face goes round the head as on a ball. It stays in front for 0.6 s, then turns once in 1.8 s on <code>inOutCubic</code>; the eyes shrink as they pass the side and fade before the edge. <em>Gather</em>: the eyes meet in a single round eye at the centre, 30 % larger, then part (a cycle of 2.8 s, on a cosine and <code>smoothstep</code>), while the head draws a small circle in 3.2 s. Switching from one style to another blends over 0.4 s.</li>
+      <li><strong>22 px is the main size</strong>: everything is tuned for it first (eyes × 1.2, a little further apart, × 1.04; deeper lids, × 0.85; strokes × 1.32; glint × 1.3). See "22 px (the main size) and 16 px up close" and the mock list, now at 22 px.</li>
+      <li><strong>Heads</strong>: ten silhouettes, which all morph into each other: squircle, dome, pill, circle, soft hexagon, TV (a rounded trapezoid), bean, egg, capsule with ears, cloud.</li>
+      <li><strong>Glint</strong>: visible from 22 px. The light comes from the top right. The glint slides a little against the gaze, shrinks as the lids close, and is cut by the eye's outline: it never leaves it. It grows for "asking" and "done", and dims for "asleep" and "offline". From 40 px, a second, smaller glint shows at the bottom left.</li>
+      <li>Variants (head shape, mouth, oval eyes, turn, colour): the shape blends over <strong>0.40 s</strong> <code>smoothstep</code>. Reduced motion: stills, cross-fading over 0.40 s.</li>
     </ul>
   </div>
 
-  <h1>A head for each bot — v5</h1>
-  <p class="sub">The face is now a head: a soft silhouette in the bot's colour, with two big dark round eyes. The v1 engine stays: every feature is a closed outline that morphs into any other, with blinks, an idle life seeded per bot, and reduced motion. v3: no mouth in any expression, loading inside the head. v4: the eyes stay round in every expression, the BoopFace way. An expression moves only the lids (a straight cut, level or slanted, from above or below), the eye's size and place, and the head; "blocked" is BoopFace's "angry": lids slanting down to the middle, eyes pressed down, the head lowered, a tremble and a puff. v5: four loading styles to pick from, each after one BoopFace waiting style; ten head shapes; a livelier glint (from 22 px, clipped by the lids, sliding against the gaze); and everything tuned for 22 px first, the sidebar size.</p>
+  <h1>A head for each avatar — v5</h1>
+  <p class="sub">The face is now a head: a soft silhouette in the avatar's colour, with two big dark round eyes. The v1 engine stays: every feature is a closed outline that morphs into any other, with blinks, an idle life seeded per face, and reduced motion. v3: no mouth in any expression, loading inside the head. v4: the eyes stay round in every expression. An expression moves only the lids (a straight cut, level or slanted, from above or below), the eye's size and place, and the head; "blocked" is an angry look: lids slanting down to the middle, eyes pressed down, the head lowered, a tremble and a puff. v5: four loading styles to pick from; ten head shapes; a livelier glint (from 22 px, clipped by the lids, sliding against the gaze); and everything tuned for 22 px first, the size of a row of a list.</p>
 
   <div class="bar" id="states"><span class="label">Expression</span></div>
   <div class="bar"><span class="label">Play</span>
@@ -120,9 +120,9 @@
     <button data-turn="turn" aria-pressed="true">3D head turn</button>
   </div>
   <div class="bar" id="loadings"><span class="label">Loading style</span></div>
-  <div class="bar" id="swatches"><span class="label">Bot colour</span></div>
+  <div class="bar" id="swatches"><span class="label">Colour</span></div>
 
-  <h2>Sizes — 16 and 22 px (sidebar rows), 40 px, 128 px (the bot's page header)</h2>
+  <h2>Sizes — 16 and 22 px (rows of a list), 40 px, 128 px (a page's header)</h2>
   <div class="stages">
     <div class="stage dark" id="stage-dark"></div>
     <div class="stage light" id="stage-light"></div>
@@ -131,9 +131,9 @@
 
   <h2>22 px (the main size) and 16 px up close — the real pixels, magnified</h2>
   <div class="zoom" id="zoom"></div>
-  <p class="hint">Each square is the face rasterised at its true size (22 × 22 or 16 × 16, doubled for a 2× screen) and enlarged without smoothing, at the same magnification for both sizes: what a sidebar row really shows. 22 px is the size everything is tuned for first.</p>
+  <p class="hint">Each square is the face rasterised at its true size (22 × 22 or 16 × 16, doubled for a 2× screen) and enlarged without smoothing, at the same magnification for both sizes: what a row of a list really shows. 22 px is the size everything is tuned for first.</p>
 
-  <h2>Mock sidebar — bots, each in its own state and colour</h2>
+  <h2>Mock list — faces, each in its own state and colour</h2>
   <div class="sidebars">
     <div class="sidebar" id="sb-dark"></div>
     <div class="sidebar light" id="sb-light"></div>
@@ -142,8 +142,8 @@
         <button data-sbsize="16" aria-pressed="false">16 px</button>
         <button data-sbsize="22" aria-pressed="true">22 px (main)</button>
       </div>
-      <div class="bar"><span class="label">States</span><button id="shuffle">Shuffle the bots' states</button></div>
-      <p class="hint">The sidebar follows the head, the variant and the toggles above, but not the expression buttons. Each bot keeps its own seed, so blinks and glances never fall in step.</p>
+      <div class="bar"><span class="label">States</span><button id="shuffle">Shuffle the faces' states</button></div>
+      <p class="hint">The list follows the head, the variant and the toggles above, but not the expression buttons. Each face keeps its own seed, so blinks and glances never fall in step.</p>
     </div>
   </div>
 
@@ -151,7 +151,7 @@
   <div class="grid" id="variants"></div>
 
   <h2>Loading: pick one — 16, 22, 40 and 128 px</h2>
-  <p class="hint" style="margin-bottom:10px">Each style follows one BoopFace waiting style, in our own code. In all of them the eyes stay round: only where they are and how big they are changes. Nothing leaves the head, and there is no mouth. "Loading style" above sets the loading used everywhere else on the page.</p>
+  <p class="hint" style="margin-bottom:10px">In all of them the eyes stay round: only where they are and how big they are changes. Nothing leaves the head, and there is no mouth. "Loading style" above sets the loading used everywhere else on the page.</p>
   <div class="loadgrid" id="loadgrid"></div>
 
   <h2>Every expression at 16, 22 and 40 px</h2>
@@ -230,7 +230,7 @@ function ellipse(rx, ry) {
   for (let j = 1; j < TOP; j++) { const s = Math.PI * j / TOP; p.push([rx * Math.cos(s), ry * Math.sin(s)]); }
   return p;
 }
-/** The BoopFace way: one round eye, with straight lids cutting into it. The upper lid holds every point
+/** One round eye, with straight lids cutting into it. The upper lid holds every point
  *  below y = top + topSlope·x, the lower lid every point above y = bottom + bottomSlope·x (null: no lid). */
 function lidded(rx, ry, top, topSlope, bottom, bottomSlope) {
   return ellipse(rx, ry).map(([x, y]) => {
@@ -257,7 +257,7 @@ function build(def) {
   return def.at ? p.map(([x, y]) => [x + def.at[0], y + def.at[1]]) : p;
 }
 
-// Every eye is the same round eye: only lids cut into it (as BoopFace does), and "wide" is the same eye larger.
+// Every eye is the same round eye: only lids cut into it, and "wide" is the same eye larger.
 // x > 0 is outward: topSlope > 0 drops the outer corner (sad), < 0 the inner one (angry).
 const EYE_DEFS = {
   round: { kind: "ellipse", rx: 3.5, ry: 3.6 },
@@ -406,7 +406,7 @@ function changeLength(from, to) {
   return c.default;
 }
 
-/** BoopFace's "angry" beat, our numbers: a tremble while the eyes settle, then a quick puff. `d` in seconds. */
+/** The angry beat: a tremble while the eyes settle, then a quick puff. `d` in seconds. */
 function fume(d, phase) {
   const F = TIMING.fume, out = {};
   const on = smooth((d - F.trembleFrom) / F.trembleIn) * (1 - smooth((d - F.trembleTo + F.trembleOut) / F.trembleOut));
@@ -484,10 +484,10 @@ const detailFor = (px) => DETAIL[px <= 16 ? 16 : px <= 22 ? 22 : px <= 40 ? 40 :
 const GLINT = { at: [0.34, -0.4], radius: 0.22, opacity: 0.88, follow: 0.18, lidPower: 0.7, dimSize: 0.75, second: { at: [-0.3, 0.42], radius: 0.42, opacity: 0.5 } };
 const SVGNS = "http://www.w3.org/2000/svg";
 const LOADING_STYLES = {
-  wave:   { label: "Wave (v4, current)", follows: "waiting-wave", text: "Round eyes bob up and down, the right one a beat behind; a soft shimmer crosses the head." },
-  spin:   { label: "Spin",   follows: "waiting-spin (the default)", text: "The eyes circle round each other like a carousel seen from the front, swapping places twice a cycle; the near one is a little larger and lower." },
-  roll:   { label: "Roll",   follows: "waiting-wrap", text: "The face rolls round the head like a ball: the eyes slide off one side, shrinking, and come back from the other; it rests facing you between turns." },
-  gather: { label: "Gather", follows: "waiting-bloom (round-eyed)", text: "The eyes draw together into one round eye in the middle that swells, then part again, while the head circles gently." },
+  wave:   { label: "Wave (v4, current)", text: "Round eyes bob up and down, the right one a beat behind; a soft shimmer crosses the head." },
+  spin:   { label: "Spin",   text: "The eyes circle round each other like a carousel seen from the front, swapping places twice a cycle; the near one is a little larger and lower." },
+  roll:   { label: "Roll",   text: "The face rolls round the head like a ball: the eyes slide off one side, shrinking, and come back from the other; it rests facing you between turns." },
+  gather: { label: "Gather", text: "The eyes draw together into one round eye in the middle that swells, then part again, while the head circles gently." },
 };
 const LOADING_ORDER = Object.keys(LOADING_STYLES);
 const inOutCubic = (k) => { const q = clamp(k); return q < 0.5 ? 4 * q * q * q : 1 - (-2 * q + 2) ** 3 / 2; };
@@ -914,7 +914,7 @@ const pickLoading = (key) => {
     const card = document.createElement("div"); card.className = "card";
     const use = document.createElement("button"); use.textContent = "Use this one"; use.dataset.loading = key; use.setAttribute("aria-pressed", key === settings.loading);
     use.addEventListener("click", () => pickLoading(key)); loadButtons.push(use); card.appendChild(use);
-    const h = document.createElement("h3"); h.textContent = `${st.label} — after BoopFace's ${st.follows}`; card.appendChild(h);
+    const h = document.createElement("h3"); h.textContent = `${st.label}`; card.appendChild(h);
     const p = document.createElement("p"); p.textContent = st.text; card.appendChild(p);
     const row = document.createElement("div"); row.className = "row"; card.appendChild(row);
     const light = document.createElement("div"); light.className = "row lightrow light"; card.appendChild(light);
@@ -939,8 +939,8 @@ for (const [id, light] of [["strip-dark", false], ["strip-light", true]]) {
   });
 }
 
-// Mock sidebar
-const BOTS = [
+// Mock list
+const ROWS = [
   { name: "refactor-api", colour: "#2ec4b6", state: "thinking", seed: 41 },
   { name: "docs-writer", colour: "#9b7bff", state: "asking", seed: 42 },
   { name: "nightly-triage", colour: "#f4a259", state: "asleep", seed: 43 },
@@ -953,13 +953,13 @@ function buildSidebars() {
   sbFaces.splice(0).forEach((f) => faces.splice(faces.indexOf(f), 1));
   for (const id of ["sb-dark", "sb-light"]) {
     const host = document.getElementById(id); host.innerHTML = "";
-    const title = document.createElement("div"); title.className = "sb-title"; title.textContent = "Bots"; host.appendChild(title);
-    BOTS.forEach((bot) => {
+    const title = document.createElement("div"); title.className = "sb-title"; title.textContent = "Faces"; host.appendChild(title);
+    ROWS.forEach((item) => {
       const row = document.createElement("div"); row.className = "sb-row"; row.style.height = sbSize <= 16 ? "28px" : "34px";
-      const f = new Face(row, { px: sbSize, seed: bot.seed + (id === "sb-light" ? 7 : 0), state: bot.state, colour: () => bot.colour });
-      f.bot = bot; sbFaces.push(f);
-      const n = document.createElement("span"); n.className = "n"; n.textContent = bot.name; row.appendChild(n);
-      const s = document.createElement("span"); s.className = "s"; s.textContent = bot.state; row.appendChild(s); f.stateLabel = s;
+      const f = new Face(row, { px: sbSize, seed: item.seed + (id === "sb-light" ? 7 : 0), state: item.state, colour: () => item.colour });
+      f.item = item; sbFaces.push(f);
+      const n = document.createElement("span"); n.className = "n"; n.textContent = item.name; row.appendChild(n);
+      const s = document.createElement("span"); s.className = "s"; s.textContent = item.state; row.appendChild(s); f.stateLabel = s;
       host.appendChild(row);
     });
   }
@@ -971,8 +971,8 @@ document.querySelectorAll("[data-sbsize]").forEach((b) => b.addEventListener("cl
 }));
 document.getElementById("shuffle").addEventListener("click", () => {
   const t = clock();
-  BOTS.forEach((bot) => { let next; do { next = ORDER[Math.floor(Math.random() * ORDER.length)]; } while (next === bot.state); bot.state = next; });
-  sbFaces.forEach((f) => { f.set(f.bot.state, t); f.stateLabel.textContent = f.bot.state; });
+  ROWS.forEach((item) => { let next; do { next = ORDER[Math.floor(Math.random() * ORDER.length)]; } while (next === item.state); item.state = next; });
+  sbFaces.forEach((f) => { f.set(f.item.state, t); f.stateLabel.textContent = f.item.state; });
 });
 
 // Controls
@@ -1016,7 +1016,7 @@ COLOURS.forEach((c) => {
   const b = document.createElement("button"); b.className = "swatch"; b.style.background = c; b.title = c; b.setAttribute("aria-label", `Colour ${c}`);
   b.setAttribute("aria-pressed", c === settings.colour);
   b.addEventListener("click", () => {
-    settings.colour = c; document.documentElement.style.setProperty("--bot", c);
+    settings.colour = c; document.documentElement.style.setProperty("--face", c);
     swatches.querySelectorAll(".swatch").forEach((o) => o.setAttribute("aria-pressed", o === b));
     variantChanged();
   });
@@ -1036,7 +1036,7 @@ choose(current);
       head: "48 points, clockwise from the top centre.",
       path: "Every outline is drawn as a closed quadratic curve through the midpoints of consecutive points, each point being the control; eyes and mouth are filled and stroked (round joins) in eyeInk.",
       ellipse: "top i: s = π·i/12 → (−rx·cos s, −ry·sin s); bottom j = 1..11: s = π·j/12 → (rx·cos s, ry·sin s)",
-      lidded: "the ellipse with straight lids, as BoopFace does: every point gets y = max(y, top + topSlope·x) when top is set, then y = min(y, bottom + bottomSlope·x) when bottom is set. The eye stays round; only the lids cut into it",
+      lidded: "the ellipse with straight lids: every point gets y = max(y, top + topSlope·x) when top is set, then y = min(y, bottom + bottomSlope·x) when bottom is set. The eye stays round; only the lids cut into it",
       lens: "top edge: cubic (−w, ends) (−0.55w, ends − 4/3·up) (0.55w, ends − 4/3·up) (w, ends) at t = i/12; bottom edge: the same with ends + 4/3·down, at t = 1 − j/12",
       at: "an optional offset added to every point of the shape",
       superellipse: "θ = −π/2 + 2π·i/48: x = cx + a·sgn(cos θ)|cos θ|^(2/n), y = cy + b·sgn(sin θ)|sin θ|^(2/n); the top half uses bTop, nTop, the bottom half bBottom, nBottom",
@@ -1058,9 +1058,9 @@ choose(current);
     "The new state's idle life is added on top, weighted by smoothstep(x): it grows in with the change, so nothing jumps.",
     "Entry beats (the hop on done, the shake on error, the alert on asking, the tremble and puff on blocked, a stretch when waking from asleep or offline) are deltas that are zero at both ends, added while they play.",
     "Blinks belong to the face, not the state: a change never cuts one. The next blink is drawn at min + (max − min)·r^1.5 from the state's bounds; a double blink with the state's chance, its second starting close + hold + open + doubleGap after the first; a gaze saccade wider than 0.5 brings a blink with probability 0.35. States with blink = null do not blink.",
-    "Lid: every eye point's y goes towards a line 62 % down the eye's height: y' = mid + (y − mid)(1 − lid); the stroke weight goes from the expression's weight to 1.7 as lid → 1. The blink adds to the expression's resting lid. This squash is only the blink (BoopFace blinks the same way); resting lids are cuts in the eye shape (lidded).",
-    "Round eyes everywhere (the BoopFace way): every expression uses the same round eye (rx 3.5, ry 3.6) or the same eye larger (wide, asking). Expressions differ only by lids (lidded), eye size, where the eyes sit (gaze, drop) and the head. Blocked = BoopFace's angry: upper lids slanting down to the middle, eyes dropped by 0.7, head lowered, then timing.fume (tremble, puff).",
-    "Head transform, in this order: translate(hx + yaw·lerp(0.5, 0.9, turn), bob + pitch·0.6), rotate(roll°) about (16, base), scale(sx, sy) about (16, base). Eyes, glints, the loading shimmer (and the comparison mouth) are inside it; the head's opacity is alpha, its fill the bot colour mixed towards greyTowards by grey.",
+    "Lid: every eye point's y goes towards a line 62 % down the eye's height: y' = mid + (y − mid)(1 − lid); the stroke weight goes from the expression's weight to 1.7 as lid → 1. The blink adds to the expression's resting lid. This squash is only the blink; resting lids are cuts in the eye shape (lidded).",
+    "Round eyes everywhere: every expression uses the same round eye (rx 3.5, ry 3.6) or the same eye larger (wide, asking). Expressions differ only by lids (lidded), eye size, where the eyes sit (gaze, drop) and the head. Blocked is angry: upper lids slanting down to the middle, eyes dropped by 0.7, head lowered, then timing.fume (tremble, puff).",
+    "Head transform, in this order: translate(hx + yaw·lerp(0.5, 0.9, turn), bob + pitch·0.6), rotate(roll°) about (16, base), scale(sx, sy) about (16, base). Eyes, glints, the loading shimmer (and the comparison mouth) are inside it; the head's opacity is alpha, its fill the head colour mixed towards greyTowards by grey.",
     "Eye centre: flat x = 16 ± spread + yaw·1.6; turned x = 16 + sin(±0.55 + yaw·0.5)·spread / sin 0.55, the eye's width × max(0.3, cos(±0.55 + yaw·0.5) / cos 0.55); the two mixed by turn; then x += gx·1.6, y = eyesY − 1.0·mouth + pitch·1.6 + gy·1.3 + drop + wave. Eye points × sizes.eye, oval × (0.8, 1.2).",
     "No expression has a mouth. A mouth is drawn only on the \"With a mouth\" comparison card (comparisonOnly in the JSON): x = 16 + lerp(yaw·1.6, sin(yaw·0.5)·spread·1.15, turn) + gx·0.6, y = mouthY + pitch·2.2, width × lerp(1, max(0.6, cos(yaw·0.5)), turn), the eyes raised by 1.0. The GPUI component need not carry it.",
     "Loading never leaves the head and the eyes stay round. load (0 → 1 with the change) scales a per-eye offset (dx, dy) from the eye's resting place and a uniform size k = lerp(1, k, load); the eye's opacity is fade, its stroke × min(1, k). The style (timing.loading, loadingStyles) is a variant: switching blends the four styles' dx, dy, k and fade by weights that ease over timing.variant. wave: dy = amplitude·sin(2π(t / period − lag)), lag 0 left, rightLag right. spin: φ = 2π·swaps·t / period, depth = −side·sin φ; dx = side·spread·(cos φ − 1), dy = depthDrop·depth, k = 1 + depthScale·depth; the nearer eye is drawn last. roll: u = t mod period; θ = −2π·inOutCubic((u − hold) / (period − hold)); r = radius·spread / sin(eyeAngle); a = θ + side·eyeAngle; dx = r·sin a − side·spread; k = min(maxScale, max(0, cos a) / cos eyeAngle); fade = clamp(cos a / fade). gather: g = smoothstep(½ − ½·cos(2πt / period)); dx = −side·spread·g, k = 1 + grow·g; the head adds yaw·sin(2πt / headPeriod) and pitch·cos(2πt / headPeriod). Shimmer (wave only, × its weight): the head outline is painted a second time over the fill with a white linear gradient (stop opacity 0 → 1 → 0), at opacity shimmerAlpha·load; the gradient runs along the diagonal (1, 1), centred at c = lerp(−6, 38, ½ − ½·cos(π·u)), u = (t / shimmer) mod 1, from c − shimmerWidth/2 to c + shimmerWidth/2 on both axes. Being the head's own shape, it cannot spill out. In GPUI: clip to the head path, or fill the head path with the gradient. Reduced motion: the eyes at rest in every style; for wave, the band still at the centre.",
@@ -1082,7 +1082,7 @@ choose(current);
     fume: "blocked: every 2.6–5 s (timing.fume.every) the entry beat plays again from its tremble, at 0.7 of the tremble and 0.6 of the puff, with a random phase. Beat at d s: on = smoothstep((d − trembleFrom) / trembleIn)·(1 − smoothstep((d − trembleTo + trembleOut) / trembleOut)); yaw += yaw·sin(2π·yawHz·d)·on, roll += rollDeg·sin(2π·rollHz·d)·on; then the puff, u = d − trembleTo: sx = sy += pop·(smoothstep(u / popRise) rising, then 1 − outCubic((u − popRise) / popFall))",
     spin: "loading: sy += 0.015·sin(2πt / loading.wave.period); with gather, the head circle; the eye motion of each style is described under the rules",
     none: "nothing",
-    fbm: "0.65·noise(x) + 0.35·noise(2.3x + 17.1); noise = value noise, smoothstep between hashed integer knots, a seed per bot and per channel",
+    fbm: "0.65·noise(x) + 0.35·noise(2.3x + 17.1); noise = value noise, smoothstep between hashed integer knots, a seed per face and per channel",
     bump: "bump(q) = sin²(πq) on 0 < q < 1, else 0",
   };
   const body = document.getElementById("model-body");
