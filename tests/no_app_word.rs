@@ -34,6 +34,20 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// The text files `source` (at `file`) includes with `include_str!`: what the code includes is
+/// the kit's as much as the code itself.
+fn included(file: &Path, source: &str) -> Vec<PathBuf> {
+    const MACRO: &str = "include_str!(\"";
+    source
+        .match_indices(MACRO)
+        .filter_map(|(at, _)| {
+            let rest = &source[at + MACRO.len()..];
+            let end = rest.find('"')?;
+            Some(file.parent()?.join(&rest[..end]))
+        })
+        .collect()
+}
+
 /// Whether `line` has `word` at the start of a word of its own (`sub-agents` has `agent`, a
 /// colour called `magenta` has not).
 fn names(line: &str, word: &str) -> bool {
@@ -144,6 +158,17 @@ fn without_the_omarchy_feature_omarchy_is_an_application_word() {
 }
 
 #[test]
+fn a_file_the_code_includes_is_found() {
+    let file = Path::new("/kit/src/face/model.rs");
+    let source = "const A: &str = include_str!(\"../../docs/a.html\");\nlet b = 1;";
+    assert_eq!(
+        included(file, source),
+        [PathBuf::from("/kit/src/face/../../docs/a.html")]
+    );
+    assert!(included(file, "let b = include_bytes!(\"x.ttf\");").is_empty());
+}
+
+#[test]
 fn the_kit_names_no_app_word() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
@@ -153,6 +178,17 @@ fn the_kit_names_no_app_word() {
     // This file holds the words, as the samples of its own scan.
     files.retain(|file| !file.ends_with("tests/no_app_word.rs"));
     assert!(files.len() > 20, "the sources were found: {}", files.len());
+    let includes: Vec<PathBuf> = files
+        .iter()
+        .flat_map(|file| included(file, &fs::read_to_string(file).unwrap()))
+        .collect();
+    assert!(
+        includes
+            .iter()
+            .any(|file| file.ends_with("docs/face/prototype.html")),
+        "the included files were found: {includes:?}"
+    );
+    files.extend(includes);
     let mut found = Vec::new();
     for file in files {
         let text = built(
