@@ -12,7 +12,7 @@ use gpui_design_system::motion::{ENTER, HOVER};
 use gpui_design_system::{Select, SelectOption};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Bounds, Context, IntoElement, ParentElement, Pixels, Render, ScrollDelta, Styled,
+    Bounds, Context, Entity, IntoElement, ParentElement, Pixels, Render, ScrollDelta, Styled,
     TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 
@@ -22,13 +22,15 @@ const ROW: f32 = 30.;
 struct Host {
     count: usize,
     chosen: usize,
+    /// The space above the select: more of it moves the field down.
+    above: f32,
     picked: Rc<Cell<Option<usize>>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let picked = self.picked.clone();
-        div().p(px(16.)).w(px(320.)).child(
+        div().p(px(16.)).pt(px(self.above)).w(px(320.)).child(
             Select::new(
                 "long",
                 (1..=self.count).map(|n| SelectOption::new(format!("o{n}"), format!("Option {n}"))),
@@ -45,17 +47,49 @@ fn host(
     height: f32,
     cx: &mut TestAppContext,
 ) -> (Rc<Cell<Option<usize>>>, &mut VisualTestContext) {
+    let (_, picked, cx) = hosted(count, chosen, height, cx);
+    (picked, cx)
+}
+
+/// [`host`], with the view, which a test changes.
+fn hosted(
+    count: usize,
+    chosen: usize,
+    height: f32,
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Host>,
+    Rc<Cell<Option<usize>>>,
+    &mut VisualTestContext,
+) {
     init(cx);
     let picked = Rc::new(Cell::new(None));
     let given = picked.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| Host {
+    let (view, cx) = cx.add_window_view(move |_, _| Host {
         count,
         chosen,
+        above: 16.,
         picked: given,
     });
     cx.simulate_resize(size(px(900.), px(height)));
     cx.update(|window, cx| window.render_frame(cx));
-    (picked, cx)
+    (view, picked, cx)
+}
+
+fn change(view: &Entity<Host>, cx: &mut VisualTestContext, f: impl FnOnce(&mut Host)) {
+    view.update(cx, |host, cx| {
+        f(host);
+        cx.notify();
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+}
+
+fn listed(id: &str, cx: &mut VisualTestContext) -> bool {
+    let id = id.to_owned();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.try_find(id).is_some_and(|found| found.visible())
+    })
 }
 
 fn open(cx: &mut VisualTestContext) {
@@ -205,5 +239,73 @@ fn a_compact_list_stays_as_wide_as_its_words(cx: &mut TestAppContext) {
     assert!(
         line.right() <= menu.right() && line.size.height <= px(17.),
         "the sentence fits on one line: {line:?} in {menu:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_on_an_option_scrolled_to_with_the_wheel_picks_it_and_closes_the_list(
+    cx: &mut TestAppContext,
+) {
+    let (picked, cx) = host(30, 24, 1200., cx);
+    open(cx);
+    assert!(in_view(25, cx));
+    cx.update(|window, cx| {
+        window.scroll(
+            "long-list-scroll",
+            ScrollDelta::Pixels(point(px(0.), px(-3. * ROW))),
+            cx,
+        )
+    });
+    advance(cx, HOVER * 2);
+    assert!(in_view(27, cx), "the wheel brought the 27th option in view");
+    cx.update(|window, cx| window.click("long-o27", cx));
+    advance(cx, ENTER * 2);
+    assert_eq!(picked.get(), Some(26), "the click picks the 27th option");
+    assert!(!listed("long-menu", cx), "and the list closes");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_list_opened_again_after_its_field_moved_shows_the_chosen_option(cx: &mut TestAppContext) {
+    let (view, _, cx) = hosted(30, 24, 1200., cx);
+    change(&view, cx, |host| host.above = 600.);
+    open(cx);
+    assert!(in_view(25, cx));
+    // Scrolled back to the top before it closes: the next opening has to scroll again.
+    cx.update(|window, cx| {
+        window.scroll(
+            "long-list-scroll",
+            ScrollDelta::Pixels(point(px(0.), px(30. * ROW))),
+            cx,
+        )
+    });
+    advance(cx, HOVER * 2);
+    assert!(in_view(1, cx) && !in_view(25, cx));
+    press("escape", cx);
+    advance(cx, ENTER * 2);
+    assert!(!listed("long-menu", cx));
+    change(&view, cx, |host| host.above = 16.);
+    open(cx);
+    assert!(in_view(25, cx), "the chosen option shows again");
+    assert_eq!(pending_frames(cx), 0, "and holds still");
+}
+
+#[gpui_kit::test]
+fn the_arrows_still_work_when_the_options_shrink_while_the_list_is_open(cx: &mut TestAppContext) {
+    let (view, picked, cx) = hosted(30, 5, 1200., cx);
+    open(cx);
+    for _ in 0..20 {
+        press("down", cx);
+    }
+    change(&view, cx, |host| host.count = 10);
+    press("up", cx);
+    press("down", cx);
+    press("up", cx);
+    press("enter", cx);
+    advance(cx, ENTER * 2);
+    assert_eq!(
+        picked.get(),
+        Some(8),
+        "the active option came back within the ten left"
     );
 }

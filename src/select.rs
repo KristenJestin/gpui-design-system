@@ -382,6 +382,9 @@ impl RenderOnce for Select {
                     cx.notify();
                     if open {
                         s.active = chosen_index;
+                        // A new scroll: the last one measured the list where the field was then,
+                        // and would scroll it from there.
+                        s.scroll = ScrollHandle::new();
                         s.reveal = true;
                         window.focus(&s.focus, cx);
                     }
@@ -503,16 +506,23 @@ impl RenderOnce for Select {
                     "escape" if open => close(false, window, cx),
                     "down" | "up" | "enter" if !open && last > 0 => close(true, window, cx),
                     key @ ("down" | "up") if open && last > 0 => keys.update(cx, |s, cx| {
+                        // The options may have become fewer since the arrows were last pressed.
+                        let at = s.active.min(last - 1);
                         s.active = if key == "down" {
-                            (s.active + 1).min(last - 1)
+                            (at + 1).min(last - 1)
                         } else {
-                            s.active.saturating_sub(1)
+                            at.saturating_sub(1)
                         };
-                        s.scroll.scroll_to_item(rows[s.active]);
+                        if let Some(&row) = rows.get(s.active) {
+                            s.scroll.scroll_to_item(row);
+                        }
                         cx.notify();
                     }),
                     "enter" if open => {
                         let active = keys.read(cx).active;
+                        if active >= last {
+                            return;
+                        }
                         close(false, window, cx);
                         if active != chosen_index
                             && let Some(on_choose) = &key_choose
