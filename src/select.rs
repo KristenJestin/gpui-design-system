@@ -4,6 +4,11 @@
 //! the chosen one with a check that fades along it. Picking one closes the list; so do Escape and
 //! a click outside it.
 //!
+//! A long list stops at about eight rows, and short of the window's edge, and scrolls inside
+//! ([`ScrollArea`], `<id>-list`): it opens scrolled to the chosen option. The arrows move the
+//! active option, whose fill moves over [`HOVER`], and keep it in view; Enter picks it. A closed
+//! select with the focus opens on an arrow or Enter.
+//!
 //! A compact select ([`Select::compact`]) is a pill 24 px high that shows the value alone, as a
 //! row of a list holds it: its fill and ink follow the option chosen, each option giving its
 //! [`Tone`], and move to the next one's over [`PANEL`] when the choice changes. Its list is the
@@ -21,8 +26,8 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, canvas, div, px,
+    IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, px,
 };
 
 use crate::color::mix;
@@ -32,11 +37,17 @@ use crate::interact::{fade, hoverable, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::reveal::changed;
+use crate::scroll_area::ScrollArea;
 use crate::theme::{Palette, palette};
 use crate::typography::Type as _;
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
+/// The tallest a list grows before it scrolls: eight options of one line.
+const LIST_MAX: f32 = 8. * 30.;
+/// What the list's frame takes beside its options (its padding, its gaps to the field, its border)
+/// and the margin it keeps from the window's edge.
+const LIST_FRAME: f32 = 24.;
 
 /// How the pill of a compact select is drawn for the option chosen: a fill, an ink and a border,
 /// all read from the palette of now so that they follow the theme.
@@ -186,12 +197,17 @@ impl SelectOption {
     }
 }
 
-/// What a select remembers between frames: whether its list is open, its fade, its width.
+/// What a select remembers between frames: whether its list is open, its fade, where the field
+/// is, the option the arrows are on and how far the list is scrolled.
 struct Open {
     open: bool,
     fade: Motion,
-    width: Rc<Cell<Pixels>>,
+    field: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
+    active: usize,
+    scroll: ScrollHandle,
+    /// The list has just opened and is to be scrolled to the chosen option.
+    reveal: bool,
     /// A compact select's pill: where its colours came from, the tone they go to and how far.
     from: Shades,
     to: Tone,
@@ -283,8 +299,11 @@ impl RenderOnce for Select {
         let state = window.use_keyed_state(part(&self.id, "open"), cx, |_, cx| Open {
             open: false,
             fade: Motion::settled(0.0),
-            width: Rc::new(Cell::new(px(220.))),
+            field: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
+            active: 0,
+            scroll: ScrollHandle::new(),
+            reveal: false,
             from: Shades::of(want, &p),
             to: want,
             tone: Motion::settled(1.0),
@@ -293,39 +312,68 @@ impl RenderOnce for Select {
         let reduce = cx.reduce_motion();
         // Enabled or not is a state: it fades over HOVER instead of switching.
         let enabled = fade(part(&self.id, "enabled"), !self.disabled, HOVER, window, cx);
-        let (open, motion, width, focus, pill) = state.update(cx, |s, cx| {
-            if self.disabled {
-                s.open = false;
-                // A disabled select takes no focus, and one that had it gives it up.
-                if s.focus.is_focused(window) {
-                    window.blur(cx);
+        // The list's rows: a group's name is one too, above its first option.
+        let rows: Vec<usize> = self
+            .options
+            .iter()
+            .enumerate()
+            .scan(0, |headers, (index, option)| {
+                if option.group.is_some()
+                    && (index == 0 || self.options[index - 1].group != option.group)
+                {
+                    *headers += 1;
                 }
-            }
-            let (target, duration) = if s.open { (1.0, ENTER) } else { (0.0, HOVER) };
-            if s.fade.target() != target {
-                s.fade.animate(target, duration, now, reduce);
-            }
-            s.fade.settle(now);
-            if s.to != want {
-                s.from = s.from.toward(Shades::of(s.to, &p), s.tone.value(now));
-                s.to = want;
-                s.tone.play(0.0, 1.0, Duration::ZERO, PANEL, now, reduce);
-            }
-            s.tone.settle(now);
-            let pill = s.from.toward(Shades::of(s.to, &p), s.tone.value(now));
-            (
-                s.open,
-                s.fade,
-                s.width.clone(),
-                s.focus.clone(),
-                (pill, s.tone),
-            )
-        });
+                Some(index + *headers)
+            })
+            .collect();
+        let (open, motion, field_bounds, focus, marked, scroll, pill) =
+            state.update(cx, |s, cx| {
+                if self.disabled {
+                    s.open = false;
+                    // A disabled select takes no focus, and one that had it gives it up.
+                    if s.focus.is_focused(window) {
+                        window.blur(cx);
+                    }
+                }
+                let (target, duration) = if s.open { (1.0, ENTER) } else { (0.0, HOVER) };
+                if s.fade.target() != target {
+                    s.fade.animate(target, duration, now, reduce);
+                }
+                s.fade.settle(now);
+                // A list laid out for the first time has no scroll yet, and GPUI drops the request
+                // then: it is asked again until the list has been laid out once.
+                if s.open && s.reveal {
+                    if let Some(&row) = rows.get(s.active) {
+                        s.scroll.scroll_to_item(row);
+                    }
+                    s.reveal = s.scroll.bounds().size.height == px(0.);
+                    if s.reveal {
+                        window.request_animation_frame();
+                    }
+                }
+                if s.to != want {
+                    s.from = s.from.toward(Shades::of(s.to, &p), s.tone.value(now));
+                    s.to = want;
+                    s.tone.play(0.0, 1.0, Duration::ZERO, PANEL, now, reduce);
+                }
+                s.tone.settle(now);
+                let pill = s.from.toward(Shades::of(s.to, &p), s.tone.value(now));
+                (
+                    s.open,
+                    s.fade,
+                    s.field.clone(),
+                    s.focus.clone(),
+                    s.active,
+                    s.scroll.clone(),
+                    (pill, s.tone),
+                )
+            });
         let (pill, tone) = pill;
         if motion.is_running(now) || (self.compact && tone.is_running(now)) {
             window.request_animation_frame();
         }
         let t = motion.value(now);
+        let chosen_index = self.chosen;
         let set_open = {
             let state = state.clone();
             move |open: bool, window: &mut Window, cx: &mut App| {
@@ -333,15 +381,20 @@ impl RenderOnce for Select {
                     s.open = open;
                     cx.notify();
                     if open {
+                        s.active = chosen_index;
+                        // A new scroll: the last one measured the list where the field was then,
+                        // and would scroll it from there.
+                        s.scroll = ScrollHandle::new();
+                        s.reveal = true;
                         window.focus(&s.focus, cx);
                     }
                 });
             }
         };
         let chosen = self.options.get(self.chosen).cloned();
-        let measured = width.clone();
+        let measured = field_bounds.clone();
         let measure = canvas(
-            move |bounds: Bounds<Pixels>, _, _| measured.set(bounds.size.width),
+            move |bounds: Bounds<Pixels>, _, _| measured.set(bounds),
             |_, _, _, _| {},
         )
         .absolute()
@@ -444,14 +497,42 @@ impl RenderOnce for Select {
         let close = set_open.clone();
         let root_id = part(&self.id, "root");
         crate::seen::note(&root_id, enabled);
+        let (keys, key_choose, last) = (state.clone(), self.on_choose.clone(), self.options.len());
         let root = div()
             .id(root_id)
             .when(!self.disabled, |d| d.track_focus(&focus))
             .on_key_down(move |event, window, cx| {
-                if open && event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    close(false, window, cx);
+                match event.keystroke.key.as_str() {
+                    "escape" if open => close(false, window, cx),
+                    "down" | "up" | "enter" if !open && last > 0 => close(true, window, cx),
+                    key @ ("down" | "up") if open && last > 0 => keys.update(cx, |s, cx| {
+                        // The options may have become fewer since the arrows were last pressed.
+                        let at = s.active.min(last - 1);
+                        s.active = if key == "down" {
+                            (at + 1).min(last - 1)
+                        } else {
+                            at.saturating_sub(1)
+                        };
+                        if let Some(&row) = rows.get(s.active) {
+                            s.scroll.scroll_to_item(row);
+                        }
+                        cx.notify();
+                    }),
+                    "enter" if open => {
+                        let active = keys.read(cx).active;
+                        if active >= last {
+                            return;
+                        }
+                        close(false, window, cx);
+                        if active != chosen_index
+                            && let Some(on_choose) = &key_choose
+                        {
+                            on_choose(active, window, cx);
+                        }
+                    }
+                    _ => return,
                 }
+                cx.stop_propagation();
             })
             .relative()
             .flex()
@@ -468,7 +549,7 @@ impl RenderOnce for Select {
         }
         let on_choose = self.on_choose.clone();
         let mut groups = 0;
-        let items = self
+        let items: Vec<AnyElement> = self
             .options
             .iter()
             .enumerate()
@@ -496,6 +577,14 @@ impl RenderOnce for Select {
                             .into_any_element()
                     });
                 let is_chosen = index == self.chosen;
+                // The option the arrows are on: its fill moves over HOVER, as a hover's.
+                let active = fade(
+                    part(&self.id, &format!("{}-active", option.key)),
+                    open && index == marked,
+                    HOVER,
+                    window,
+                    cx,
+                );
                 let (pick, on_choose) = (set_open.clone(), on_choose.clone());
                 let item = div()
                     .id(part(&self.id, &option.key))
@@ -552,7 +641,7 @@ impl RenderOnce for Select {
                     );
                 }
                 let item = selectable(item, is_chosen, move |d, hover, on| {
-                    d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover)))
+                    d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover.max(active))))
                         .children(content)
                         .child(
                             div()
@@ -571,17 +660,29 @@ impl RenderOnce for Select {
             let close = set_open.clone();
             Rc::new(move |window: &mut Window, cx: &mut App| close(false, window, cx)) as Handler
         });
+        let field_bounds = field_bounds.get();
         let list_width = if compact {
             Width::Fit(px(COMPACT_LIST))
         } else {
-            Width::Fixed(width.get())
+            Width::Fixed(field_bounds.size.width)
         };
+        // The list opens below the field, or above it when there is no room: it is never taller
+        // than the larger of the two.
+        let room = (window.viewport_size().height - field_bounds.bottom()).max(field_bounds.top())
+            - px(LIST_FRAME);
+        let list = ScrollArea::new(
+            part(&self.id, "list"),
+            &scroll,
+            room.min(px(LIST_MAX)).max(px(30.)),
+        )
+        .children(items)
+        .into_any_element();
         root.child(list_overlay(
             &self.id,
             height,
             Align::Start,
             list_width,
-            items,
+            vec![list],
             dismiss,
             t,
             window,
