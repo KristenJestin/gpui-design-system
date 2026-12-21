@@ -5,8 +5,9 @@
 //!
 //! A drag on the square or on the hue says the colour on every move, through `on_pick`; the
 //! pointer is followed out of the part it started on. The arrows move the knob of the part that
-//! has the focus (with Shift, in bigger steps), and Tab goes from the square to the hue to the hex
-//! field. The hex field is checked as it is typed: a colour once it is whole, and a value that
+//! has the focus (with Shift, in bigger steps); they stop at the square's edges and at the hue's
+//! ends, red on both, without going round. Tab goes from the square to the hue to the hex field,
+//! Shift+Tab back, and out of the picker from the square. The hex field is checked as it is typed: a colour once it is whole, and a value that
 //! cannot become one is said under the field and not applied.
 //!
 //! A knob follows the pointer as it is dragged; moved by the keys it glides over
@@ -238,7 +239,6 @@ impl Picked {
         let text = input.read(cx).value();
         let error = match (event, read_hex(&text)) {
             (InputEvent::Change, Typed::Colour(colour)) => {
-                // The text the picker wrote itself, or the colour already picked.
                 if !same(colour, self.said) {
                     let hsv = Hsv::of(colour, self.hsv.h);
                     self.pick(hsv, Some(PANEL), true, window, cx);
@@ -296,7 +296,6 @@ impl Picked {
         let mut hsv = self.hsv;
         match (part, keystroke.key.as_str()) {
             (_, "tab") => {
-                cx.stop_propagation();
                 match (part, keystroke.modifiers.shift) {
                     (Part::Square, false) => window.focus(&self.hue_focus, cx),
                     (Part::Hue, false) => {
@@ -304,8 +303,10 @@ impl Picked {
                         window.focus(&focus, cx);
                     }
                     (Part::Hue, true) => window.focus(&self.square_focus, cx),
-                    (Part::Square, true) => {}
+                    // Back from the square leaves the picker: the window's own order goes on.
+                    (Part::Square, true) => return,
                 }
+                cx.stop_propagation();
                 cx.notify();
                 return;
             }
@@ -400,7 +401,7 @@ impl RenderOnce for ColourPicker {
         let now = cx.background_executor().now();
         let on_pick = self.on_pick;
         // A colour the owner changed: the knobs go to it, and the field says it.
-        let (x, y, hue, colour, error, square_focus, hue_focus, hex_focus, input) =
+        let (x, y, hue, target, error, square_focus, hue_focus, hex_focus, input) =
             state.update(cx, |s, cx| {
                 s.on_pick = on_pick;
                 if !same(given, s.said) {
@@ -421,7 +422,7 @@ impl RenderOnce for ColourPicker {
                     s.x,
                     s.y,
                     s.hue,
-                    s.hsv.colour(),
+                    s.hsv,
                     s.error.clone(),
                     s.square_focus.clone(),
                     s.hue_focus.clone(),
@@ -433,6 +434,7 @@ impl RenderOnce for ColourPicker {
             window.request_animation_frame();
         }
         let (x, y, hue) = (x.value(now), y.value(now), hue.value(now));
+        let colour = target.colour();
         let ring = |focus: &FocusHandle, name: &str, window: &mut Window, cx: &mut App| {
             let on = fade(part(&id, name), focus.is_focused(window), HOVER, window, cx);
             mix(p.field_line, p.focus_line, on)
@@ -524,8 +526,8 @@ impl RenderOnce for ColourPicker {
             .aria_label("Saturation and brightness")
             .aria_value(format!(
                 "Saturation {:.0}%, brightness {:.0}%",
-                x * 100.,
-                (1. - y) * 100.
+                target.s * 100.,
+                target.v * 100.
             ))
             .relative()
             .flex_none()
@@ -587,7 +589,7 @@ impl RenderOnce for ColourPicker {
         let slider = div()
             .id(part(&id, "hue"))
             .aria_label("Hue")
-            .aria_value(format!("{:.0}°", hue * 360.))
+            .aria_value(format!("{:.0}°", target.h * 360.))
             .relative()
             .flex_none()
             .w(width)
