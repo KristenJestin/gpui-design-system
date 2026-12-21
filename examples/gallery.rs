@@ -18,9 +18,10 @@ use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
     Field, Fold, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize,
-    Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, SetHere, Shadow,
-    Side, Sizes, Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type,
-    enter, follow_theme, icon, meta, palette, section_label, tree_children, typography,
+    Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip,
+    SetHere, Shadow, Side, Sizes, Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText,
+    TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, tree_children,
+    typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -129,6 +130,7 @@ struct Gallery {
     tint: Hsla,
     /// Where the list of the scroll area is scrolled.
     scroll: ScrollHandle,
+    strip: ScrollHandle,
 }
 
 /// What the chip picker offers: a key, a label and the line under it.
@@ -368,6 +370,7 @@ impl Gallery {
             custom: None,
             tint: hsla(0.55, 0.6, 0.45, 1.0),
             scroll: ScrollHandle::new(),
+            strip: ScrollHandle::new(),
             thinking,
             open_fold,
             shut_fold,
@@ -893,6 +896,27 @@ impl Render for Gallery {
                     .into_any_element()
             })),
         );
+        // Twelve tiles on one line: it scrolls sideways, its bar along its bottom.
+        let scroll_strip = panel("Scroll strip", cx).child(
+            ScrollStrip::new("g-strip", &self.strip).children((1..=12).map(|n| {
+                div()
+                    .flex_none()
+                    .pr(px(8.))
+                    .pb(px(8.))
+                    .child(
+                        div()
+                            .size(px(40.))
+                            .rounded(px(8.))
+                            .bg(p.card2)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(p.mute)
+                            .child(n.to_string()),
+                    )
+                    .into_any_element()
+            })),
+        );
         let qr_code = panel("QR code", cx).child(
             QrCode::new(
                 "g-qr",
@@ -923,6 +947,7 @@ impl Render for Gallery {
                             .child(type_sample)
                             .child(inline_tokens)
                             .child(scroll_area)
+                            .child(scroll_strip)
                             .child(qr_code),
                     )
                     .child(

@@ -350,6 +350,19 @@ on its first frames, as one whose rows grow past the maximum does. It takes no p
 and the trackpad scroll the area. A test finds the area as `<id>`, its scrolling column as
 `<id>-scroll` and the bar as `<id>-scrollbar` (drawn only while it shows, how far through `seen`).
 
+## A row of tiles that scrolls sideways
+
+`ScrollStrip::new(id, &scroll)` holds tiles (`.children(..)`, each `flex_none`) on one line that
+never wraps: it is as tall as its tallest tile whatever their number. Past its width it scrolls
+sideways, by the trackpad and by a mouse's wheel, a thin bar along its bottom saying how far; the bar
+is drawn over the tiles' bottom edge (leave them a few pixels under) and fades as `ScrollArea`'s
+does. The screen keeps the `ScrollHandle`.
+
+`.reveal(request, index)` glides the tile at `index` into sight over `PANEL`, once for each new
+`request` (a counter of the screen's; give the same one on every render): a tile that just joined,
+even while it unfolds, or the one the keyboard is on. A scroll of the user's stops the glide. A test
+finds the strip as `<id>`, its row as `<id>-scroll` and the bar as `<id>-scrollbar`.
+
 ## A block drawn from a text
 
 `DrawnBlock::new(id, title, source)` is a card for what an application draws from a text: a figure
