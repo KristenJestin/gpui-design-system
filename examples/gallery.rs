@@ -16,11 +16,11 @@ use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Align, Badge, Button, Card, ChipOption, ChipPicker, Corners, DotKind, Drawer, Field, Fold,
-    Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize, Piece,
-    Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, SetHere, Shadow, Side,
-    Sizes, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, enter, follow_theme, icon,
-    meta, palette, section_label, tree_children, typography,
+    Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
+    Field, Fold, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize,
+    Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, SetHere, Shadow,
+    Side, Sizes, Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type,
+    enter, follow_theme, icon, meta, palette, section_label, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -122,6 +122,11 @@ struct Gallery {
     /// Whether the name is set here, over the one it would inherit.
     here: bool,
     picked: Vec<SharedString>,
+    /// The swatch chosen, and the custom colour once one is picked (then the chosen one).
+    swatch: usize,
+    custom: Option<Hsla>,
+    /// The colour of the picker on its own.
+    tint: Hsla,
     /// Where the list of the scroll area is scrolled.
     scroll: ScrollHandle,
 }
@@ -359,6 +364,9 @@ impl Gallery {
             name_input,
             here: true,
             picked: vec!["database".into(), "cache".into()],
+            swatch: 0,
+            custom: None,
+            tint: hsla(0.55, 0.6, 0.45, 1.0),
             scroll: ScrollHandle::new(),
             thinking,
             open_fold,
@@ -778,6 +786,51 @@ impl Render for Gallery {
                     }),
                 ));
 
+        // Fixed swatches and a custom one that opens a picker; and a picker on its own in a field.
+        let colours = {
+            let (choose, pick, tint) = (
+                cx.entity().downgrade(),
+                cx.entity().downgrade(),
+                cx.entity().downgrade(),
+            );
+            panel("Colours", cx)
+                .child(Field::new(
+                    "g-swatches",
+                    "Colour",
+                    Swatches::new("g-swatch", "Colour")
+                        .swatch(Swatch::new("red", "Red", hsla(0.0, 0.65, 0.5, 1.0)))
+                        .swatch(Swatch::new("green", "Green", hsla(0.36, 0.5, 0.42, 1.0)))
+                        .swatch(Swatch::new("blue", "Blue", hsla(0.6, 0.6, 0.5, 1.0)))
+                        .chosen(self.swatch)
+                        .on_choose(move |index, _, cx| {
+                            choose
+                                .update(cx, |gallery, cx| {
+                                    gallery.swatch = index;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .custom(self.custom, move |colour, _, cx| {
+                            pick.update(cx, |gallery, cx| {
+                                gallery.custom = Some(colour);
+                                cx.notify();
+                            })
+                            .ok();
+                        }),
+                ))
+                .child(Field::new(
+                    "g-tint",
+                    "Tint",
+                    ColourPicker::new("g-tint-picker", self.tint).on_pick(move |colour, _, cx| {
+                        tint.update(cx, |gallery, cx| {
+                            gallery.tint = colour;
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                ))
+        };
+
         let machine_marks = {
             let states = [
                 (MachineState::Here, "here", "this machine"),
@@ -880,6 +933,7 @@ impl Render for Gallery {
                             .gap(px(18.))
                             .child(chips)
                             .child(fields)
+                            .child(colours)
                             .child(machine_marks),
                     )
                     .child(

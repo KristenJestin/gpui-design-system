@@ -3,19 +3,31 @@
 //! choice changes; the others' ring fades in over [`HOVER`](crate::motion::HOVER) under the
 //! pointer. Each swatch says its name as its label and in a tooltip. Put it in a
 //! [`Field`](crate::Field), which draws the label above it.
+//!
+//! A custom swatch ([`Swatches::custom`]) comes after the fixed ones: a ring with a "+" until a
+//! colour is picked, that colour once it is, and then the chosen one. Its click opens a
+//! [`ColourPicker`] in a [`Popover`] anchored to it, which says each colour picked, live; Escape
+//! or a click outside closes it and the colour stays.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, AppContext as _, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, div, px,
 };
 
 use crate::button::tipped;
 use crate::color::mix;
+use crate::colour_picker::{ColourPicker, OnPick};
+use crate::dropdown::Align;
+use crate::icons::{Icon, icon};
+use crate::ids::part;
 use crate::interact::selectable;
 use crate::look::{Radius, Shaped as _, Surface};
+use crate::popover::Popover;
 use crate::theme::palette;
 
 type OnChoose = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -44,6 +56,7 @@ pub struct Swatches {
     swatches: Vec<Swatch>,
     chosen: usize,
     on_choose: Option<OnChoose>,
+    custom: Option<(Option<Hsla>, OnPick)>,
 }
 
 impl Swatches {
@@ -56,6 +69,7 @@ impl Swatches {
             swatches: Vec::new(),
             chosen: 0,
             on_choose: None,
+            custom: None,
         }
     }
 
@@ -72,6 +86,22 @@ impl Swatches {
     /// Called with the index of the swatch clicked, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Rc::new(f));
+        self
+    }
+
+    /// A last swatch, `<id>-custom`, labelled "Custom colour", for any colour: `colour` is the
+    /// one picked, `None` until there is one. It is the swatch at the index after the fixed
+    /// ones: `.chosen(n)`, `n` the number of fixed swatches, makes it the chosen one. It keeps
+    /// showing its colour while a fixed one is chosen, and a click on it chooses it again (through
+    /// `on_choose`) as it opens its picker, `<id>-picker` in the popover `<id>-custom-pop`.
+    /// `on_pick` is called with each colour picked there, and `on_choose` with its index too
+    /// while it is not the chosen one.
+    pub fn custom(
+        mut self,
+        colour: Option<Hsla>,
+        on_pick: impl Fn(Hsla, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.custom = Some((colour, Rc::new(on_pick)));
         self
     }
 }
@@ -112,15 +142,161 @@ impl RenderOnce for Swatches {
             tipped_swatch(named("-tip"), button, swatch.title.clone(), window, cx)
                 .into_any_element()
         });
+        let mut swatches = swatches.collect::<Vec<_>>();
+        if let Some((colour, on_pick)) = self.custom {
+            let index = self.swatches.len();
+            let now = Now {
+                colour,
+                on_pick,
+                chosen: self.chosen == index && colour.is_some(),
+                index,
+                on_choose: self.on_choose.clone(),
+            };
+            swatches.push(custom(&self.id, now, window, cx));
+        }
         div()
             .id(self.id)
             .aria_label(self.label)
             .flex()
             .flex_wrap()
             .gap(px(8.))
-            .children(swatches.collect::<Vec<_>>())
+            .children(swatches)
             .test_support()
     }
+}
+
+/// What the custom swatch's popover draws on each frame: the owner's of the last render.
+#[derive(Clone)]
+struct Now {
+    colour: Option<Hsla>,
+    on_pick: OnPick,
+    /// Whether it is the chosen swatch, and its index, to choose it.
+    chosen: bool,
+    index: usize,
+    on_choose: Option<OnChoose>,
+}
+
+impl Now {
+    /// Chooses the custom swatch, unless it is the chosen one already.
+    fn choose(&self) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
+        let on_choose = self.on_choose.clone().filter(|_| !self.chosen)?;
+        let index = self.index;
+        Some(move |window: &mut Window, cx: &mut App| on_choose(index, window, cx))
+    }
+}
+
+/// The custom swatch's popover, and what its trigger and content read.
+struct Custom {
+    popover: Entity<Popover>,
+    now: Rc<RefCell<Now>>,
+}
+
+fn custom(id: &ElementId, first: Now, window: &mut Window, cx: &mut App) -> AnyElement {
+    let swatch_id = part(id, "custom");
+    let picker_id = part(id, "picker");
+    let pop_id = part(id, "custom-pop");
+    let start = first.clone();
+    let kept = window.use_keyed_state(part(id, "custom-state"), cx, move |_, cx| {
+        let now = Rc::new(RefCell::new(start));
+        // The square takes the focus as the picker opens, for the arrows to move it at once.
+        let square: FocusHandle = cx.focus_handle();
+        let (trigger_now, content_now) = (now.clone(), now.clone());
+        let opened = square.clone();
+        let popover = cx.new(|cx| {
+            Popover::new(
+                pop_id,
+                move |open, toggle, window, cx| {
+                    let (colour, chosen, choose) = {
+                        let now = trigger_now.borrow();
+                        (
+                            now.colour,
+                            now.chosen,
+                            now.choose().filter(|_| now.colour.is_some()),
+                        )
+                    };
+                    let opened = opened.clone();
+                    let button = div()
+                        .id(swatch_id.clone())
+                        .aria_label("Custom colour")
+                        .aria_selected(chosen)
+                        .aria_expanded(open)
+                        .flex_none()
+                        .size(px(28.))
+                        .p(px(4.))
+                        .cursor_pointer()
+                        .track_focus(toggle.focus())
+                        .on_click(move |_, window, cx| {
+                            toggle.call(window, cx);
+                            if !open {
+                                window.focus(&opened, cx);
+                                // A colour it holds is chosen again as it opens.
+                                if let Some(choose) = &choose {
+                                    choose(window, cx);
+                                }
+                            }
+                        });
+                    let p = palette(cx);
+                    let fill_id = part(&swatch_id, "fill");
+                    let button = selectable(button, chosen, move |button, hover, chosen| {
+                        let ring = mix(Hsla::transparent_black(), p.text, chosen.max(hover * 0.5));
+                        let inner = match colour {
+                            Some(colour) => {
+                                crate::seen::note_colour(&fill_id, colour);
+                                div().size_full().corners(Radius::Full).bg(colour)
+                            }
+                            // No colour yet: a dashed ring and a "+".
+                            None => div()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .surface(Surface::full().line(p.line).dashed())
+                                .child(icon(Icon::Plus).size(px(10.)).text_color(p.mute)),
+                        };
+                        button.surface(Surface::full().line(ring)).child(inner)
+                    });
+                    tipped_swatch(
+                        part(&swatch_id, "tip"),
+                        button,
+                        "Custom colour".into(),
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+                },
+                move |_, cx| {
+                    let (colour, on_pick, choose) = {
+                        let now = content_now.borrow();
+                        (now.colour, now.on_pick.clone(), now.choose())
+                    };
+                    // A colour picked makes the custom swatch the chosen one.
+                    let on_pick: OnPick = match choose {
+                        Some(choose) => Rc::new(move |colour, window, cx| {
+                            on_pick(colour, window, cx);
+                            choose(window, cx);
+                        }),
+                        None => on_pick,
+                    };
+                    // Nothing picked yet: the picker starts on the accent.
+                    let start = colour.unwrap_or_else(|| palette(cx).acc);
+                    div()
+                        .p(px(12.))
+                        .child(
+                            ColourPicker::new(picker_id.clone(), start)
+                                .on_pick_rc(on_pick)
+                                .square_focus(square.clone()),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            )
+            .align(Align::Start)
+        });
+        Custom { popover, now }
+    });
+    let kept = kept.read(cx);
+    *kept.now.borrow_mut() = first;
+    kept.popover.clone().into_any_element()
 }
 
 /// A swatch with its name as a tooltip: `selectable` returns a component, which the tooltip
