@@ -956,3 +956,81 @@ fn a_word_longer_than_the_line_wraps(cx: &mut TestAppContext) {
         "the word goes on over more lines instead of out of the text: {narrow:?}"
     );
 }
+
+fn quote(n: usize) -> Token {
+    Token::new(
+        format!("quote-{n}"),
+        TokenLook::new(format!("Quote {n}"))
+            .glyph(Icon::Quote)
+            .detail("«Which port…»")
+            .removable(),
+    )
+}
+
+#[gpui_kit::test]
+fn a_removable_chip_is_removed_by_its_button(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    set_text(&view, "see ", cx);
+    select(&view, 4..4, cx);
+    insert(&view, quote(1), cx);
+    keys("space", cx);
+    advance(cx, ENTER * 2);
+    let caret_before = caret(&view, cx);
+    assert_eq!(
+        cx.update(|window, _| window
+            .find("draft-quote-1-remove")
+            .label()
+            .map(str::to_owned)),
+        Some("Remove Quote 1".to_owned()),
+        "its button says what it removes"
+    );
+
+    cx.update(|window, cx| window.hover("draft-quote-1-remove", cx));
+    advance(cx, HOVER / 3);
+    let hover = seen("draft-quote-1-remove").unwrap();
+    assert!(0.0 < hover && hover < 1.0, "its hover fades: {hover}");
+    advance(cx, HOVER * 2);
+    assert_eq!(pending_frames(cx), 0, "and stops");
+
+    cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
+    assert_eq!(
+        heard(&view, cx),
+        [TokenEvent::Removed("quote-1".into())],
+        "the person removed it"
+    );
+    assert_eq!(
+        value(&view, cx),
+        [text("see  ")],
+        "out of the value at once"
+    );
+    advance(cx, PANEL / 3);
+    let part = seen("draft-quote-1-0").unwrap();
+    assert!(0.0 < part && part < 1.0, "it folds away: {part}");
+    advance(cx, PANEL * 2);
+    assert_eq!(raw(&view, cx), "see  ", "its text goes once it has folded");
+    assert_eq!(
+        caret(&view, cx),
+        caret_before - "Quote 1".len(),
+        "the caret stays where it was in the text"
+    );
+    assert_eq!(pending_frames(cx), 0);
+
+    keys("ctrl-z", cx);
+    assert_eq!(
+        value(&view, cx),
+        [text("see "), Piece::Token(quote(1)), text(" ")]
+    );
+    assert_eq!(
+        heard(&view, cx).last(),
+        Some(&TokenEvent::Added("quote-1".into())),
+        "an undo brings it back"
+    );
+}
+
+#[gpui_kit::test]
+fn a_chip_that_is_not_removable_has_no_button(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    insert(&view, picture(1), cx);
+    advance(cx, ENTER * 2);
+    assert!(cx.update(|window, _| window.try_find("draft-img-1-remove").is_none()));
+}
