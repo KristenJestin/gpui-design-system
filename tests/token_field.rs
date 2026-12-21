@@ -956,3 +956,198 @@ fn a_word_longer_than_the_line_wraps(cx: &mut TestAppContext) {
         "the word goes on over more lines instead of out of the text: {narrow:?}"
     );
 }
+
+fn quote(n: usize) -> Token {
+    Token::new(
+        format!("quote-{n}"),
+        TokenLook::new(format!("Quote {n}"))
+            .glyph(Icon::Quote)
+            .detail("«Which port…»")
+            .removable(),
+    )
+}
+
+#[gpui_kit::test]
+fn a_removable_chip_is_removed_by_its_button(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    set_text(&view, "see ", cx);
+    select(&view, 4..4, cx);
+    insert(&view, quote(1), cx);
+    keys("space", cx);
+    advance(cx, ENTER * 2);
+    let caret_before = caret(&view, cx);
+    assert_eq!(
+        cx.update(|window, _| window
+            .find("draft-quote-1-remove")
+            .label()
+            .map(str::to_owned)),
+        Some("Remove Quote 1".to_owned()),
+        "its button says what it removes"
+    );
+
+    cx.update(|window, cx| window.hover("draft-quote-1-remove", cx));
+    advance(cx, HOVER / 3);
+    let hover = seen("draft-quote-1-remove").unwrap();
+    assert!(0.0 < hover && hover < 1.0, "its hover fades: {hover}");
+    advance(cx, HOVER * 2);
+    assert_eq!(pending_frames(cx), 0, "and stops");
+
+    cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
+    assert_eq!(
+        heard(&view, cx),
+        [TokenEvent::Removed("quote-1".into())],
+        "the person removed it"
+    );
+    assert_eq!(
+        value(&view, cx),
+        [text("see  ")],
+        "out of the value at once"
+    );
+    advance(cx, PANEL / 3);
+    let part = seen("draft-quote-1-0").unwrap();
+    assert!(0.0 < part && part < 1.0, "it folds away: {part}");
+    advance(cx, PANEL * 2);
+    assert_eq!(raw(&view, cx), "see  ", "its text goes once it has folded");
+    assert_eq!(
+        caret(&view, cx),
+        caret_before - "Quote 1".len(),
+        "the caret stays where it was in the text"
+    );
+    assert_eq!(pending_frames(cx), 0);
+
+    keys("ctrl-z", cx);
+    assert_eq!(
+        value(&view, cx),
+        [text("see "), Piece::Token(quote(1)), text(" ")]
+    );
+    assert_eq!(
+        heard(&view, cx).last(),
+        Some(&TokenEvent::Added("quote-1".into())),
+        "an undo brings it back"
+    );
+}
+
+#[gpui_kit::test]
+fn a_chip_that_is_not_removable_has_no_button(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    insert(&view, picture(1), cx);
+    advance(cx, ENTER * 2);
+    assert!(cx.update(|window, _| window.try_find("draft-img-1-remove").is_none()));
+}
+
+#[gpui_kit::test]
+fn a_long_removable_chip_keeps_its_remove_button_inside_the_field(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    let long = Token::new(
+        "quote-9",
+        TokenLook::new("Quote 1")
+            .glyph(Icon::Quote)
+            .detail(format!(
+                "«https://example.org/{}»",
+                "a-very-long-path/".repeat(20)
+            ))
+            .removable(),
+    );
+    insert(&view, long, cx);
+    advance(cx, ENTER * 2);
+    // The composer draws the field 500 px wide, from 12 px in.
+    let remove = cx.update(|window, _| window.find("draft-quote-9-remove").bounds());
+    assert!(
+        remove.right() <= px(500.) && remove.left() >= px(12.),
+        "the × stays in the field, the detail cut instead: {remove:?}"
+    );
+    cx.update(|window, cx| window.click("draft-quote-9-remove", cx));
+    assert_eq!(heard(&view, cx), [TokenEvent::Removed("quote-9".into())]);
+}
+
+#[gpui_kit::test]
+fn the_remove_button_of_one_chip_leaves_the_others(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    insert(&view, quote(1), cx);
+    insert(&view, quote(2), cx);
+    insert(&view, picture(3), cx);
+    advance(cx, ENTER * 2);
+    cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        value(&view, cx),
+        [Piece::Token(quote(2)), Piece::Token(picture(3))]
+    );
+    assert_eq!(heard(&view, cx), [TokenEvent::Removed("quote-1".into())]);
+}
+
+#[gpui_kit::test]
+fn the_remove_button_of_one_copy_leaves_the_other_and_says_nothing(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    insert(&view, quote(1), cx);
+    insert(&view, quote(1), cx);
+    advance(cx, ENTER * 2);
+    assert!(
+        cx.update(|window, _| window.try_find("draft-quote-1-remove-1").is_some()),
+        "each copy has its own button"
+    );
+    cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(value(&view, cx), [Piece::Token(quote(1))], "one copy left");
+    assert_eq!(heard(&view, cx), [], "its id is still in the text");
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_the_remove_button_takes_the_chip_at_once(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    set_text(&view, "see ", cx);
+    select(&view, 4..4, cx);
+    insert(&view, quote(1), cx);
+    cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(raw(&view, cx), "see ", "its text went at once");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_read_only_or_disabled_field_draws_no_remove_button(cx: &mut TestAppContext) {
+    let (view, cx) = composer(cx);
+    insert(&view, quote(1), cx);
+    advance(cx, ENTER * 2);
+    let input = field(&view, cx).read_with(cx, |field, _| field.input().clone());
+    cx.update(|_, cx| input.update(cx, |input, cx| input.set_readonly(true, cx)));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(cx.update(|window, _| window.try_find("draft-quote-1-remove").is_none()));
+    cx.update(|_, cx| {
+        input.update(cx, |input, cx| {
+            input.set_readonly(false, cx);
+            input.set_disabled(true, cx);
+        })
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(cx.update(|window, _| window.try_find("draft-quote-1-remove").is_none()));
+}
+
+/// Two messages sent, the same token in each, removable in the first only: read only, both
+/// draw the same chip, without the button.
+struct Sent;
+
+impl Render for Sent {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut plain = quote(1);
+        plain.look.removable = false;
+        div()
+            .w(px(400.))
+            .p(px(12.))
+            .child(TokenText::new("message", [Piece::Token(quote(1))]).on_token_click(|_, _, _| {}))
+            .child(TokenText::new("plain", [Piece::Token(plain)]).on_token_click(|_, _, _| {}))
+    }
+}
+
+#[gpui_kit::test]
+fn a_token_text_draws_no_remove_button(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Sent);
+    cx.simulate_resize(size(px(600.), px(400.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    let removable = cx.update(|window, _| window.find(("message-token", 0usize)).bounds());
+    let plain = cx.update(|window, _| window.find(("plain-token", 0usize)).bounds());
+    assert_eq!(removable.size, plain.size, "the same chip, no room for a ×");
+    assert!(cx.update(|window, _| window.try_find("message-quote-1-remove").is_none()));
+}

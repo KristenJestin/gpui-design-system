@@ -9,9 +9,14 @@
 //! copy pasted elsewhere all work on plain text, and a token pasted outside the field is its
 //! label.
 //!
+//! A token whose look is [`TokenLook::removable`] ends, in a field, with a small remove button
+//! (`<field id>-<token id>-remove`, labelled `Remove <label>`, its ink and fill fading over
+//! [`HOVER`]): a click on it folds that chip away as Backspace does, the caret staying where it
+//! was in the text.
+//!
 //! The field says, as [`TokenEvent`]s, what the person did to its tokens, by id: an id that left
-//! the text (Backspace, Delete, a cut, text typed over it, a token inserted over a selection that
-//! held it), an id that came back (a paste, an undo). An id is said once for all its copies:
+//! the text (Backspace, Delete, a cut, text typed over it, its remove button, a token inserted
+//! over a selection that held it), an id that came back (a paste, an undo). An id is said once for all its copies:
 //! `Added` when its first copy arrives, `Removed` when its last copy leaves. What the application
 //! does itself ([`TokenField::insert`], [`TokenField::remove`], [`TokenField::relabel`],
 //! [`TokenField::set_value`]) is not said back to it, except the tokens an insertion replaces.
@@ -49,7 +54,7 @@ use gpui_kit::{
 use crate::color::mix;
 use crate::field::follow_theme;
 use crate::icons::{Icon, icon};
-use crate::interact::pressable;
+use crate::interact::{hoverable, pressable};
 use crate::look::{Shaped as _, Surface};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::theme::palette;
@@ -61,6 +66,8 @@ pub struct TokenLook {
     pub glyph: Option<Icon>,
     pub label: SharedString,
     pub detail: Option<SharedString>,
+    /// In a field, its chip ends with a remove button.
+    pub removable: bool,
 }
 
 impl TokenLook {
@@ -70,6 +77,7 @@ impl TokenLook {
             glyph: None,
             label: label.into(),
             detail: None,
+            removable: false,
         }
     }
 
@@ -80,6 +88,12 @@ impl TokenLook {
 
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// In a field, its chip ends with a remove button: see [`TokenField`].
+    pub fn removable(mut self) -> Self {
+        self.removable = true;
         self
     }
 }
@@ -157,6 +171,11 @@ impl Relabeled {
 /// What the chip of a token draws now.
 struct ChipNow {
     id: ElementId,
+    /// The token's own id, the serial of this copy and how many copies of it come before, for
+    /// its remove button.
+    token: SharedString,
+    serial: u64,
+    copy: usize,
     look: TokenLook,
     /// How far it is shown, 0 to 1, as it unfolds or folds away.
     shown: f32,
@@ -551,6 +570,29 @@ impl TokenField {
         cx.notify();
     }
 
+    /// The remove button of the copy `serial` was clicked: it folds away as Backspace takes it,
+    /// and the person is said to have removed it.
+    fn remove_copy(&mut self, serial: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.input.read(cx).is_editable() {
+            return;
+        }
+        self.sync(Who::Person, cx);
+        let now = cx.background_executor().now();
+        let reduce = cx.reduce_motion();
+        let live = self.live();
+        let Some(shown) = self
+            .shown
+            .iter_mut()
+            .find(|shown| shown.serial == serial && shown.leaving.is_none())
+        else {
+            return;
+        };
+        shown.leaving = Some(folding(now, reduce));
+        self.tell(&live, cx);
+        self.finish_leaving(window, cx);
+        cx.notify();
+    }
+
     /// The selection as pieces, when it holds a token: without one, the input copies it itself.
     fn selection(&self, cx: &App) -> Option<Copied> {
         let input = self.input.read(cx);
@@ -659,6 +701,10 @@ impl TokenField {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         let current = self.token(&self.shown.get(index)?.token).look;
+        let copy = self.shown[..index]
+            .iter()
+            .filter(|earlier| earlier.token.id() == self.shown[index].token.id())
+            .count();
         let shown = &mut self.shown[index];
         if shown
             .relabeled
@@ -702,6 +748,9 @@ impl TokenField {
         );
         Some(ChipNow {
             id: ElementId::NamedInteger(format!("{}-token", self.id).into(), shown.serial),
+            token: shown.token.id().clone(),
+            serial: shown.serial,
+            copy,
             look,
             shown: shown.arrival.value(now) * leaving,
             selected: shown.selected.value(now),
@@ -808,6 +857,9 @@ fn field_chip(
     };
     let ChipNow {
         id,
+        token: token_id,
+        serial,
+        copy,
         look,
         shown,
         selected,
@@ -820,8 +872,25 @@ fn field_chip(
     }
     let p = palette(cx);
     let measured = width.clone();
-    let (chip, content) = chip(id, &look, ink, token.line_height(), cx);
+    let (chip, mut content) = chip(id, &look, ink, token.line_height(), cx);
+    // A field that cannot be edited offers no removal.
+    let editable = !token.is_disabled()
+        && !token.is_readonly()
+        && field
+            .upgrade()
+            .is_some_and(|field| field.read(cx).input.read(cx).is_editable());
+    if look.removable && editable {
+        // The first copy's is `<field>-<token>-remove`, the next ones' `…-remove-<n>`.
+        let name = match copy {
+            0 => format!("{}-{token_id}-remove", field_id(field, cx)),
+            n => format!("{}-{token_id}-remove-{n}", field_id(field, cx)),
+        };
+        let id = ElementId::Name(name.into());
+        content.push(remove_button(id, &look, ink, field.clone(), serial, cx));
+    }
+    // Never wider than the field: the detail is cut first, the remove button stays.
     let chip = chip
+        .max_w(token.available_width())
         .relative()
         .surface(
             Surface::new(CORNER)
@@ -850,6 +919,56 @@ fn field_chip(
         .opacity(shown)
         .child(chip.absolute().top_0().left_0())
         .into_any_element()
+}
+
+/// The id the field was made with, for the ids of its parts.
+fn field_id(field: &WeakEntity<TokenField>, cx: &App) -> SharedString {
+    field
+        .upgrade()
+        .map(|field| field.read(cx).id.clone())
+        .unwrap_or_default()
+}
+
+/// The small × that ends a removable chip: its ink and its fill fade over [`HOVER`], and its press
+/// is its own, the caret staying where it is.
+fn remove_button(
+    id: ElementId,
+    look: &TokenLook,
+    ink: f32,
+    field: WeakEntity<TokenField>,
+    serial: u64,
+    cx: &App,
+) -> AnyElement {
+    let p = palette(cx);
+    let note = id.clone();
+    let button = div()
+        .id(id)
+        .aria_label(SharedString::from(format!("Remove {}", look.label)))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .cursor_pointer()
+        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation()
+        })
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            field
+                .update(cx, |field, cx| field.remove_copy(serial, window, cx))
+                .ok();
+        });
+    hoverable(button, move |d, hover| {
+        crate::seen::note(&note, hover);
+        d.surface(Surface::new(px(3.)).fill(p.hover.opacity(hover)))
+            .child(
+                icon(Icon::Close)
+                    .size(px(10.))
+                    .text_color(mix(p.faint, p.text, hover).opacity(ink)),
+            )
+    })
+    .into_any_element()
 }
 
 /// How round a chip's corners are.
@@ -889,6 +1008,9 @@ fn chip(
     if let Some(detail) = look.detail.clone() {
         content.push(
             div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
                 .text_color(p.faint.opacity(ink))
                 .child(detail)
                 .into_any_element(),

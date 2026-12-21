@@ -131,13 +131,10 @@ impl RenderOnce for QuoteChip {
         let remove = Button::icon(part(&self.id, "remove"), Icon::Close, "Remove quote").when_some(
             self.on_remove,
             |button, on_remove| {
-                button.on_click(move |event, window, cx| {
-                    // The line under it does not open.
-                    cx.stop_propagation();
-                    on_remove(event, window, cx)
-                })
+                button.on_click(move |event, window, cx| on_remove(event, window, cx))
             },
         );
+        let remove_slot = part(&self.id, "remove-slot");
         let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let line_id = part(&self.id, "line");
         let mut line = div()
@@ -168,7 +165,15 @@ impl RenderOnce for QuoteChip {
             .child(icon(Icon::Quote).size(px(12.)).text_color(p.faint))
             .child(words)
             .child(chevron.ink(mix(p.faint, p.text, t)))
-            .child(div().flex_none().child(remove))
+            // The line under it does not open: stopped around the button, so that the button's
+            // own release still lands.
+            .child(
+                div()
+                    .id(remove_slot)
+                    .flex_none()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(remove),
+            )
         });
         div()
             .id(self.id.clone())
