@@ -268,14 +268,16 @@ one ringed in the ink colour, the ring moving over `PANEL` as the choice changes
 one). Put it in a `Field`, which draws its label.
 
 `.custom(colour, on_pick)` adds a last swatch `<id>-custom`, "Custom colour": a dashed ring with a
-"+" while `colour` is `None`, that colour (and the chosen swatch, no fixed one then) once it holds
-one; the owner that chooses a fixed swatch gives `None` again. Its click opens a `ColourPicker`
-(`<id>-picker`) in a `Popover` anchored to it, the square taking the focus; Escape or a click
-outside closes it and the colour stays. `ColourPicker::new(id, colour).on_pick(f)` is the picker
+"+" while `colour` is `None`, that colour once it holds one, kept while a fixed swatch is chosen. It
+is the swatch after the fixed ones: `.chosen(n)`, `n` their number, chooses it, and `on_choose` is
+told `n` when a colour is picked or when its click chooses it again. Its click opens a
+`ColourPicker` (`<id>-picker`) in a `Popover` anchored to it, the square taking the focus; Escape
+or a click outside closes it and the colour stays. `ColourPicker::new(id, colour).on_pick(f)` is the picker
 on its own, to put in a `Field`: a square of saturation and brightness (`<id>-square`, its knob
 `<id>-knob`), a hue slider (`<id>-hue`, `<id>-hue-knob`), a hex field (`<id>-hex-input`) beside a
 preview. A drag says the colour on every move; the arrows move the knob of the focused part (Shift:
-bigger steps) and Tab goes square, hue, hex. The hex is checked as it is typed: a colour once it is
+bigger steps), stopping at the square's edges and the hue's ends, and Tab goes square, hue, hex
+(Shift+Tab back, and out of the picker from the square). The hex is checked as it is typed: a colour once it is
 `#rrggbb`, and a value that cannot become one said under the field (`<id>-hex-error`), not applied.
 A knob follows the pointer, glides over `HOVER` when moved by a key and over `PANEL` to a colour
 typed or given; with reduced motion it jumps.

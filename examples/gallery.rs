@@ -806,7 +806,6 @@ impl Render for Gallery {
                             choose
                                 .update(cx, |gallery, cx| {
                                     gallery.swatch = index;
-                                    gallery.custom = None;
                                     cx.notify();
                                 })
                                 .ok();

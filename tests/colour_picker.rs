@@ -12,8 +12,9 @@ use gpui_design_system::motion::PANEL;
 use gpui_design_system::{ColourPicker, Field, Swatch, Swatches, seen};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Bounds, Context, Entity, Hsla, IntoElement, ParentElement, Pixels, Render, Rgba, Styled,
-    TestAppContext, VisualTestContext, Window, div, hsla, point, px, size,
+    Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    Modifiers, MouseButton, ParentElement, Pixels, Render, Rgba, Styled, TestAppContext,
+    TestSupportExt as _, VisualTestContext, Window, div, hsla, point, px, size,
 };
 
 /// What the owner keeps: the custom colour, the fixed swatch chosen, and every colour picked.
@@ -22,6 +23,8 @@ struct Host {
     chosen: usize,
     picked: Rc<RefCell<Vec<Hsla>>>,
     alone: bool,
+    /// A tab stop before the picker, where Shift+Tab goes out of it.
+    before: FocusHandle,
 }
 
 impl Render for Host {
@@ -40,6 +43,20 @@ impl Render for Host {
             return div()
                 .size_full()
                 .p(px(20.))
+                // The window's tab order, backwards, as an application that hears the key.
+                .on_key_down(|event: &KeyDownEvent, window, cx| {
+                    let key = &event.keystroke;
+                    if key.key == "tab" && key.modifiers.shift {
+                        window.focus_prev(cx);
+                    }
+                })
+                .child(
+                    div()
+                        .id("before")
+                        .h(px(20.))
+                        .test_support()
+                        .track_focus(&self.before),
+                )
                 .child(Field::new(
                     "tint",
                     "Tint",
@@ -60,7 +77,6 @@ impl Render for Host {
                     .on_choose(move |at, _, cx| {
                         this.update(cx, |host, cx| {
                             host.chosen = at;
-                            host.custom = None;
                             cx.notify();
                         })
                         .ok();
@@ -81,11 +97,12 @@ fn host(
     cx: &mut TestAppContext,
 ) -> (Entity<Host>, &mut VisualTestContext) {
     init(cx);
-    let (view, cx) = cx.add_window_view(move |_, _| Host {
+    let (view, cx) = cx.add_window_view(move |_, cx| Host {
         custom,
         chosen: 0,
         picked: Rc::default(),
         alone,
+        before: cx.focus_handle().tab_stop(true),
     });
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.update(|window, cx| window.render_frame(cx));
@@ -426,4 +443,129 @@ fn a_colour_picker_on_its_own_in_a_field(cx: &mut TestAppContext) {
     );
     drag("tint-picker-hue", (0.0, 0.5), (1. / 3., 0.5), cx);
     assert!(same(last(&view, cx), rgb(0., 1., 0.)));
+}
+
+#[gpui_kit::test]
+fn shift_tab_from_the_square_leaves_the_picker(cx: &mut TestAppContext) {
+    let (_, cx) = host(Some(red()), true, cx);
+    cx.update(|window, cx| window.click("tint-picker-square", cx));
+    assert_eq!(focused("tint-picker-square", cx), Some(true));
+    cx.update(|window, cx| window.press("shift-tab", cx));
+    assert_eq!(
+        focused("tint-picker-square", cx),
+        Some(false),
+        "it left the square"
+    );
+    assert_eq!(
+        focused("before", cx),
+        Some(true),
+        "to the tab stop before it"
+    );
+}
+
+#[gpui_kit::test]
+fn shift_tab_from_the_hue_lands_on_the_square(cx: &mut TestAppContext) {
+    let (_, cx) = host(Some(red()), false, cx);
+    open(cx);
+    cx.update(|window, cx| window.press("tab", cx));
+    assert_eq!(focused("colour-picker-hue", cx), Some(true));
+    cx.update(|window, cx| window.press("shift-tab", cx));
+    assert_eq!(focused("colour-picker-square", cx), Some(true));
+}
+
+#[gpui_kit::test]
+fn a_fixed_swatch_is_chosen_while_the_custom_one_keeps_its_colour(cx: &mut TestAppContext) {
+    let (view, cx) = host(None, false, cx);
+    open(cx);
+    drag("colour-picker-hue", (0.0, 0.5), (0.6, 0.5), cx);
+    let custom = last(&view, cx);
+    assert_eq!(
+        view.read_with(cx, |host, _| host.chosen),
+        3,
+        "picking chose it"
+    );
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL * 2);
+
+    cx.update(|window, cx| window.click("colour-red", cx));
+    advance(cx, PANEL * 2);
+    cx.update(|window, _| {
+        assert_eq!(window.find("colour-red").selected(), Some(true));
+        assert_eq!(window.find("colour-custom").selected(), Some(false));
+    });
+    assert_eq!(
+        view.read_with(cx, |host, _| host.custom),
+        Some(custom),
+        "kept"
+    );
+    assert_eq!(
+        seen::colour("colour-custom-fill"),
+        Some(custom),
+        "and shown"
+    );
+
+    // Choosing it again picks that colour.
+    cx.update(|window, cx| window.click("colour-custom", cx));
+    advance(cx, PANEL * 2);
+    assert_eq!(view.read_with(cx, |host, _| host.chosen), 3);
+    cx.update(|window, _| {
+        assert_eq!(window.find("colour-custom").selected(), Some(true));
+        assert_eq!(window.find("colour-red").selected(), Some(false));
+    });
+    assert_eq!(view.read_with(cx, |host, _| host.custom), Some(custom));
+}
+
+#[gpui_kit::test]
+fn a_grey_or_a_black_keeps_the_hue_knob_still(cx: &mut TestAppContext) {
+    let (view, cx) = host(Some(red()), false, cx);
+    open(cx);
+    drag("colour-picker-hue", (0.0, 0.5), (1. / 3., 0.5), cx);
+    advance(cx, PANEL * 2);
+    let hue = bounds("colour-picker-hue-knob", cx).unwrap().center();
+    // To the bottom: black; to the left: a grey.
+    drag("colour-picker-square", (0.5, 0.5), (0.5, 1.5), cx);
+    assert!(same(last(&view, cx), rgb(0., 0., 0.)));
+    drag("colour-picker-square", (0.5, 0.5), (-0.5, 0.5), cx);
+    assert_eq!(last(&view, cx).s, 0., "a grey");
+    advance(cx, PANEL * 2);
+    assert_eq!(bounds("colour-picker-hue-knob", cx).unwrap().center(), hue);
+    cx.update(|window, _| {
+        assert_eq!(window.find("colour-picker-hue").value(), Some("120°"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_move_after_a_release_outside_the_square_picks_nothing(cx: &mut TestAppContext) {
+    let (view, cx) = host(Some(red()), false, cx);
+    open(cx);
+    drag("colour-picker-square", (0.5, 0.5), (0.5, 1.5), cx);
+    let count = picked(&view, cx).len();
+    let square = bounds("colour-picker-square", cx).unwrap();
+    for at in [
+        square.center(),
+        point(square.left() + px(10.), square.top() + px(10.)),
+    ] {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        picked(&view, cx).len(),
+        count,
+        "the drag ended with the release"
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_outside_closes_the_picker_and_keeps_the_colour(cx: &mut TestAppContext) {
+    let (view, cx) = host(None, false, cx);
+    open(cx);
+    drag("colour-picker-hue", (0.0, 0.5), (0.6, 0.5), cx);
+    let kept = last(&view, cx);
+    let far = point(px(700.), px(550.));
+    cx.simulate_mouse_move(far, None, Modifiers::default());
+    cx.simulate_mouse_down(far, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(far, MouseButton::Left, Modifiers::default());
+    advance(cx, PANEL * 2);
+    assert!(bounds("colour-custom-pop-menu", cx).is_none(), "closed");
+    assert_eq!(view.read_with(cx, |host, _| host.custom), Some(kept));
 }
