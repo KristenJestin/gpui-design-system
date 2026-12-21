@@ -267,6 +267,19 @@ one ringed in the ink colour, the ring moving over `PANEL` as the choice changes
 `HOVER` under the pointer. `.chosen(index)`, `.on_choose(f)` (the index clicked, never the chosen
 one). Put it in a `Field`, which draws its label.
 
+`.custom(colour, on_pick)` adds a last swatch `<id>-custom`, "Custom colour": a dashed ring with a
+"+" while `colour` is `None`, that colour (and the chosen swatch, no fixed one then) once it holds
+one; the owner that chooses a fixed swatch gives `None` again. Its click opens a `ColourPicker`
+(`<id>-picker`) in a `Popover` anchored to it, the square taking the focus; Escape or a click
+outside closes it and the colour stays. `ColourPicker::new(id, colour).on_pick(f)` is the picker
+on its own, to put in a `Field`: a square of saturation and brightness (`<id>-square`, its knob
+`<id>-knob`), a hue slider (`<id>-hue`, `<id>-hue-knob`), a hex field (`<id>-hex-input`) beside a
+preview. A drag says the colour on every move; the arrows move the knob of the focused part (Shift:
+bigger steps) and Tab goes square, hue, hex. The hex is checked as it is typed: a colour once it is
+`#rrggbb`, and a value that cannot become one said under the field (`<id>-hex-error`), not applied.
+A knob follows the pointer, glides over `HOVER` when moved by a key and over `PANEL` to a colour
+typed or given; with reduced motion it jumps.
+
 `Menu::entry(..).disabled(reason)` makes the entry before it inert while something it needs is
 missing: its ink fades to the faint one (and back when it is enabled again), it takes no hover and
 no click, and its second line says `reason` in place of a detail. A "⋯" menu that offers what
