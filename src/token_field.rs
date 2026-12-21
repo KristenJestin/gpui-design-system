@@ -928,7 +928,6 @@ fn remove_button(
         .items_center()
         .justify_center()
         .size(px(14.))
-        .rounded(px(3.))
         .cursor_pointer()
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation()
@@ -941,11 +940,12 @@ fn remove_button(
         });
     hoverable(button, move |d, hover| {
         crate::seen::note(&note, hover);
-        d.bg(p.hover.opacity(hover)).child(
-            icon(Icon::Close)
-                .size(px(10.))
-                .text_color(mix(p.faint, p.text, hover).opacity(ink)),
-        )
+        d.surface(Surface::new(px(3.)).fill(p.hover.opacity(hover)))
+            .child(
+                icon(Icon::Close)
+                    .size(px(10.))
+                    .text_color(mix(p.faint, p.text, hover).opacity(ink)),
+            )
     })
     .into_any_element()
 }
