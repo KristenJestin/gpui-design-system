@@ -2,11 +2,13 @@
 //! text selection offers by the end of what is selected.
 //!
 //! The owner builds it on every frame with the point it stands by, or `None` once it has no reason
-//! to be. It stands centred above the point, inside the window, rises a little and fades in over
-//! [`HOVER`](crate::motion::HOVER), moves at once to a new point, and fades out where it was when
-//! the point goes, drawn until it has. It is drawn on the [`LIST`](crate::layer::LIST) layer on the
-//! card's colour, and a press on it is its own: what is under it (the selection it acts on) does
-//! not hear it. At rest, shown or not, nothing is redrawn.
+//! to be. It stands centred above the point, inside the window, and fades in over
+//! [`HOVER`](crate::motion::HOVER) where it stands, never moving under a pointer on its way to it;
+//! it moves at once to a new point, and fades out where it was when the point goes, drawn until it
+//! has. It is drawn on the [`LIST`](crate::layer::LIST) layer on the card's colour, and a press on
+//! it is its own from the first frame it is drawn, faint as it is: anywhere on its frame, its edge
+//! too, is its click, and what is under it (the selection it acts on) does not hear it. At rest,
+//! shown or not, nothing is redrawn.
 //!
 //! Its parts, for a test: the frame `<id>` (how far it is shown, 0 to 1, in `seen`), the button
 //! `<id>-button`.
@@ -16,8 +18,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, App, BoxShadow, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, RenderOnce, SharedString, Styled, TestSupportExt, Window,
-    anchored, deferred, div, point, px,
+    ParentElement, Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
 use crate::button::Button;
@@ -25,7 +27,7 @@ use crate::icons::Icon;
 use crate::ids::part;
 use crate::layer;
 use crate::look::{Shaped as _, Surface};
-use crate::motion::{HOVER, Motion, RISE};
+use crate::motion::{HOVER, Motion};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
@@ -115,16 +117,22 @@ impl RenderOnce for FloatingAction {
         let p = palette(cx);
         let button = Button::secondary(part(&self.id, "button"), self.label)
             .when_some(self.leading, |button, glyph| button.leading(glyph))
-            .when_some(self.on_click, |button, on_click| {
-                button.on_click(move |event, window, cx| on_click(event, window, cx))
+            .when_some(self.on_click.clone(), |button, on_click| {
+                button.on_click(move |event, window, cx| {
+                    // Its frame's click is the same one.
+                    cx.stop_propagation();
+                    on_click(event, window, cx)
+                })
             });
         let frame = div()
             .id(self.id)
             .occlude()
             // The press is the button's: the selection under it stays.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .relative()
-            .top(px(RISE * (1.0 - t)))
+            // A press aimed at the button that lands on its edge is still the action's.
+            .when_some(self.on_click, |frame, on_click| {
+                frame.on_click(move |event, window, cx| on_click(event, window, cx))
+            })
             .opacity(t)
             .p(space::XS)
             .surface(Surface::new(px(10.)).fill(p.card).line(p.line2))

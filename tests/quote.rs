@@ -1,5 +1,6 @@
-//! A floating action, a quote chip and a quote block, on GPUI's test platform: the action rises
-//! by its point and fades away when the point goes, a press on it is its own, reduced motion jumps;
+//! A floating action, a quote chip and a quote block, on GPUI's test platform: the action fades in
+//! by its point, never moving, and away when the point goes, a press on it is its own from its first
+//! frame, reduced motion jumps;
 //! a chip says its first words and what its remove button removes, a click toggles it, its slot
 //! unfolds and folds away, its hover fades; a block wraps a long passage inside its frame, answers
 //! a click and fades its hover; and nothing is drawn at rest.
@@ -10,7 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::{advance, init, pending_frames};
-use gpui_design_system::motion::{HOVER, PANEL, RISE};
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::seen::seen;
 use gpui_design_system::{FloatingAction, Icon, QuoteBlock, QuoteChip};
 use gpui_kit::test::TestWindowExt;
@@ -113,7 +114,7 @@ fn drawn(id: &str, cx: &mut VisualTestContext) -> Option<gpui_kit::Bounds<Pixels
 }
 
 #[gpui_kit::test]
-fn a_floating_action_rises_by_its_point_and_fades_away(cx: &mut TestAppContext) {
+fn a_floating_action_fades_in_by_its_point_and_away(cx: &mut TestAppContext) {
     let (host, cx) = host(cx);
     assert_eq!(drawn("quote-it", cx), None, "no point, nothing drawn");
     assert_eq!(pending_frames(cx), 0);
@@ -124,14 +125,13 @@ fn a_floating_action_rises_by_its_point_and_fades_away(cx: &mut TestAppContext) 
     let part = seen("quote-it").unwrap();
     assert!(0.0 < part && part < 1.0, "it fades in: {part}");
     assert!(pending_frames(cx) > 0);
+    let fading = drawn("quote-it", cx).expect("drawn while it fades in");
     advance(cx, HOVER * 2);
     assert_eq!(seen("quote-it"), Some(1.0));
     let frame = drawn("quote-it", cx).expect("shown by its point");
+    assert_eq!(fading, frame, "it fades in where it stands, never moving");
     assert!(frame.bottom() <= at.y, "above the point: {frame:?}");
-    assert!(
-        at.y - frame.bottom() <= px(RISE + 8.),
-        "right above it: {frame:?}"
-    );
+    assert!(at.y - frame.bottom() <= px(8.), "right above it: {frame:?}");
     let middle = frame.origin.x + frame.size.width / 2.;
     assert!((middle - at.x).abs() < px(1.), "centred on it: {frame:?}");
     assert_eq!(pending_frames(cx), 0, "nothing is redrawn once it is there");
@@ -144,13 +144,58 @@ fn a_floating_action_rises_by_its_point_and_fades_away(cx: &mut TestAppContext) 
     let going = seen("quote-it").unwrap();
     assert!(0.0 < going && going < 1.0, "it fades out: {going}");
     assert_eq!(
-        drawn("quote-it", cx).map(|frame| frame.bottom() <= at.y + px(RISE)),
-        Some(true),
-        "where it was while it fades, sinking back as it rose"
+        drawn("quote-it", cx),
+        Some(frame),
+        "where it was while it fades"
     );
     advance(cx, HOVER * 2);
     assert_eq!(drawn("quote-it", cx), None, "gone once it has faded");
     assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_press_in_the_first_frame_of_a_floating_action_is_its_click(cx: &mut TestAppContext) {
+    let (host, cx) = host(cx);
+    let at = point(px(300.), px(200.));
+    // Where it stands once shown.
+    set(&host, cx, |host| host.at = Some(at));
+    advance(cx, HOVER * 2);
+    let frame = drawn("quote-it", cx).unwrap();
+    let button = drawn("quote-it-button", cx).unwrap();
+    set(&host, cx, |host| host.at = None);
+    advance(cx, HOVER * 2);
+    assert_eq!(drawn("quote-it", cx), None);
+
+    // Asked again, and pressed in the very frame it starts to fade in, where it will stand.
+    set(&host, cx, |host| host.at = Some(at));
+    assert!(seen("quote-it").unwrap() < 0.5, "it is only appearing");
+    let pressed = host.read_with(cx, |host, _| host.pressed.clone());
+    // Near its top, where a pointer coming from the selection below reaches it last.
+    let top = point(button.center().x, button.top() + px(2.));
+    cx.simulate_mouse_down(top, MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(top, MouseButton::Left, Default::default());
+    assert_eq!(
+        host.read_with(cx, |host, _| host.clicks.get()),
+        1,
+        "its click"
+    );
+    assert_eq!(
+        pressed.get(),
+        0,
+        "what it stands over never heard the press"
+    );
+
+    // Its edge, beside the button, is its own too.
+    let edge = point(frame.origin.x + px(1.), frame.center().y);
+    assert!(!button.contains(&edge));
+    cx.simulate_mouse_down(edge, MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(edge, MouseButton::Left, Default::default());
+    assert_eq!(
+        host.read_with(cx, |host, _| host.clicks.get()),
+        2,
+        "a press on its edge"
+    );
+    assert_eq!(pressed.get(), 0);
 }
 
 #[gpui_kit::test]
