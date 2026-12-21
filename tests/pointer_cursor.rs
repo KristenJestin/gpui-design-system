@@ -23,7 +23,7 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/floating.rs",
-        "button.on_click(move |event, window, cx| on_click(event, window, cx))",
+        "button.on_click(move |event, window, cx| {",
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (

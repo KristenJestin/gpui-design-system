@@ -131,7 +131,9 @@ impl RenderOnce for FloatingAction {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // A press aimed at the button that lands on its edge is still the action's.
             .when_some(self.on_click, |frame, on_click| {
-                frame.on_click(move |event, window, cx| on_click(event, window, cx))
+                frame
+                    .cursor_pointer()
+                    .on_click(move |event, window, cx| on_click(event, window, cx))
             })
             .opacity(t)
             .p(space::XS)
