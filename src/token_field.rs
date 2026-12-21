@@ -171,9 +171,11 @@ impl Relabeled {
 /// What the chip of a token draws now.
 struct ChipNow {
     id: ElementId,
-    /// The token's own id and the serial of this copy, for its remove button.
+    /// The token's own id, the serial of this copy and how many copies of it come before, for
+    /// its remove button.
     token: SharedString,
     serial: u64,
+    copy: usize,
     look: TokenLook,
     /// How far it is shown, 0 to 1, as it unfolds or folds away.
     shown: f32,
@@ -699,6 +701,10 @@ impl TokenField {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         let current = self.token(&self.shown.get(index)?.token).look;
+        let copy = self.shown[..index]
+            .iter()
+            .filter(|earlier| earlier.token.id() == self.shown[index].token.id())
+            .count();
         let shown = &mut self.shown[index];
         if shown
             .relabeled
@@ -744,6 +750,7 @@ impl TokenField {
             id: ElementId::NamedInteger(format!("{}-token", self.id).into(), shown.serial),
             token: shown.token.id().clone(),
             serial: shown.serial,
+            copy,
             look,
             shown: shown.arrival.value(now) * leaving,
             selected: shown.selected.value(now),
@@ -852,6 +859,7 @@ fn field_chip(
         id,
         token: token_id,
         serial,
+        copy,
         look,
         shown,
         selected,
@@ -865,11 +873,24 @@ fn field_chip(
     let p = palette(cx);
     let measured = width.clone();
     let (chip, mut content) = chip(id, &look, ink, token.line_height(), cx);
-    if look.removable {
-        let id = ElementId::Name(format!("{}-{token_id}-remove", field_id(field, cx)).into());
+    // A field that cannot be edited offers no removal.
+    let editable = !token.is_disabled()
+        && !token.is_readonly()
+        && field
+            .upgrade()
+            .is_some_and(|field| field.read(cx).input.read(cx).is_editable());
+    if look.removable && editable {
+        // The first copy's is `<field>-<token>-remove`, the next ones' `…-remove-<n>`.
+        let name = match copy {
+            0 => format!("{}-{token_id}-remove", field_id(field, cx)),
+            n => format!("{}-{token_id}-remove-{n}", field_id(field, cx)),
+        };
+        let id = ElementId::Name(name.into());
         content.push(remove_button(id, &look, ink, field.clone(), serial, cx));
     }
+    // Never wider than the field: the detail is cut first, the remove button stays.
     let chip = chip
+        .max_w(token.available_width())
         .relative()
         .surface(
             Surface::new(CORNER)
@@ -987,6 +1008,9 @@ fn chip(
     if let Some(detail) = look.detail.clone() {
         content.push(
             div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
                 .text_color(p.faint.opacity(ink))
                 .child(detail)
                 .into_any_element(),

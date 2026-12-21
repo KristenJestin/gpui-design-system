@@ -180,8 +180,11 @@ impl AssetSource for Assets {
 `TokenField` is a multi-line text field that holds tokens where they were put: a chip (an
 optional glyph, a label, an optional detail) with an id of the application's. The caret steps
 over one, Backspace or Delete removes it whole, a copy keeps it (pasted elsewhere, it is its
-label). `TokenText` draws the same chips in a text that is only read, and says which one is
-clicked.
+label). `TokenLook::removable()` ends a chip, in a field that can be edited, with a small ×
+(`<field id>-<token id>-remove`, the next copies' `…-remove-<n>`, labelled `Remove <label>`, its
+hover fading over `HOVER`): a click folds that copy away as Backspace does and says it removed. A
+chip is never wider than the field: its detail is cut first, the × stays. `TokenText` draws the
+same chips in a text that is only read, without the ×, and says which one is clicked.
 
 ```rust
 use gpui_design_system::{Icon, Piece, Token, TokenEvent, TokenField, TokenLook, TokenText};
@@ -243,9 +246,11 @@ are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the cal
 `FloatingAction::new(id, label).leading(Icon).at(Option<Point>).on_click(f)` is a button that
 floats by a point of the window, over the page: the action a text selection offers by the end of
 what is selected. Build it on every frame with the point, or `None` to have it go: it stands centred
-above the point, inside the window, on the `LIST` layer and the card's colour, rises a little and
-fades in over `HOVER`, and fades out where it was. A press on it is its own (the selection under it
-stays). Its frame is `<id>`, its button `<id>-button`.
+above the point, inside the window, on the `LIST` layer and the card's colour, and fades in over
+`HOVER` where it stands, never moving under the pointer, and out where it was. A press on it is its
+own from its first frame (the selection under it stays), and anywhere on its frame, its edge too, is
+its click, the edge fading its hover and its press as the button does; once its point goes it
+takes no more clicks. Its frame is `<id>`, its button `<id>-button`.
 
 `QuoteChip::new(id, passage).open(bool).slot(el).on_toggle(f).on_remove(f)` is a passage taken into
 a field to be answered: a full-width line, a quote icon, the passage's first words on one line (its
