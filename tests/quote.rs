@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::{advance, init, pending_frames};
-use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::motion::{HOVER, PANEL, PRESS};
 use gpui_design_system::seen::seen;
 use gpui_design_system::{FloatingAction, Icon, QuoteBlock, QuoteChip};
 use gpui_kit::test::TestWindowExt;
@@ -33,6 +33,8 @@ struct Host {
     pressed: Rc<Cell<usize>>,
     /// The width the block and the chip are drawn in.
     narrow: bool,
+    /// A click on the action takes its point away, as an application that acted on it does.
+    goes_on_click: bool,
 }
 
 impl Render for Host {
@@ -44,7 +46,18 @@ impl Render for Host {
             .at(self.at)
             .on_click({
                 let clicks = clicks.clone();
-                move |_, _, _| clicks.set(clicks.get() + 1)
+                let goes = self.goes_on_click;
+                let host = this.clone();
+                move |_, _, cx| {
+                    clicks.set(clicks.get() + 1);
+                    if goes {
+                        host.update(cx, |host, cx| {
+                            host.at = None;
+                            cx.notify();
+                        })
+                        .ok();
+                    }
+                }
             });
         let toggles = self.toggles.clone();
         let chip = QuoteChip::new("chip", PASSAGE)
@@ -332,4 +345,79 @@ fn a_quote_block_wraps_inside_its_frame_and_answers_a_click(cx: &mut TestAppCont
     });
     cx.update(|window, cx| window.click("block", cx));
     assert_eq!(host.read_with(cx, |host, _| host.clicks.get()), 1);
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_floating_action_that_goes_acts_once(cx: &mut TestAppContext) {
+    let (host, cx) = host(cx);
+    set(&host, cx, |host| {
+        host.goes_on_click = true;
+        host.at = Some(point(px(300.), px(200.)));
+    });
+    advance(cx, HOVER * 2);
+    let button = drawn("quote-it-button", cx).unwrap();
+    cx.simulate_mouse_down(button.center(), MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(button.center(), MouseButton::Left, Default::default());
+    cx.update(|window, cx| window.render_frame(cx));
+    // The second click of the pair lands on it while it fades out.
+    assert!(seen("quote-it").unwrap() > 0.0, "still drawn, fading out");
+    cx.simulate_mouse_down(button.center(), MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(button.center(), MouseButton::Left, Default::default());
+    assert_eq!(
+        host.read_with(cx, |host, _| host.clicks.get()),
+        1,
+        "acted once"
+    );
+    let pressed = host.read_with(cx, |host, _| host.pressed.clone());
+    assert_eq!(pressed.get(), 0, "what is under it still does not hear it");
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_floating_action_leaves_its_button_released(cx: &mut TestAppContext) {
+    let (host, cx) = host(cx);
+    set(&host, cx, |host| host.at = Some(point(px(300.), px(200.))));
+    advance(cx, HOVER * 2);
+    let rest = drawn("quote-it-button-surface", cx).unwrap();
+    cx.update(|window, cx| window.click("quote-it-button", cx));
+    advance(cx, PRESS * 3);
+    assert_eq!(host.read_with(cx, |host, _| host.clicks.get()), 1);
+    assert_eq!(
+        drawn("quote-it-button-surface", cx),
+        Some(rest),
+        "drawn at rest again once released"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn the_edge_of_a_floating_action_fades_its_hover_and_its_press(cx: &mut TestAppContext) {
+    let (host, cx) = host(cx);
+    set(&host, cx, |host| host.at = Some(point(px(300.), px(200.))));
+    advance(cx, HOVER * 2);
+    let frame = drawn("quote-it", cx).unwrap();
+    let edge = point(frame.origin.x + px(1.), frame.center().y);
+    cx.simulate_mouse_move(edge, None, Default::default());
+    advance(cx, HOVER / 3);
+    let part = seen("quote-it-frame").unwrap();
+    assert!(0.0 < part && part < 1.0, "its hover fades in: {part}");
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("quote-it-frame"), Some(1.0));
+    cx.simulate_mouse_down(edge, MouseButton::Left, Default::default());
+    advance(cx, PRESS / 3);
+    let press = seen("quote-it-frame-press").unwrap();
+    assert!(0.0 < press && press < 1.0, "its press moves: {press}");
+    cx.simulate_mouse_up(edge, MouseButton::Left, Default::default());
+    advance(cx, PRESS * 3);
+    assert_eq!(seen("quote-it-frame-press"), Some(0.0), "released");
+    assert_eq!(host.read_with(cx, |host, _| host.clicks.get()), 1);
+}
+
+#[gpui_kit::test]
+fn the_remove_button_of_a_quote_chip_is_released_after_a_click(cx: &mut TestAppContext) {
+    let (host, cx) = host(cx);
+    let rest = drawn("chip-remove-surface", cx).unwrap();
+    cx.update(|window, cx| window.click("chip-remove", cx));
+    advance(cx, PRESS * 3);
+    assert_eq!(host.read_with(cx, |host, _| host.removes.get()), 1);
+    assert_eq!(drawn("chip-remove-surface", cx), Some(rest));
 }
