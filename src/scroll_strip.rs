@@ -55,8 +55,7 @@ impl StripHandle {
 pub struct ScrollStrip {
     id: ElementId,
     handle: StripHandle,
-    role: Option<Role>,
-    label: Option<SharedString>,
+    says: Option<(Role, SharedString)>,
     reveal: Option<(u64, usize)>,
     tiles: Vec<AnyElement>,
 }
@@ -67,8 +66,7 @@ impl ScrollStrip {
         Self {
             id: id.into(),
             handle: handle.clone(),
-            role: None,
-            label: None,
+            says: None,
             reveal: None,
             tiles: Vec::new(),
         }
@@ -77,8 +75,7 @@ impl ScrollStrip {
     /// What the strip is to a screen reader (a list), and the name it is told by; nothing unless
     /// said.
     pub fn role(mut self, role: Role, label: impl Into<SharedString>) -> Self {
-        self.role = Some(role);
-        self.label = Some(label.into());
+        self.says = Some((role, label.into()));
         self
     }
 
@@ -211,8 +208,7 @@ impl RenderOnce for ScrollStrip {
         };
         div()
             .id(self.id.clone())
-            .when_some(self.role, |d, role| d.role(role))
-            .when_some(self.label, |d, label| d.aria_label(label))
+            .when_some(self.says, |d, (role, label)| d.role(role).aria_label(label))
             .relative()
             .w_full()
             .min_w_0()
