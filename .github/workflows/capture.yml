@@ -1,0 +1,102 @@
+# Temporary: captures of the gallery for the review of this branch, removed before it is merged.
+name: capture
+
+on:
+  push:
+    branches: ["feat/133-font-grid"]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Have a headless compositor and a software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev \
+            sway grim mesa-vulkan-drivers libgl1-mesa-dri imagemagick
+      - name: Build the gallery of main, of this branch, and of this branch in pixel fonts
+        run: |
+          mkdir -p bin out fonts
+          cargo build --locked --example gallery
+          cp target/debug/examples/gallery bin/branch
+          fonts=https://raw.githubusercontent.com/google/fonts/main/ofl
+          curl -sSfL -o fonts/text.ttf "$fonts/vt323/VT323-Regular.ttf"
+          curl -sSfL -o fonts/caps.ttf "$fonts/pressstart2p/PressStart2P-Regular.ttf"
+          python3 - <<'PY'
+          import os, pathlib
+          p = pathlib.Path("examples/gallery.rs"); s = p.read_text()
+          def sub(a, b):
+              global s
+              assert a in s, a
+              s = s.replace(a, b)
+          here = os.getcwd()
+          sub("typography::MONO.into()", '"Press Start 2P".into()')
+          sub("..Fonts::default()", 'ui: "VT323".into(),')
+          sub("Typeset::new()\n", 'Typeset::new()\n        .mono("VT323")\n')
+          sub("FontRole::Control, px(10.)", "FontRole::Control, px(8.)")
+          sub("FontRole::Title, px(10.)", "FontRole::Title, px(8.)")
+          sub("        gpui_design_system::init_with_typeset(", f'''        typography::add_fonts([
+                      std::borrow::Cow::Borrowed(include_bytes!("{here}/fonts/text.ttf").as_slice()),
+                      std::borrow::Cow::Borrowed(include_bytes!("{here}/fonts/caps.ttf").as_slice()),
+                  ], cx);
+                  gpui_design_system::init_with_typeset(''')
+          p.write_text(s)
+          PY
+          cargo build --locked --example gallery
+          cp target/debug/examples/gallery bin/fonts
+          git checkout -- examples/gallery.rs
+          git checkout --detach "$(git merge-base origin/main HEAD)"
+          cargo build --locked --example gallery
+          cp target/debug/examples/gallery bin/main
+      - name: Capture
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          cat > "$RUNNER_TEMP/sway.conf" <<'EOF'
+          output HEADLESS-1 resolution 1600x4200 position 0,0
+          default_border none
+          EOF
+          sway -c "$RUNNER_TEMP/sway.conf" > out/sway.log 2>&1 &
+          sleep 5
+          WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)"); export WAYLAND_DISPLAY
+          shot() {
+            name=$1; shift
+            "$@" > "out/$name.log" 2>&1 &
+            pid=$!
+            sleep 15
+            grim "out/$name.png" || true
+            kill "$pid" || true
+            sleep 1
+          }
+          shot main bin/main
+          shot main-again bin/main
+          shot branch bin/branch
+          shot main-pixel bin/main --pixel
+          shot branch-pixel bin/branch --pixel
+          shot branch-pixel-fonts bin/fonts --pixel
+          for pair in "main main-again" "main branch"; do
+            set -- $pair
+            echo "$1 against $2: pixels that differ, and where"
+            compare -metric AE "out/$1.png" "out/$2.png" "out/diff-$1-$2.png" 2>&1 || true
+            echo
+            convert "out/$1.png" "out/$2.png" -compose difference -composite -threshold 0 -trim -format '%wx%h%O\n' info: || true
+          done | tee out/diff.txt
+          tail -n 5 out/*.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures
+          path: out
+          retention-days: 14
