@@ -301,13 +301,15 @@ pub fn text_input<E: StatefulInteractiveElement + ParentElement, M: InputModeKin
         (_, true) => Role::PasswordInput,
         _ => Role::TextInput,
     };
-    // The input inside keeps its place in the Tab order: this one is no second stop.
-    let mut focus = state.focus_handle(cx);
-    focus.tab_stop = false;
-    let element = element.named(role, label).track_focus(&focus);
+    let element = element.named(role, label);
     if !window.is_a11y_active() {
         return element;
     }
+    // A client is told what has the focus by the element that tracks it. In the Tab order that
+    // element is then the input's stop a second time, just before it (GPUI keeps whether it is a
+    // stop with the handle, not with the element), and Shift+Tab from the input stays on it: so
+    // only for a client.
+    let element = element.track_focus(&state.focus_handle(cx));
     let key = ElementId::from(("text-input", state.entity_id()));
     window.use_keyed_state(key, cx, |_, cx: &mut Context<Reading>| Reading {
         text: told(state.read(cx)),
