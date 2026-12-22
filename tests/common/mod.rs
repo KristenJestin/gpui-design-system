@@ -27,6 +27,17 @@ pub fn init_look(look: gpui_design_system::Look, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// [`init_look`], its type set by `typeset`.
+pub fn init_typeset(
+    look: gpui_design_system::Look,
+    typeset: gpui_design_system::Typeset,
+    cx: &mut TestAppContext,
+) {
+    let identity = gpui_design_system::Identity::new("Kit");
+    cx.update(|cx| gpui_design_system::init_with_typeset(identity, look, typeset, cx));
+    cx.run_until_parked();
+}
+
 /// Counts every time `entity` asks to be redrawn: a timer tick, a state change, an animation
 /// frame all go through `notify`.
 pub fn count_redraws<T: 'static>(
