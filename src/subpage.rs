@@ -18,8 +18,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyView, App, ClickEvent, ElementId, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, px,
+    ParentElement, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;

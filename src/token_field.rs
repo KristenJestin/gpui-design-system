@@ -48,8 +48,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, ElementId, Entity,
     EntityInputHandler as _, EventEmitter, Global, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    Subscription, TestSupportExt, WeakEntity, Window, canvas, div, px,
+    Pixels, Render, RenderOnce, Role, SharedString, Stateful, Styled, Subscription, TestSupportExt,
+    WeakEntity, Window, canvas, div, px,
 };
 
 use crate::a11y::{Says as _, text_input};

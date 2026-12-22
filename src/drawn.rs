@@ -22,8 +22,8 @@ use std::time::Duration;
 use gpui_kit::base::SelectableText;
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, canvas, div, point, px,
+    PathBuilder, Pixels, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas,
+    div, point, px,
 };
 
 use crate::a11y::Says as _;

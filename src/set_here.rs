@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    canvas, div, px,
+    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas, div, px,
 };
 
 use crate::a11y::Says as _;

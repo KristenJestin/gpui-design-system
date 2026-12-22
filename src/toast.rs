@@ -629,7 +629,9 @@ impl Render for ToastStack {
                     ElementId::Name(format!("toast-item-{number}").into()),
                     placement,
                     // Its place in the window, for a client: over an open dialog.
-                    window.with_id(OVER_DIALOGS, |window| self.card(number, &toast, window, cx)),
+                    window.with_id(OVER_DIALOGS, |window| {
+                        self.card(number, &toast, window, cx).into_any_element()
+                    }),
                 )
                 .rising()
                 .gap(px(GAP))
