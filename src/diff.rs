@@ -8,9 +8,10 @@
 
 use gpui_kit::{
     ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::ids::part;
 use crate::look::{Shaped as _, Surface};
 use crate::space;
@@ -114,7 +115,7 @@ impl RenderOnce for DiffLines {
                 let label = format!("{} {}", line.sign(), line.text);
                 let mut row = div()
                     .id(part(&id, &format!("line-{at}")))
-                    .aria_label(label)
+                    .says(label)
                     .w_full()
                     .px(space::SM)
                     .py(px(1.))

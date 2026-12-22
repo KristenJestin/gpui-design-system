@@ -10,9 +10,10 @@
 //! a test: the area `<id>`, the scrolling column `<id>-scroll`, the bar `<id>-scrollbar` (how far
 //! it is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    Role, ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::ids::part;
@@ -33,6 +34,7 @@ pub struct ScrollArea {
     scroll: ScrollHandle,
     max_height: Pixels,
     rows: Vec<AnyElement>,
+    role: Option<Role>,
 }
 
 impl ScrollArea {
@@ -43,7 +45,14 @@ impl ScrollArea {
             scroll: scroll.clone(),
             max_height,
             rows: Vec::new(),
+            role: None,
         }
+    }
+
+    /// What the area is to a screen reader (a list, a list of options); nothing unless said.
+    pub fn role(mut self, role: Role) -> Self {
+        self.role = Some(role);
+        self
     }
 }
 
@@ -89,6 +98,7 @@ impl RenderOnce for ScrollArea {
         });
         div()
             .id(self.id.clone())
+            .when_some(self.role, |d, role| d.role(role))
             .relative()
             .w_full()
             .child(

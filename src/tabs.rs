@@ -11,11 +11,12 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, Font, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window,
-    div, font, px,
+    AnyElement, App, ElementId, Font, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div,
+    font, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::hoverable;
 use crate::look::{Shaped as _, Side, Surface, Which, look};
@@ -240,7 +241,7 @@ impl RenderOnce for Tabs {
                             let scale = SWAP_FROM + (1. - SWAP_FROM) * count.presence;
                             div()
                                 .id(count.id)
-                                .aria_label(count.text.clone())
+                                .says(count.text.clone())
                                 .flex_none()
                                 .flex()
                                 .justify_center()
@@ -256,7 +257,7 @@ impl RenderOnce for Tabs {
                         .collect();
                 let mut element = div()
                     .id(name(&tab.key, None))
-                    .aria_label(tab.label.clone())
+                    .named(Role::Tab, tab.label.clone())
                     .aria_selected(index == chosen)
                     .flex_none()
                     .w(px(widths[index]))
@@ -273,7 +274,9 @@ impl RenderOnce for Tabs {
                 {
                     element = element
                         .cursor_pointer()
-                        .on_click(move |_: &ClickEvent, window, cx| on_choose(index, window, cx));
+                        .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+                } else {
+                    element = element.idle(false);
                 }
                 hoverable(element, move |d, hover| {
                     d.surface(
@@ -290,7 +293,7 @@ impl RenderOnce for Tabs {
         div().w_full().edge(Side::Bottom, p.line).child(
             div()
                 .id(self.id.clone())
-                .aria_label(self.label.clone())
+                .named(Role::TabList, self.label.clone())
                 .relative()
                 .w_full()
                 .h(px(height))

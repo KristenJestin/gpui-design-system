@@ -31,10 +31,11 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, BoxShadow, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, RenderOnce, ScrollHandle, SharedString,
+    KeyDownEvent, MouseButton, ParentElement, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::icons::Icon;
 use crate::interact::{dismiss_on_navigate, open_holding_overlay};
@@ -50,6 +51,8 @@ struct Shown {
     open: bool,
     motion: Motion,
     focus: Option<FocusHandle>,
+    /// Alive for as long as the dialog is drawn: what is behind an open one is out of reach.
+    drawn: Rc<()>,
 }
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -69,6 +72,7 @@ pub struct Modal {
     open: bool,
     cancel: SharedString,
     takes_focus: bool,
+    alert: bool,
     search: bool,
     large: bool,
     fit: bool,
@@ -93,6 +97,7 @@ impl Modal {
             open: true,
             cancel: "Cancel".into(),
             takes_focus: false,
+            alert: false,
             search: false,
             large: false,
             fit: false,
@@ -169,6 +174,12 @@ impl Modal {
         self
     }
 
+    /// Said to a screen reader as an alert: a confirmation, which interrupts.
+    pub(crate) fn alert(mut self) -> Self {
+        self.alert = true;
+        self
+    }
+
     /// What the button that closes it says, `Cancel` unless said: a dialog that changes nothing
     /// says `Close`.
     pub fn cancel_label(mut self, label: impl Into<SharedString>) -> Self {
@@ -221,7 +232,10 @@ impl RenderOnce for Modal {
             open: false,
             motion: Motion::settled(0.0),
             focus: None,
+            drawn: Rc::new(()),
         });
+        let drawn = state.read(cx).drawn.clone();
+        crate::a11y::dialog(&self.id, self.open, &drawn, window, cx);
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         let takes_focus = self.takes_focus;
@@ -299,7 +313,7 @@ impl RenderOnce for Modal {
                 .child(
                     div()
                         .id(part(&self.id, "title"))
-                        .aria_label(self.title.clone())
+                        .named(Role::Heading, self.title.clone())
                         .text_size(px(15.))
                         .line_height(px(22.))
                         .semibold()
@@ -310,7 +324,7 @@ impl RenderOnce for Modal {
                 .children(self.sentence.map(|sentence| {
                     div()
                         .id(part(&self.id, "sentence"))
-                        .aria_label(sentence.clone())
+                        .says(sentence.clone())
                         .text_size(px(13.))
                         .line_height(px(20.))
                         .text_color(p.mute)
@@ -423,7 +437,14 @@ impl RenderOnce for Modal {
             } else {
                 viewport.height - px(48.)
             })
-            .when(search, |d| d.aria_label(title))
+            .named(
+                match self.alert {
+                    true => Role::AlertDialog,
+                    false => Role::Dialog,
+                },
+                title,
+            )
+            .noting(|node| node.set_modal())
             .surface(Surface::new(px(14.)).fill(p.card).line(p.line2))
             .drop_shadow(
                 vec![BoxShadow {

@@ -21,11 +21,12 @@ use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, DispatchPhase, ElementId, Entity, FocusHandle,
     Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, canvas, div, hsla,
-    linear_color_stop, linear_gradient, px,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, Role,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, canvas,
+    div, hsla, linear_color_stop, linear_gradient, px,
 };
 
+use crate::a11y::{Says as _, text_input};
 use crate::color::mix;
 use crate::field::{Field, follow_theme};
 use crate::ids::part;
@@ -523,7 +524,7 @@ impl RenderOnce for ColourPicker {
         let width = px(WIDTH);
         let square = div()
             .id(part(&id, "square"))
-            .aria_label("Saturation and brightness")
+            .named(Role::Slider, "Saturation and brightness")
             .aria_value(format!(
                 "Saturation {:.0}%, brightness {:.0}%",
                 target.s * 100.,
@@ -588,7 +589,7 @@ impl RenderOnce for ColourPicker {
         });
         let slider = div()
             .id(part(&id, "hue"))
-            .aria_label("Hue")
+            .named(Role::Slider, "Hue")
             .aria_value(format!("{:.0}°", target.h * 360.))
             .relative()
             .flex_none()
@@ -618,6 +619,18 @@ impl RenderOnce for ColourPicker {
         // The hex field, as a text field of the kit, and the colour beside it.
         let sizes = look().sizes;
         let into = input.clone();
+        let hex_text = text_input(
+            div()
+                .id(part(&id, "hex-text"))
+                .test_support()
+                .flex_1()
+                .min_w_0(),
+            &input,
+            "Hex",
+            window,
+            cx,
+        )
+        .child(Input::new(&input));
         let hex_box = hoverable(
             div()
                 .id(part(&id, "hex-box"))
@@ -633,12 +646,12 @@ impl RenderOnce for ColourPicker {
                     p.focus_line,
                     hover.max(hex_on),
                 )))
-                .child(div().flex_1().min_w_0().child(Input::new(&input)))
+                .child(hex_text)
             },
         );
         let hex = div()
             .id(part(&id, "hex-input"))
-            .aria_label("Hex")
+            .named(Role::Group, "Hex")
             .flex_1()
             .min_w_0()
             // A press beside the text still lands in it.
@@ -653,7 +666,7 @@ impl RenderOnce for ColourPicker {
             .track_focus(&hex_focus);
         let preview = div()
             .id(part(&id, "preview"))
-            .aria_label(hex_of(colour))
+            .named(Role::ColorWell, hex_of(colour))
             .flex_none()
             .size(sizes.field)
             .surface(Surface::new(px(8.)).fill(colour).line(p.field_line))

@@ -12,12 +12,14 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::accesskit::Live as Region;
 use gpui_kit::{
     App, BoxShadow, Context, ElementId, FontWeight, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
-    WeakEntity, Window, anchored, deferred, div, point, px,
+    ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task,
+    TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
+use crate::a11y::{OVER_DIALOGS, Says as _};
 use crate::button::{Button, ButtonKind};
 use crate::color::mix;
 use crate::cut::quoted;
@@ -496,14 +498,17 @@ impl ToastStack {
             }));
         let dismiss = div()
             .id(ElementId::Name(format!("toast-{number}-dismiss").into()))
-            .aria_label("Dismiss")
+            .named(Role::Button, "Dismiss")
             .flex_none()
             .size(px(22.))
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| this.dismiss(number, cx)));
+            .clicked(
+                window,
+                cx.listener(move |this, _, _, cx| this.dismiss(number, cx)),
+            );
         let dismiss = hoverable(dismiss, move |d, t| {
             let ink = mix(p.mute, p.text, t);
             d.surface(Surface::new(px(7.)).fill(p.hover.opacity(t)))
@@ -515,7 +520,20 @@ impl ToastStack {
         };
         div()
             .id(ElementId::Name(format!("toast-{number}").into()))
-            .aria_label(SharedString::from(label))
+            .named(
+                match failed {
+                    true => Role::Alert,
+                    false => Role::Status,
+                },
+                label,
+            )
+            // Read out as it comes: a failure at once, a result when the reader is done.
+            .noting(move |node| {
+                node.set_live(match failed {
+                    true => Region::Assertive,
+                    false => Region::Polite,
+                })
+            })
             .occlude()
             .w(px(WIDTH))
             .flex()
@@ -550,13 +568,14 @@ impl ToastStack {
                     let this = cx.entity().downgrade();
                     let body = div()
                         .id(ElementId::Name(format!("toast-{number}-open").into()))
+                        .named(Role::Button, toast.title.clone())
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_start()
                         .gap(px(10.))
                         .cursor_pointer()
-                        .on_click(move |_, window, cx| {
+                        .clicked(window, move |_, window, cx| {
                             run(window, cx);
                             this.update(cx, |this, cx| this.dismiss(number, cx)).ok();
                         })
@@ -609,7 +628,10 @@ impl Render for ToastStack {
                 Item::new(
                     ElementId::Name(format!("toast-item-{number}").into()),
                     placement,
-                    self.card(number, &toast, window, cx),
+                    // Its place in the window, for a client: over an open dialog.
+                    window.with_id(OVER_DIALOGS, |window| {
+                        self.card(number, &toast, window, cx).into_any_element()
+                    }),
                 )
                 .rising()
                 .gap(px(GAP))
@@ -629,6 +651,7 @@ impl Render for ToastStack {
                     .pb(px(EDGE))
                     .child(
                         div()
+                            .id(OVER_DIALOGS)
                             .w(px(WIDTH))
                             .flex()
                             .flex_col()

@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::{ScrollStrip, fade};
+use gpui_design_system::{ScrollStrip, StripHandle, fade};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, ScrollDelta,
-    ScrollHandle, Styled, TestAppContext, TestSupportExt as _, VisualTestContext, Window, div,
-    point, px,
+    ScrollHandle, StatefulInteractiveElement as _, Styled, TestAppContext, TestSupportExt as _,
+    VisualTestContext, Window, div, point, px,
 };
 
 const TILE: f32 = 50.;
@@ -25,7 +26,11 @@ struct Host {
     /// The last tile unfolds from no width once this is set.
     unfolded: Option<bool>,
     reveal: Option<(u64, usize)>,
-    scroll: ScrollHandle,
+    /// Not drawn while it is set.
+    gone: bool,
+    /// Inside a page that scrolls up and down.
+    page: Option<ScrollHandle>,
+    handle: StripHandle,
 }
 
 impl Render for Host {
@@ -33,25 +38,35 @@ impl Render for Host {
         let last = self.unfolded.map_or(1.0, |unfolded| {
             fade("unfolding", unfolded, PANEL, window, cx)
         });
-        let mut strip = ScrollStrip::new("strip", &self.scroll);
+        let mut strip = ScrollStrip::new("strip", &self.handle);
         if let Some((request, index)) = self.reveal {
             strip = strip.reveal(request, index);
         }
         let count = self.tiles;
-        div()
+        let strip = strip.children((0..count).map(|n| {
+            let part = if n + 1 == count { last } else { 1.0 };
+            div()
+                .id(("tile", n))
+                .flex_none()
+                .w(px(TILE * part))
+                .h(px(HEIGHT))
+                .test_support()
+        }));
+        let column = div()
+            .id("page")
             .w(px(WIDTH))
             .flex()
             .flex_col()
-            .child(strip.children((0..count).map(|n| {
-                let part = if n + 1 == count { last } else { 1.0 };
-                div()
-                    .id(("tile", n))
-                    .flex_none()
-                    .w(px(TILE * part))
-                    .h(px(HEIGHT))
-                    .test_support()
-            })))
-            .child(div().id("after").h(px(20.)).test_support())
+            .when(!self.gone, |d| d.child(strip))
+            .child(div().id("after").h(px(20.)).flex_none().test_support());
+        match &self.page {
+            Some(page) => column
+                .h(px(200.))
+                .overflow_y_scroll()
+                .track_scroll(page)
+                .child(div().h(px(600.)).flex_none()),
+            None => column,
+        }
     }
 }
 
@@ -61,7 +76,9 @@ fn host(tiles: usize, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTest
         tiles,
         unfolded: None,
         reveal: None,
-        scroll: ScrollHandle::new(),
+        gone: false,
+        page: None,
+        handle: StripHandle::default(),
     });
     cx.update(|window, cx| window.render_frame(cx));
     advance(cx, PANEL);
@@ -82,7 +99,7 @@ fn change(
 
 /// How far the strip is scrolled.
 fn scrolled(view: &Entity<Host>, cx: &mut VisualTestContext) -> f32 {
-    view.read_with(cx, |host, _| -f32::from(host.scroll.offset().x))
+    view.read_with(cx, |host, _| -f32::from(host.handle.scroll().offset().x))
 }
 
 /// How far it is scrolled over `frames` frames of 16 ms.
@@ -240,4 +257,73 @@ fn a_reveal_jumps_with_reduced_motion(cx: &mut TestAppContext) {
     assert_eq!(scrolled(&view, cx), 20. * TILE - WIDTH);
     advance(cx, Duration::from_millis(64));
     assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_strip_gone_then_drawn_again_stays_where_it_was(cx: &mut TestAppContext) {
+    let (view, cx) = host(20, cx);
+    change(&view, cx, |host| host.reveal = Some((1, 19)));
+    advance(cx, PANEL * 2);
+    // Scrolled back to the start by the user, then the strip leaves the screen for a while.
+    wheel(0., 5000., cx);
+    assert_eq!(scrolled(&view, cx), 0.);
+    change(&view, cx, |host| host.gone = true);
+    advance(cx, PANEL);
+    assert!(cx.update(|window, _| window.try_find("strip").is_none()));
+
+    change(&view, cx, |host| host.gone = false);
+    let seen = glide(&view, 40, cx);
+    assert!(seen.iter().all(|&x| x == 0.), "no second glide: {seen:?}");
+    // A new request still glides.
+    change(&view, cx, |host| host.reveal = Some((2, 19)));
+    advance(cx, PANEL * 2);
+    assert_eq!(scrolled(&view, cx), 20. * TILE - WIDTH);
+    assert_eq!(pending_frames(cx), 0);
+}
+
+/// A turn of the wheel over the strip.
+fn wheel(x: f32, y: f32, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.scroll("strip", ScrollDelta::Pixels(point(px(x), px(y))), cx));
+    advance(cx, Duration::from_millis(32));
+}
+
+#[gpui_kit::test]
+fn the_wheel_moves_the_strip_or_what_is_behind_never_both(cx: &mut TestAppContext) {
+    let (view, cx) = host(8, cx);
+    let page = ScrollHandle::new();
+    let behind = page.clone();
+    change(&view, cx, move |host| host.page = Some(page));
+    advance(cx, PANEL);
+    let behind = move || -f32::from(behind.offset().y);
+
+    // The strip has 100 to go: it takes the wheel, the one that brings it to its end included.
+    wheel(0., -60., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (60., 0.));
+    wheel(0., -60., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (100., 0.));
+    // At its end the wheel is the page's.
+    wheel(0., -10., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (100., 10.));
+    // Back: the strip first, to its start, then the page.
+    wheel(0., 100., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (0., 10.));
+    wheel(0., 10., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (0., 0.));
+
+    // A sideways push never moves the page, at the end either.
+    wheel(-100., 0., cx);
+    wheel(-30., 0., cx);
+    assert_eq!((scrolled(&view, cx), behind()), (100., 0.));
+}
+
+#[gpui_kit::test]
+fn a_strip_that_fits_leaves_the_wheel_to_what_is_behind(cx: &mut TestAppContext) {
+    let (view, cx) = host(2, cx);
+    let page = ScrollHandle::new();
+    let behind = page.clone();
+    change(&view, cx, move |host| host.page = Some(page));
+    advance(cx, PANEL);
+    wheel(0., -10., cx);
+    assert_eq!(scrolled(&view, cx), 0.);
+    assert_eq!(f32::from(behind.offset().y), -10.);
 }

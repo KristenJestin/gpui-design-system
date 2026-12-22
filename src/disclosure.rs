@@ -12,11 +12,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div,
     px, radians,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
@@ -99,7 +100,7 @@ impl RenderOnce for Disclosure {
             .test_support();
         let mut line = div()
             .id(self.id.clone())
-            .aria_label(self.title.clone())
+            .named(Role::Button, self.title.clone())
             .aria_expanded(open)
             .flex()
             .items_center()
@@ -111,7 +112,7 @@ impl RenderOnce for Disclosure {
             line = line.child(
                 div()
                     .id(summary_id)
-                    .aria_label(summary.clone())
+                    .says(summary.clone())
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -125,7 +126,7 @@ impl RenderOnce for Disclosure {
         if let Some(on_toggle) = self.on_toggle {
             line = line
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| on_toggle(!open, window, cx));
         }
         let line_id = self.id.clone();
         let line = hoverable(line, move |d, t| {

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use common::{advance, init};
 use gpui_design_system::motion::ENTER;
 use gpui_design_system::{Icon, Menu};
-use gpui_kit::test::{TestQueryExt as _, TestWindowExt};
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement, Pixels, Render,
     Styled, TestAppContext, VisualTestContext, Window, div, px, size,
@@ -194,7 +194,7 @@ fn a_disabled_entry_is_inert_and_says_why_in_one_line(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.click("rename", cx));
     assert_eq!(picked.get(), 0, "a disabled entry picks nothing");
     assert!(
-        cx.update(|window, _| window.try_find_by_label("Rename").is_some()),
+        cx.update(|window, _| window.find("rename").label() == Some("Rename")),
         "and the menu stays open on it"
     );
     cx.update(|window, cx| window.click("look", cx));

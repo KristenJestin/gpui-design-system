@@ -19,16 +19,16 @@ use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
     Field, Fold, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize,
     Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip,
-    SetHere, Shadow, Side, Sizes, Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText,
-    TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, tree_children,
-    typography,
+    SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag, Token, TokenField, TokenLook,
+    TokenText, TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
-    IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled, Window, WindowBounds,
-    WindowOptions, div, hsla, px, size,
+    InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled,
+    Window, WindowBounds, WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -130,7 +130,7 @@ struct Gallery {
     tint: Hsla,
     /// Where the list of the scroll area is scrolled.
     scroll: ScrollHandle,
-    strip: ScrollHandle,
+    strip: StripHandle,
 }
 
 /// What the chip picker offers: a key, a label and the line under it.
@@ -342,7 +342,7 @@ impl Gallery {
             popover.update(cx, |popover, cx| popover.open(window, cx));
         }
         let draft = cx.new(|cx| {
-            let mut field = TokenField::new("draft", window, cx);
+            let mut field = TokenField::new("draft", window, cx).label("Message");
             field.set_value(draft(), window, cx).expect("a valid draft");
             field
         });
@@ -370,7 +370,7 @@ impl Gallery {
             custom: None,
             tint: hsla(0.55, 0.6, 0.45, 1.0),
             scroll: ScrollHandle::new(),
-            strip: ScrollHandle::new(),
+            strip: StripHandle::default(),
             thinking,
             open_fold,
             shut_fold,
@@ -409,7 +409,7 @@ fn swatch(name: &'static str, color: Hsla, cx: &App) -> AnyElement {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let tokens = [
             ("bg", p.bg),
@@ -755,7 +755,14 @@ impl Render for Gallery {
                     Field::new(
                         "g-name",
                         "Display name for the messages",
-                        Input::new(&self.name_input),
+                        text_input(
+                            div().id("g-name-text"),
+                            &self.name_input,
+                            "Display name for the messages",
+                            window,
+                            cx,
+                        )
+                        .child(Input::new(&self.name_input)),
                     )
                     .trailing(
                         SetHere::new("g-here", div(), "", "Use the shared value")

@@ -14,10 +14,11 @@
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, canvas, div, point, px, relative,
+    PathBuilder, Pixels, Point, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window,
+    canvas, div, point, px, relative,
 };
 
+use crate::a11y::Says as _;
 use crate::button::tipped;
 use crate::icons::{Icon, icon};
 use crate::ids::part;
@@ -226,7 +227,7 @@ impl RenderOnce for MachineMark {
 
         let mark = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(Role::Image, self.label.clone())
             .relative()
             .flex_none()
             .size(px(side))

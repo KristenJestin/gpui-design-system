@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, px,
+    RenderOnce, SharedString, Styled, Window, canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
 use crate::look::{Shaped as _, Surface, look};
 use crate::reveal::changed;
@@ -79,7 +80,7 @@ impl RenderOnce for Tag {
             .relative()
             .ml(px(self.before))
             .opacity(fading * self.shown)
-            .aria_label(self.text.clone())
+            .says(self.text.clone())
             .min_w_0()
             .max_w(px(160.))
             .overflow_hidden()

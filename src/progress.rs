@@ -7,11 +7,13 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Styled,
-    TestSupportExt, Window, div, px, relative,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    SharedString, Styled, TestSupportExt, Window, div, px, relative,
 };
 
+use crate::a11y::Says as _;
 use crate::ids::part;
 use crate::look::{Radius, Shaped as _, Surface};
 use crate::motion::{Motion, PANEL};
@@ -48,6 +50,7 @@ pub struct Progress {
     id: ElementId,
     share: Option<f32>,
     width: Option<Pixels>,
+    label: Option<SharedString>,
 }
 
 impl Progress {
@@ -62,6 +65,7 @@ impl Progress {
             id: id.into(),
             share: Some(share),
             width: None,
+            label: None,
         }
     }
 
@@ -71,7 +75,14 @@ impl Progress {
             id: id.into(),
             share: None,
             width: None,
+            label: None,
         }
+    }
+
+    /// The bar's accessible name: what is under way.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn w(mut self, width: Pixels) -> Self {
@@ -133,7 +144,13 @@ impl RenderOnce for Progress {
                     .test_support()
             }
         };
-        let track = div().id(self.id).relative().h(px(6.)).overflow_hidden();
+        let track = div()
+            .id(self.id)
+            .maybe_named(Role::ProgressIndicator, self.label)
+            .when_some(self.share, |d, share| d.share(share))
+            .relative()
+            .h(px(6.))
+            .overflow_hidden();
         match self.width {
             Some(width) => track.w(width),
             None => track.w_full(),

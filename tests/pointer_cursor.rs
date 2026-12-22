@@ -17,6 +17,16 @@ const AFTER: usize = 3;
 /// of the same shape is not excused by it.
 const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     (
+        "src/a11y.rs",
+        "self.on_click(move |event, window, cx| f(event, window, cx))",
+        "what `clicked` does: the scan asks its callers for the hand",
+    ),
+    (
+        "src/a11y.rs",
+        ".clicked(window, move |_, window, cx| click(window, cx))",
+        "what `unfolds` does: the scan asks its callers for the hand",
+    ),
+    (
         "src/quote.rs",
         "button.on_click(move |event, window, cx| on_remove(event, window, cx))",
         "a call on a `Button`, which sets its own hand while it can act",
@@ -178,7 +188,12 @@ fn without_a_cursor(file: &str, source: &str) -> Vec<(usize, String)> {
     };
     code(source)
         .into_iter()
-        .filter(|(_, line)| line.contains(".on_click(") || line.contains(".on_mouse_down("))
+        .filter(|(_, line)| {
+            // `clicked` and `unfolds` are the kit's own words for a click (`src/a11y.rs`).
+            [".on_click(", ".on_mouse_down(", ".clicked(", ".unfolds("]
+                .iter()
+                .any(|wires| line.contains(wires))
+        })
         .filter(|(_, line)| !line.contains("stop_propagation()"))
         .filter(|(_, line)| {
             !NOT_CONTROLS

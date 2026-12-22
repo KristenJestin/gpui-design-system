@@ -10,11 +10,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    canvas, div, px,
+    AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::hoverable;
 use crate::look::{Radius, Shaped as _};
@@ -92,14 +92,14 @@ impl RenderOnce for SetHere {
         let part = |tail: &str| ElementId::Name(format!("{id_text}-{tail}").into());
         let back = div()
             .id(part("reset"))
-            .aria_label(self.reset_label.clone())
+            .named(Role::Button, self.reset_label.clone())
             .text_size(px(12.))
             .child(self.reset_label);
         let back = match self.on_reset {
             Some(on_reset) => back
                 .cursor_pointer()
-                .on_click(move |_: &ClickEvent, window, cx| on_reset(window, cx)),
-            None => back,
+                .clicked(window, move |_, window, cx| on_reset(window, cx)),
+            None => back.idle(false),
         };
         let back = hoverable(back, move |link, hover| {
             link.text_color(mix(p.faint, p.text, hover))
@@ -114,7 +114,7 @@ impl RenderOnce for SetHere {
             .child(
                 div()
                     .id(part("set"))
-                    .aria_label(self.set_label.clone())
+                    .says(self.set_label.clone())
                     .flex()
                     .items_center()
                     .gap(space::XS)

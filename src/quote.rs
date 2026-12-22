@@ -23,9 +23,11 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
@@ -139,7 +141,10 @@ impl RenderOnce for QuoteChip {
         let line_id = part(&self.id, "line");
         let mut line = div()
             .id(line_id.clone())
-            .aria_label(format!("Quote: {}", one_line(&self.passage, TIP_CHARS)))
+            .named(
+                Role::Button,
+                format!("Quote: {}", one_line(&self.passage, TIP_CHARS)),
+            )
             .aria_expanded(open)
             .w_full()
             .h(height)
@@ -151,7 +156,7 @@ impl RenderOnce for QuoteChip {
         if let Some(on_toggle) = self.on_toggle {
             line = line
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| on_toggle(!open, window, cx));
         }
         let note = line_id.clone();
         let line = hoverable(line, move |d, t| {
@@ -224,7 +229,7 @@ impl QuoteBlock {
 }
 
 impl RenderOnce for QuoteBlock {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let clickable = self.on_click.is_some();
         let label = match &self.label {
@@ -235,11 +240,18 @@ impl RenderOnce for QuoteBlock {
             .id(part(&self.id, "text"))
             .min_w_0()
             .flex_1()
+            .says(self.passage.clone())
             .child(self.passage.clone())
             .test_support();
         let mut block = div()
             .id(self.id.clone())
-            .aria_label(label)
+            .named(
+                match clickable {
+                    true => Role::Button,
+                    false => Role::Blockquote,
+                },
+                label,
+            )
             .w_full()
             .min_w_0()
             .flex()
@@ -248,7 +260,7 @@ impl RenderOnce for QuoteBlock {
         if let Some(on_click) = self.on_click {
             block = block
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
         }
         let note = self.id.clone();
         hoverable(block, move |d, t| {

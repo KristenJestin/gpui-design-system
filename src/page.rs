@@ -10,9 +10,11 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
@@ -130,7 +132,8 @@ impl RenderOnce for PageHeader {
         });
         let title = div()
             .id(part(&self.id, "title"))
-            .aria_label(self.title.clone())
+            .named(Role::Heading, self.title.clone())
+            .aria_level(1)
             .text_size(px(22.))
             .line_height(px(30.))
             .font_weight(FontWeight::SEMIBOLD)
@@ -145,7 +148,7 @@ impl RenderOnce for PageHeader {
         let path = self.path.map(|path| {
             let line = div()
                 .id(part(&self.id, "path"))
-                .aria_label(path.clone())
+                .says(path.clone())
                 .mono(12.)
                 .text_color(p.faint)
                 .whitespace_nowrap()
@@ -294,7 +297,8 @@ impl RenderOnce for Section {
         let title = tipped_when_cut(
             div()
                 .id(part(&self.id, "title"))
-                .aria_label(self.title.clone())
+                .named(Role::Heading, self.title.clone())
+                .aria_level(2)
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -318,7 +322,7 @@ impl RenderOnce for Section {
                 d.child(
                     div()
                         .id(part(&self.id, "count"))
-                        .aria_label(count.clone())
+                        .says(count.clone())
                         .mono(11.)
                         .text_color(p.faint)
                         .child(count)
@@ -335,7 +339,7 @@ impl RenderOnce for Section {
         let sentence = self.sentence.map(|sentence| {
             div()
                 .id(part(&self.id, "sentence"))
-                .aria_label(sentence.clone())
+                .says(sentence.clone())
                 .mt(px(6.))
                 .max_w(px(640.))
                 .text_size(px(13.))
@@ -393,7 +397,7 @@ impl RenderOnce for EmptyLine {
         let p = palette(cx);
         div()
             .id(self.id)
-            .aria_label(self.text.clone())
+            .named(Role::Group, self.text.clone())
             .flex()
             .items_center()
             .gap(px(12.))
