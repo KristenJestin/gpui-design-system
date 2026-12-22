@@ -21,11 +21,12 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    canvas, div, fill, point, px, size,
+    Pixels, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas, div, fill,
+    point, px, size,
 };
 use qrcodegen::QrCodeEcc;
 
+use crate::a11y::Says as _;
 use crate::color::hex;
 use crate::ids::part;
 use crate::reveal::presence;
@@ -218,7 +219,7 @@ impl RenderOnce for QrCode {
             .test_support();
         let code: AnyElement = div()
             .id(part(&self.id, "code"))
-            .aria_label(self.label)
+            .named(Role::Image, self.label)
             .flex()
             .items_center()
             .justify_center()

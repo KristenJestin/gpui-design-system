@@ -105,7 +105,8 @@ system:
 A new component comes with its scenarios in `tests/` (hover, state change, arrival and leaving),
 and a pull request lists each element it animated. The other rules the tests hold: four kinds of
 button, one confirmation dialog, results as toasts, a visible label on every control, a state
-said once, one list pattern, the spacing scale (`tests/rules.rs`).
+said once, one list pattern, the spacing scale (`tests/rules.rs`). A component also says its role, its
+name and its state to an accessibility client (`src/a11y.rs`, `tests/roles`, `tests/said_roles.rs`).
 
 ## Testing
 

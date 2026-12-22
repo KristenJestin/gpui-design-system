@@ -187,7 +187,10 @@ fn a_confirmation_is_a_dialog_with_its_question_cancel_and_the_danger_button(
     assert!(!shown("remove-task", cx), "nothing while it is closed");
     ask(&asked, &view, cx);
     cx.update(|window, _| {
-        assert!(window.try_find_by_label("Remove the task test?").is_some());
+        assert_eq!(
+            window.find("remove-task").label(),
+            Some("Remove the task test?")
+        );
         assert!(
             window
                 .try_find_by_label("Helpers can no longer run it.")

@@ -22,10 +22,11 @@ use std::time::Duration;
 use gpui_kit::base::SelectableText;
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, canvas, div, point, px,
+    PathBuilder, Pixels, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas,
+    div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable, text_region};
@@ -297,7 +298,7 @@ impl RenderOnce for DrawnBlock {
             .child(
                 div()
                     .id(part(&id, "title"))
-                    .aria_label(self.title.clone())
+                    .named(Role::Heading, self.title.clone())
                     .flex_none()
                     .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -308,7 +309,7 @@ impl RenderOnce for DrawnBlock {
             .children(self.meta.clone().map(|meta| {
                 div()
                     .id(part(&id, "meta"))
-                    .aria_label(meta.clone())
+                    .says(meta.clone())
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -341,11 +342,15 @@ impl RenderOnce for DrawnBlock {
             Stage::Drawn(drawing, second) => (None, None, [Some(drawing), Some(second)]),
         };
         let on_open = self.on_open.clone();
-        let face = |index: usize, faces: &mut [Option<AnyElement>; 2]| -> Option<AnyElement> {
+        let face = |index: usize,
+                    faces: &mut [Option<AnyElement>; 2],
+                    window: &mut Window|
+         -> Option<AnyElement> {
             match index {
                 0 => faces[0].take().map(|drawing| {
                     let frame = div()
                         .id(part(&id, "drawing"))
+                        .named(Role::Figure, self.title.clone())
                         .w_full()
                         .p(px(16.))
                         .flex()
@@ -355,7 +360,7 @@ impl RenderOnce for DrawnBlock {
                         Some(on_open) => hoverable(
                             frame
                                 .cursor_pointer()
-                                .on_click(move |_, window, cx| on_open(window, cx)),
+                                .clicked(window, move |_, window, cx| on_open(window, cx)),
                             move |d, hover| d.bg(p.hover.opacity(hover * 0.5)),
                         )
                         .into_any_element(),
@@ -367,7 +372,7 @@ impl RenderOnce for DrawnBlock {
             }
         };
         let mut body = div().w_full().relative();
-        if let Some(element) = face(shown, &mut faces) {
+        if let Some(element) = face(shown, &mut faces, window) {
             body = body.child(
                 div()
                     .w_full()
@@ -377,7 +382,7 @@ impl RenderOnce for DrawnBlock {
         }
         if running
             && from != shown
-            && let Some(element) = face(from, &mut faces)
+            && let Some(element) = face(from, &mut faces, window)
         {
             body = body.child(
                 div()
@@ -402,7 +407,7 @@ impl RenderOnce for DrawnBlock {
         let arriving_line = presence_of(part(&id, "waiting"), arriving.clone(), move |line| {
             div()
                 .id(arriving_id)
-                .aria_label(line.clone())
+                .named(Role::Status, line.clone())
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -421,7 +426,7 @@ impl RenderOnce for DrawnBlock {
         let reason_line = presence_of(part(&id, "why"), reason, move |reason| {
             div()
                 .id(reason_id)
-                .aria_label(reason.clone())
+                .named(Role::Alert, reason.clone())
                 .flex()
                 .items_start()
                 .gap(px(8.))

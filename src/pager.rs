@@ -11,10 +11,11 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::fade;
 use crate::look::{Radius, Shaped as _};
@@ -162,7 +163,7 @@ impl RenderOnce for Dots {
                 };
                 div()
                     .id(part(&self.id, &n.to_string()))
-                    .aria_label(SharedString::from(said))
+                    .named(Role::ListItem, said)
                     .aria_selected(shown)
                     .flex_none()
                     .h(px(6.))
@@ -174,7 +175,7 @@ impl RenderOnce for Dots {
             .collect();
         div()
             .id(self.id)
-            .aria_label(self.label)
+            .named(Role::List, self.label)
             .flex()
             .items_center()
             .gap(space::XS)

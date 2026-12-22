@@ -8,10 +8,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::{fade, selectable};
 use crate::look::{Shaped as _, Surface, look};
@@ -103,8 +104,9 @@ impl RenderOnce for FilterChips {
                 let chosen = self.chosen;
                 let element = div()
                     .id(id.clone())
-                    .aria_label(text.clone())
+                    .named(Role::RadioButton, text.clone())
                     .aria_selected(is_chosen)
+                    .toggled(is_chosen)
                     .flex_none()
                     .h(sizes.chip)
                     .px(sizes.chip_padding)
@@ -114,7 +116,7 @@ impl RenderOnce for FilterChips {
                     .control_face()
                     .text_size(px(11.5))
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| {
+                    .clicked(window, move |_, window, cx| {
                         let to = if is_chosen { 0 } else { index };
                         if to != chosen
                             && let Some(on_choose) = &on_choose
@@ -139,7 +141,7 @@ impl RenderOnce for FilterChips {
             .collect::<Vec<_>>();
         div()
             .id(self.id)
-            .aria_label(self.label)
+            .named(Role::RadioGroup, self.label)
             .flex()
             .flex_wrap()
             .gap(px(5.))

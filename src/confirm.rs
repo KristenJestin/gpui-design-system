@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::modal::Modal;
 use crate::reveal::presence_of;
@@ -115,7 +116,7 @@ impl RenderOnce for Confirm {
             move |why| {
                 div()
                     .id(refused_id)
-                    .aria_label(why.clone())
+                    .says(why.clone())
                     .text_size(px(13.))
                     .line_height(px(20.))
                     .text_color(p.fail)
@@ -135,6 +136,7 @@ impl RenderOnce for Confirm {
             });
         let mut modal = Modal::new(self.id, self.question)
             .open(self.open)
+            .alert()
             .takes_focus()
             .on_close(move |window, cx| {
                 if let Some(cancel) = &cancel {

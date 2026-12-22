@@ -1079,9 +1079,8 @@ fn going_back_the_page_slides_out_and_fades_while_the_list_comes_back(cx: &mut T
         cx.update(|window, cx| {
             window.render_frame(cx);
             window
-                .find("feat-page")
-                .value()
-                .and_then(|v| v.parse::<f32>().ok())
+                .try_find("feat-page")
+                .and_then(|_| gpui_design_system::seen::seen("feat-page"))
         })
     };
     assert_eq!(shown(cx), Some(1.0), "at rest the page is fully there");

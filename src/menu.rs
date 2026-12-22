@@ -15,11 +15,12 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    Keystroke, MouseButton, ParentElement, Pixels, Point, Render, SharedString,
+    AccessibleAction, App, Context, ElementId, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, Keystroke, MouseButton, ParentElement, Pixels, Point, Render, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
 use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at};
 use crate::icons::Icon;
@@ -96,7 +97,13 @@ where
     E: StatefulInteractiveElement + ParentElement + Styled,
 {
     let focus = row_focus(menu, window, cx);
-    let (pointer, key) = (menu.clone(), menu.clone());
+    let (pointer, key, client) = (menu.clone(), menu.clone(), menu.clone());
+    let row = asked_where_placed(
+        row,
+        window,
+        AccessibleAction::ShowContextMenu,
+        move |_, window, cx| client.update(cx, |menu, cx| menu.open_at(None, window, cx)),
+    );
     row.relative()
         .track_focus(&focus)
         .aria_description(MENU_HINT)
@@ -387,12 +394,15 @@ impl Render for Menu {
         let t = self.fade.value(now);
         let trigger = Button::icon(self.id.clone(), self.glyph, self.tooltip.clone())
             .tooltip_hidden(self.open)
+            .expanded(self.open)
             .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)));
         let root = div()
             .id(ElementId::NamedChild(
                 Arc::new(self.id.clone()),
                 "root".into(),
             ))
+            // It holds the focus while the menu is open.
+            .when(self.open, |d| d.named(Role::Group, self.tooltip.clone()))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
                 if this.open && event.keystroke.key == "escape" {
@@ -442,7 +452,9 @@ impl Render for Menu {
                 _ => item,
             };
             let item = match entry.switch {
-                Some(on) => item.trailing(crate::switch::track(&entry.id, on, 0., window, cx)),
+                Some(on) => item
+                    .switch(on)
+                    .trailing(crate::switch::track(&entry.id, on, 0., window, cx)),
                 None => item,
             };
             if entry.danger { item.danger() } else { item }.into_any_element()
@@ -483,6 +495,7 @@ impl Render for Menu {
                 at,
                 Width::Fit(self.width),
                 items,
+                Some(Role::Menu),
                 dismiss,
                 t,
                 window,
@@ -500,6 +513,7 @@ impl Render for Menu {
                 self.align,
                 Width::Fit(self.width),
                 items,
+                Some(Role::Menu),
                 dismiss,
                 t,
                 window,

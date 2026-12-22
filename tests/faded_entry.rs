@@ -79,8 +79,8 @@ fn faded(key: &str, cx: &mut VisualTestContext) -> Option<f32> {
     let id = format!("feat-{key}-off");
     cx.update(|window, _| {
         window
-            .try_find(id)
-            .and_then(|found| found.value().and_then(|v| v.parse().ok()))
+            .try_find(id.clone())
+            .and_then(|_| gpui_design_system::seen::seen(id))
     })
 }
 

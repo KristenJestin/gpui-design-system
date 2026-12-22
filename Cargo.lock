@@ -2239,8 +2239,10 @@ dependencies = [
 name = "gpui-design-system"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui-kit",
  "qrcodegen",
+ "raw-window-handle",
  "tempfile",
  "toml 1.1.8+spec-1.1.0",
  "unicode-normalization",

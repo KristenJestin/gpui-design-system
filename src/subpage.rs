@@ -18,10 +18,10 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyView, App, ClickEvent, ElementId, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
-    Window, div, px,
+    ParentElement, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
@@ -276,6 +276,7 @@ impl RenderOnce for Subpage {
                                 on_click,
                                 off,
                                 p,
+                                window,
                             ))
                             .decorate(move |d| {
                                 d.opacity(1.0 - (1.0 - FADED) * off)
@@ -310,19 +311,19 @@ impl RenderOnce for Subpage {
         let page = page_shown.then(|| {
             let mut back = div()
                 .id(part("back"))
-                .aria_label(self.label.clone())
+                .named(Role::Button, self.label.clone())
                 .child(self.label.clone());
             if let Some(on_open) = on_open.clone().filter(|_| open) {
                 back = back
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| on_open(None, window, cx));
+                    .clicked(window, move |_, window, cx| on_open(None, window, cx));
             }
             let back = hoverable(back, move |d, hover| {
                 d.text_color(mix(p.faint, p.text, hover))
             });
             let path = div()
                 .id(part("path"))
-                .aria_label(match &last {
+                .says(match &last {
                     Some(key) => format!("{} / {}", self.label, title_of(key)),
                     None => self.label.to_string(),
                 })
@@ -341,8 +342,10 @@ impl RenderOnce for Subpage {
                 )
                 .test_support();
             let escape = on_open.clone();
+            crate::seen::note(&part("page"), at);
             div()
                 .id(part("page"))
+                .named(Role::Group, last.as_ref().map(title_of).unwrap_or_default())
                 .track_focus(&focus)
                 .w_full()
                 .flex()
@@ -352,8 +355,6 @@ impl RenderOnce for Subpage {
                 .when(!open, |d| d.absolute().top_0().left_0())
                 .left(px(SLIDE * (1.0 - at)))
                 .opacity(at)
-                // How far the page is in, for a test and for assistive technology.
-                .aria_value(format!("{at}"))
                 .when(open, |d| {
                     d.on_key_down(move |event: &KeyDownEvent, window, cx| {
                         if event.keystroke.key == "escape"
@@ -408,18 +409,21 @@ fn faded_line(
     on_click: Option<OnClick>,
     off: f32,
     p: Palette,
+    window: &mut Window,
 ) -> impl IntoElement {
     let clickable = on_click.is_some();
+    crate::seen::note(&link_id, off);
     let link = div()
         .id(link_id)
-        .aria_label(words.clone())
-        // How far the entry is faded, for a test and for assistive technology.
-        .aria_value(format!("{off}"))
+        .map(|d| match clickable {
+            true => d.named(Role::Button, words.clone()),
+            false => d.says(words.clone()),
+        })
         .when(clickable, |d| d.cursor_pointer())
         .child(words);
     let link = hoverable(
         match on_click {
-            Some(on_click) => link.on_click(on_click),
+            Some(on_click) => link.clicked(window, on_click),
             None => link,
         },
         move |d, hover| d.text_color(mix(p.faint, p.text, hover)),
@@ -431,7 +435,7 @@ fn faded_line(
             d.child(
                 div()
                     .id(line_id)
-                    .aria_label(line.clone())
+                    .says(line.clone())
                     .text_color(p.mute)
                     .opacity(1.0 - off)
                     .overflow_hidden()

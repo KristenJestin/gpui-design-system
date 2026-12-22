@@ -13,11 +13,12 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, BoxShadow, ElementId, Hsla, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas,
     deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{dismiss_on_navigate, fade, hoverable, open_holding_overlay};
@@ -198,7 +199,8 @@ impl RenderOnce for Dropdown {
         let trigger = look.snap(px(TRIGGER));
         let button = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(Role::Button, self.label.clone())
+            .aria_expanded(self.open)
             .h(trigger)
             .px(look.snap(px(PAD)))
             .flex()
@@ -210,7 +212,7 @@ impl RenderOnce for Dropdown {
             .when(self.mono, |d| d.mono(12.))
             .when_some(toggle, |d, toggle| {
                 d.cursor_pointer()
-                    .on_click(move |_, window, cx| toggle(window, cx))
+                    .unfolds(window, self.open, move |window, cx| toggle(window, cx))
             });
         let (open, ink) = (self.open, if self.strong { p.text } else { p.mute });
         let button = hoverable(button, move |d, t| {
@@ -278,6 +280,7 @@ impl RenderOnce for Dropdown {
                 Width::Fixed(self.width)
             },
             self.items,
+            Some(Role::Menu),
             dismiss,
             t,
             window,
@@ -309,7 +312,8 @@ pub(crate) struct Dismissal {
 /// The list a button opens, drawn after everything else: below the button, or above it when the
 /// window has no room below, on the opaque card colour. With a `dismiss`, a backdrop over the
 /// whole window takes the click that closes it. `fade` is how far into view it is (1 at rest):
-/// an entering list rises into place while it grows opaque.
+/// an entering list rises into place while it grows opaque. `role` is what the list is to a screen
+/// reader, `None` when what it holds says it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn list_overlay(
     id: &ElementId,
@@ -317,6 +321,7 @@ pub(crate) fn list_overlay(
     align: Align,
     width: Width,
     items: Vec<AnyElement>,
+    role: Option<Role>,
     dismiss: Option<Handler>,
     fade: f32,
     window: &mut Window,
@@ -327,7 +332,7 @@ pub(crate) fn list_overlay(
         navigate: dismiss,
     });
     list_overlay_with(
-        id, trigger, align, width, items, dismissal, fade, window, cx,
+        id, trigger, align, width, items, role, dismissal, fade, window, cx,
     )
 }
 
@@ -339,6 +344,7 @@ pub(crate) fn list_overlay_with(
     align: Align,
     width: Width,
     items: Vec<AnyElement>,
+    role: Option<Role>,
     dismiss: Option<Dismissal>,
     fade: f32,
     window: &mut Window,
@@ -349,6 +355,7 @@ pub(crate) fn list_overlay_with(
         Place::Below(trigger, align),
         width,
         items,
+        role,
         dismiss,
         fade,
         window,
@@ -364,6 +371,7 @@ pub(crate) fn list_overlay_at(
     at: Point<Pixels>,
     width: Width,
     items: Vec<AnyElement>,
+    role: Option<Role>,
     dismiss: Option<Handler>,
     fade: f32,
     window: &mut Window,
@@ -373,7 +381,17 @@ pub(crate) fn list_overlay_at(
         click: dismiss.clone(),
         navigate: dismiss,
     });
-    overlay(id, Place::At(at), width, items, dismissal, fade, window, cx)
+    overlay(
+        id,
+        Place::At(at),
+        width,
+        items,
+        role,
+        dismissal,
+        fade,
+        window,
+        cx,
+    )
 }
 
 /// Where a list hangs from: below a button `.0` high, lined up with its `.1` edge, or from a
@@ -390,6 +408,7 @@ fn overlay(
     place: Place,
     width: Width,
     items: Vec<AnyElement>,
+    role: Option<Role>,
     dismiss: Option<Dismissal>,
     fade: f32,
     window: &mut Window,
@@ -434,6 +453,7 @@ fn overlay(
     let menu = ElementId::Name(format!("{}-menu", id_text(id)).into());
     let panel = div()
         .id(menu)
+        .when_some(role, |d, role| d.role(role))
         .occlude()
         .when(fade < 1.0, |d| {
             d.relative().top(px(RISE * (1.0 - fade))).opacity(fade)
@@ -520,6 +540,7 @@ pub struct MenuItem {
     leading: Option<Icon>,
     tint: Option<Hsla>,
     checked: Option<bool>,
+    switch: Option<bool>,
     note: Option<SharedString>,
     detail: Option<SharedString>,
     slot: bool,
@@ -539,6 +560,7 @@ impl MenuItem {
             leading: None,
             tint: None,
             checked: None,
+            switch: None,
             note: None,
             detail: None,
             slot: false,
@@ -549,6 +571,12 @@ impl MenuItem {
             trailing: None,
             on_click: None,
         }
+    }
+
+    /// The entry is a switch, on or off: its track is the entry's [`trailing`](Self::trailing).
+    pub(crate) fn switch(mut self, on: bool) -> Self {
+        self.switch = Some(on);
+        self
     }
 
     /// What ends the entry, after its words: the track of a switch.
@@ -666,6 +694,13 @@ impl RenderOnce for MenuItem {
             cx,
         );
         let label = self.label;
+        let described = self.disabled.clone().or(self.detail.clone());
+        let (role, on) = match (self.switch, self.checked) {
+            (Some(on), _) => (Role::MenuItemCheckBox, Some(on)),
+            (None, Some(on)) => (Role::MenuItemRadio, Some(on)),
+            (None, None) => (Role::MenuItem, None),
+        };
+        let named = label.clone();
         let label_id = ElementId::Name(format!("{}-label", id_text(&self.id)).into());
         let detail_id = ElementId::Name(format!("{}-detail", id_text(&self.id)).into());
         let leading_id = ElementId::Name(format!("{}-leading", id_text(&self.id)).into());
@@ -704,7 +739,7 @@ impl RenderOnce for MenuItem {
             .child(
                 div()
                     .id(label_id)
-                    .aria_label(label.clone())
+                    .says_again(label.clone())
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -715,7 +750,7 @@ impl RenderOnce for MenuItem {
                 d.child(
                     div()
                         .id(detail_id)
-                        .aria_label(detail.clone())
+                        .says_again(detail.clone())
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
@@ -759,6 +794,10 @@ impl RenderOnce for MenuItem {
             .collect();
         let item = div()
             .id(self.id)
+            .named(role, named)
+            .aria_selected(self.selected || self.marked)
+            .when_some(on, |d, on| d.toggled(on))
+            .when_some(described, |d, text| d.aria_description(text))
             .flex_none()
             .min_h(px(30.))
             .px(px(10.))
@@ -769,8 +808,9 @@ impl RenderOnce for MenuItem {
             .text_size(px(13.))
             .when_some(self.on_click, |d, f| {
                 d.cursor_pointer()
-                    .on_click(move |_, window, cx| f(window, cx))
-            });
+                    .clicked(window, move |_, window, cx| f(window, cx))
+            })
+            .when(!active, |d| d.idle(true));
         hoverable(item, move |d, t| {
             let t = if selected { 1.0 } else { t.max(marked) };
             let fill = if selected { p.sel } else { hover_bg.opacity(t) };

@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use gpui_kit::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::selectable;
@@ -104,7 +105,7 @@ impl RadioChoices {
 }
 
 impl RenderOnce for RadioChoices {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let name = |key: &SharedString, part: Option<&str>| {
             let text = match part {
@@ -121,8 +122,9 @@ impl RenderOnce for RadioChoices {
             let dot_id = name(&choice.key, Some("dot"));
             let mut row = div()
                 .id(name(&choice.key, None))
-                .aria_label(choice.title.clone())
+                .named(Role::RadioButton, choice.title.clone())
                 .aria_selected(chosen)
+                .toggled(chosen)
                 .flex()
                 .items_start()
                 .gap(px(10.))
@@ -134,7 +136,9 @@ impl RenderOnce for RadioChoices {
             if !chosen && let Some(on_choose) = self.on_choose.clone() {
                 row = row
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| on_choose(index, window, cx));
+                    .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+            } else {
+                row = row.idle(false);
             }
             let title = div()
                 .flex()
@@ -152,7 +156,7 @@ impl RenderOnce for RadioChoices {
                 .child(choice.title.clone());
             let line = div()
                 .id(name(&choice.key, Some("line")))
-                .aria_label(choice.line.clone())
+                .says(choice.line.clone())
                 .text_size(px(12.))
                 .line_height(px(17.))
                 .text_color(p.faint)
@@ -183,7 +187,7 @@ impl RenderOnce for RadioChoices {
         });
         div()
             .id(self.id.clone())
-            .aria_label(self.label)
+            .named(Role::RadioGroup, self.label)
             .flex()
             .flex_col()
             .items_start()

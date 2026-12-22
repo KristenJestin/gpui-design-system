@@ -16,9 +16,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, Styled, TestSupportExt, Window, canvas, div, px,
+    IntoElement, ParentElement, Pixels, Render, Role, SharedString, Styled, TestSupportExt, Window,
+    canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::dropdown::{Align, Dismissal, Handler, Width, list_overlay_with};
 use crate::ids::part;
 use crate::look::look;
@@ -61,6 +63,7 @@ pub struct Popover {
     trigger_focus: FocusHandle,
     /// Where the trigger was drawn, to open the panel below its bottom edge.
     at: Rc<Cell<Bounds<Pixels>>>,
+    label: Option<SharedString>,
 }
 
 impl Popover {
@@ -88,12 +91,19 @@ impl Popover {
             focus: cx.focus_handle(),
             trigger_focus: cx.focus_handle(),
             at: Rc::default(),
+            label: None,
         }
     }
 
     /// Which edge of the trigger the panel lines up with: the right one unless told otherwise.
     pub fn align(mut self, align: Align) -> Self {
         self.align = align;
+        self
+    }
+
+    /// The panel's accessible name: what it is for, which its trigger alone says otherwise.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -219,6 +229,7 @@ impl Render for Popover {
         // The content is where the focus goes, and where Escape is heard.
         let panel = div()
             .id(part(&self.id, "content"))
+            .maybe_named(Role::Dialog, self.label.clone())
             .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
@@ -236,6 +247,7 @@ impl Render for Popover {
             self.align,
             Width::Fit(px(0.)),
             vec![panel],
+            None,
             dismiss,
             t,
             window,

@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyView, App, BoxShadow, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, point, px,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::interact::{dismiss_on_navigate, open_overlay};
 use crate::look::{Shaped as _, Side as Edge};
 use crate::motion::{Motion, PANEL};
@@ -35,6 +36,7 @@ pub struct Drawer {
     content: AnyView,
     /// A detail over the page, without a scrim, which Escape closes: its focus.
     detail: Option<FocusHandle>,
+    label: Option<SharedString>,
 }
 
 impl EventEmitter<Closed> for Drawer {}
@@ -55,7 +57,14 @@ impl Drawer {
             slide: Motion::settled(0.0),
             content: content.into(),
             detail: None,
+            label: None,
         }
+    }
+
+    /// The panel's accessible name: what it holds.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// A closed detail drawer holding `content`: 520 px from the right edge, over the page with
@@ -130,6 +139,7 @@ impl Render for Drawer {
         };
         let panel = div()
             .id("drawer-panel")
+            .maybe_named(Role::Complementary, self.label.clone())
             .occlude()
             .absolute()
             .top_0()
@@ -196,6 +206,7 @@ impl Drawer {
         };
         let panel = div()
             .id(panel_id)
+            .maybe_named(Role::Complementary, self.label.clone())
             .track_focus(&focus)
             .occlude()
             .absolute()
