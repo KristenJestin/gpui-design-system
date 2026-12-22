@@ -6,14 +6,19 @@
 //! previous layout measured: an area that opens already overflowing has no bar on its first frame
 //! and fades it in on the next ones, as one whose rows grow past the maximum does.
 //!
+//! With [`ScrollArea::fading`], the rows fade into the surface at an edge that hides some of them,
+//! the more so the more it hides, up to [`EDGE`]: nothing fades at an end the rows are scrolled to.
+//!
 //! The screen keeps the [`ScrollHandle`], so that the place is kept across renders. Its parts, for
 //! a test: the area `<id>`, the scrolling column `<id>-scroll`, the bar `<id>-scrollbar` (how far
-//! it is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows.
+//! it is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows, the edges
+//! `<id>-edge-top` and `<id>-edge-bottom` (how far each fades, 0 to 1), drawn only while they do.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Role, ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, Role, ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, linear_color_stop, linear_gradient, px,
 };
 
 use crate::ids::part;
@@ -27,6 +32,8 @@ use crate::theme::palette;
 pub(crate) const BAR: Pixels = px(4.);
 /// The shortest the bar gets, however long the rows.
 pub(crate) const BAR_MIN: Pixels = px(16.);
+/// How tall the fade of an edge is, and how much it hides once it is whole.
+const EDGE: Pixels = px(16.);
 
 #[derive(IntoElement)]
 pub struct ScrollArea {
@@ -35,6 +42,7 @@ pub struct ScrollArea {
     max_height: Pixels,
     rows: Vec<AnyElement>,
     role: Option<Role>,
+    fading: Option<Hsla>,
 }
 
 impl ScrollArea {
@@ -46,7 +54,15 @@ impl ScrollArea {
             max_height,
             rows: Vec::new(),
             role: None,
+            fading: None,
         }
+    }
+
+    /// The rows fade into `surface`, the opaque colour the area is drawn on, at an edge that hides
+    /// some of them.
+    pub fn fading(mut self, surface: Hsla) -> Self {
+        self.fading = Some(surface);
+        self
     }
 
     /// What the area is to a screen reader (a list, a list of options); nothing unless said.
@@ -77,10 +93,44 @@ impl RenderOnce for ScrollArea {
         }
         let shown = fade(bar_id.clone(), max > px(0.), HOVER, window, cx);
         seen::note(&bar_id, shown);
+        let scrolled = (-self.scroll.offset().y).clamp(px(0.), max);
+        let edges: Vec<_> = self
+            .fading
+            .into_iter()
+            .flat_map(|surface| {
+                [
+                    ("edge-top", scrolled, 180.),
+                    ("edge-bottom", max - scrolled, 0.),
+                ]
+                .map(|(name, hidden, angle)| (surface, name, hidden, angle))
+            })
+            .filter_map(|(surface, name, hidden, angle)| {
+                let id = part(&self.id, name);
+                let t = (hidden / EDGE).min(1.);
+                seen::note(&id, t);
+                (t > 0.).then(|| {
+                    div()
+                        .id(id)
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .map(|d| match name {
+                            "edge-top" => d.top_0(),
+                            _ => d.bottom_0(),
+                        })
+                        .h(EDGE)
+                        .bg(linear_gradient(
+                            angle,
+                            linear_color_stop(surface.opacity(t), 0.),
+                            linear_color_stop(surface.opacity(0.), 1.),
+                        ))
+                        .test_support()
+                })
+            })
+            .collect();
         let bar = (shown > 0.0 && height > px(0.)).then(|| {
             let whole = height + max;
             let length = (height * (height / whole)).max(BAR_MIN).min(height);
-            let scrolled = (-self.scroll.offset().y).clamp(px(0.), max);
             let top = if max > px(0.) {
                 (height - length) * (scrolled / max)
             } else {
@@ -112,6 +162,7 @@ impl RenderOnce for ScrollArea {
                     .children(self.rows)
                     .test_support(),
             )
+            .children(edges)
             .children(bar)
             .test_support()
     }
