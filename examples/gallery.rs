@@ -2,7 +2,7 @@
 //! pointer to be seen, so the page can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--menu] [--popover]
+//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--menu] [--popover] [--light]
 //! ```
 //!
 //! The theme is chosen as an application's is: the desktop's when the kit has a source for this
@@ -11,6 +11,7 @@
 //! `--pixel` draws the kit in a pixel look: notched corners, a 2 px border, a hard shadow, a
 //! 4 px grid, the controls' words and the titles in the mono face, every text on a pixel grid. `--menu` puts the caret in the chip picker's
 //! field, which opens its menu. `--popover` opens the popover under its button.
+//! `--light` draws the kit's own light palette.
 
 use std::path::PathBuf;
 
@@ -18,10 +19,10 @@ use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
     Field, Fold, FontRole, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState,
-    MarkSize, Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea,
-    ScrollStrip, SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta,
-    palette, section_label, text_input, tree_children, typography,
+    MarkSize, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
+    ScrollArea, ScrollStrip, SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag,
+    Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon,
+    meta, palette, section_label, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -36,6 +37,7 @@ fn main() {
     let mut drawer = false;
     let mut menu = false;
     let mut popover = false;
+    let mut light = false;
     let mut look = Look::default();
     let mut typeset = Typeset::default();
     let mut args = std::env::args().skip(1);
@@ -45,12 +47,22 @@ fn main() {
             "--drawer" => drawer = true,
             "--menu" => menu = true,
             "--popover" => popover = true,
+            "--light" => light = true,
             "--pixel" => (look, typeset) = pixel(),
             other => panic!("unknown argument {other}"),
         }
     }
     gpui_kit::application().with_assets(Icons).run(move |cx| {
         gpui_design_system::init_with_typeset(identity(os_release), look, typeset, cx);
+        if light {
+            gpui_design_system::appearance::appear(
+                gpui_design_system::Appearance {
+                    source: gpui_design_system::Source::Theme("own".into()),
+                    shade: gpui_design_system::theme::Shade::Light,
+                },
+                cx,
+            );
+        }
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
@@ -572,6 +584,20 @@ impl Render for Gallery {
                 ),
         );
 
+        // Nothing done, a part, and all of it.
+        let progress = panel("Progress", cx).children([0u8, 41, 100].map(|percent| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    Progress::new(("g-progress", percent as usize), f32::from(percent) / 100.)
+                        .label(format!("A download at {percent} %"))
+                        .w(px(220.)),
+                )
+                .child(meta(format!("{percent} %"), cx))
+        }));
+
         let place = Card::new()
             .title(
                 div()
@@ -983,6 +1009,7 @@ impl Render for Gallery {
                             .flex_col()
                             .gap(px(18.))
                             .child(tree)
+                            .child(progress)
                             .child(buttons),
                     )
                     .child(
