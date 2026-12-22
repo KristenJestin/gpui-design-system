@@ -24,9 +24,9 @@ use crate::seen;
 use crate::theme::palette;
 
 /// The bar's width.
-const BAR: Pixels = px(4.);
+pub(crate) const BAR: Pixels = px(4.);
 /// The shortest the bar gets, however long the rows.
-const BAR_MIN: Pixels = px(16.);
+pub(crate) const BAR_MIN: Pixels = px(16.);
 
 #[derive(IntoElement)]
 pub struct ScrollArea {

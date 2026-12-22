@@ -14,16 +14,16 @@ use gpui_design_system::{
     FilterChips, FlatRow, FooterAction, Group, Icon, LabelledLine, ListCard, ListRow, MachineMark,
     MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, Piece, Popover,
     Progress, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
-    Reorderable, SearchField, Section, Segmented, Select, SelectOption, SetHere, Subpage, Summary,
-    Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText,
-    TreeRow, Unfolding, follow_theme, text_input,
+    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
+    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Role, ScrollHandle, SharedString, Styled, Toggled, Window, div, hsla,
-    px,
+    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled, Toggled, Window, div, hsla, px,
 };
 
 /// What the page was told, in order.
@@ -823,6 +823,36 @@ fn a_colour_is_read_and_its_hex_set_and_a_picker_s_chips_are_a_list() {
     let needs = client.find(Role::TextInput, "Needs");
     client.ask(&needs, Asked::Focus, None);
     client.find(Role::MenuItem, "db");
+}
+
+#[test]
+fn a_strip_says_what_it_is_and_its_name() {
+    fn strips(_: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
+        let tile = |id: &'static str, name: &'static str| {
+            div()
+                .id(id)
+                .role(Role::ListItem)
+                .aria_label(name)
+                .flex_none()
+                .size(px(40.))
+        };
+        vec![
+            ScrollStrip::new("files", &StripHandle::default())
+                .role(Role::List, "Files")
+                .child(tile("map", "Map"))
+                .into_any_element(),
+            ScrollStrip::new("silent", &StripHandle::default())
+                .child(tile("chart", "Chart"))
+                .into_any_element(),
+        ]
+    }
+    let (client, _) = page(strips);
+    client.find(Role::List, "Files");
+    client.find(Role::ListItem, "Map");
+    client.find(Role::ListItem, "Chart");
+    let lists = client.nodes();
+    let lists = lists.iter().filter(|found| found.node.role() == Role::List);
+    assert_eq!(lists.count(), 1, "nothing unless said");
 }
 
 // ── A click is the element's own, wherever it is ───────────────────────────────────────────────

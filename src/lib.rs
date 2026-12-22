@@ -58,6 +58,7 @@ pub mod reveal;
 pub mod ring;
 pub mod rows;
 pub mod scroll_area;
+pub mod scroll_strip;
 pub mod search_field;
 pub mod seen;
 pub mod segmented;
@@ -137,6 +138,7 @@ pub use rows::{
     turning,
 };
 pub use scroll_area::ScrollArea;
+pub use scroll_strip::{ScrollStrip, StripHandle};
 pub use search_field::SearchField;
 pub use segmented::Segmented;
 pub use select::{Select, SelectOption, Tone};
