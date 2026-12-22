@@ -130,7 +130,11 @@ impl RenderOnce for RemovableChip {
         let p = palette(cx);
         let look = look();
         // The button keeps its whole height inside the border.
-        let height = room(look.sizes.icon_button, FontRole::Mono, 12.) + look.border * 2.;
+        let height = room(
+            room(look.sizes.icon_button, FontRole::Mono, 12.),
+            FontRole::Ui,
+            11.,
+        ) + look.border * 2.;
         let accessible: SharedString = match &self.detail {
             Some(detail) => format!("{} {detail}", self.label).into(),
             None => self.label.clone(),

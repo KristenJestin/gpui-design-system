@@ -310,6 +310,9 @@ impl RenderOnce for ModelChoice {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let id = self.id.clone();
+        // The field's words and its options' are not always in the same face.
+        let effort_width =
+            widened(EFFORT, FontRole::Ui, 13.).max(widened(EFFORT, FontRole::Control, 13.));
         let mut models = self.models.clone();
         // A model chosen that is not offered (written by hand, or of a provider not ready) is
         // still shown.
@@ -427,7 +430,7 @@ impl RenderOnce for ModelChoice {
             }),
             effort_at,
         )
-        .width(px(EFFORT))
+        .width(px(effort_width))
         .disabled(self.disabled)
         .on_choose({
             // The model that applies with the effort it proposes is no choice at all.
@@ -470,7 +473,7 @@ impl RenderOnce for ModelChoice {
             .child(beside(
                 part(&id, "effort-block"),
                 has_efforts,
-                EFFORT,
+                effort_width,
                 effort.into_any_element(),
                 window,
                 cx,

@@ -19,7 +19,7 @@ use crate::color::mix;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
 use crate::interact::{hoverable, selectable};
-use crate::look::{Shaped as _, Surface, fit};
+use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::theme::palette;
 use crate::typography::{BODY, FontRole, Type, drawn_line, room, widened};
@@ -98,7 +98,7 @@ impl RenderOnce for Chip {
         let content: Vec<AnyElement> = vec![
             div()
                 .flex_none()
-                .h(fit(px(16.), drawn_line(FontRole::Mono, 11.5, 16.)))
+                .h(px(drawn_line(FontRole::Mono, 11.5, 16.)))
                 .flex()
                 .items_center()
                 .child(icon(self.glyph).size(px(12.)).text_color(p.faint))
@@ -442,7 +442,7 @@ impl RenderOnce for FlatRow {
         let mut row = div()
             .id(self.id)
             .named(Role::ListItem, self.title.clone())
-            .h(room(px(40.), FontRole::Ui, BODY))
+            .h(room(room(px(40.), FontRole::Ui, BODY), FontRole::Mono, 11.))
             .flex_none()
             .px(px(14.))
             .flex()

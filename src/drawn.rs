@@ -35,7 +35,7 @@ use crate::motion::{Motion, PANEL};
 use crate::reveal::{growing, presence_of};
 use crate::segmented::Segmented;
 use crate::theme::{Palette, palette, radius};
-use crate::typography::{FontRole, Type, room};
+use crate::typography::{BODY, FontRole, Type, lowered, room};
 
 type Callback = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -440,7 +440,7 @@ impl RenderOnce for DrawnBlock {
                 .child(
                     icon(Icon::Warning)
                         .size(px(13.))
-                        .mt(px(2.))
+                        .mt(px(2. + lowered(FontRole::Ui, BODY, BODY * 1.5)))
                         .text_color(p.wait),
                 )
                 .child(div().min_w_0().child(reason))

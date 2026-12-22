@@ -28,7 +28,7 @@ use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::Motion;
 use crate::reveal::{Around, Shown, changing, drive, shown_frame};
 use crate::theme::palette;
-use crate::typography::{FontRole, Type as _};
+use crate::typography::{FontRole, Type as _, lowered};
 
 /// The room between the label and its field.
 const FIELD_GAP: f32 = 8.;
@@ -252,7 +252,7 @@ impl RenderOnce for ChoiceRow {
             };
             let mark = div()
                 .id(mark_id)
-                .mt(px(2. + drop))
+                .mt(px(2. + drop + lowered(FontRole::Ui, 14., 20.)))
                 .size(px(16.))
                 .flex_none()
                 .flex()

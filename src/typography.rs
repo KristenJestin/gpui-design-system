@@ -105,6 +105,12 @@ pub(crate) fn room(height: Pixels, role: FontRole, size: f32) -> Pixels {
     fit(height, own_line(role, size).unwrap_or(0.))
 }
 
+/// How much lower than on its line of `line` px the middle of a text is once a pixel grid made that
+/// line taller: what stands beside the text goes down with it.
+pub(crate) fn lowered(role: FontRole, size: f32, line: f32) -> f32 {
+    (drawn_line(role, size, line) - line) / 2.
+}
+
 /// `width`, wide enough for a text of `size` px, or wider when a pixel grid makes that text larger.
 pub(crate) fn widened(width: f32, role: FontRole, size: f32) -> f32 {
     width * (drawn(role, size) / size).max(1.)

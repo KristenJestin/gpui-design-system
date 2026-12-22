@@ -53,7 +53,7 @@ use crate::reveal::{changed, presence};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::typography::{FontRole, Type as _};
+use crate::typography::{FontRole, Type as _, lowered};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
@@ -756,7 +756,7 @@ impl RenderOnce for Select {
                             div()
                                 .absolute()
                                 .left(px(10.))
-                                .top(px(8.))
+                                .top(px(8. + lowered(FontRole::Ui, 13., 18.)))
                                 .opacity(on)
                                 .child(icon(Icon::Check).size(px(12.)).text_color(p.text)),
                         )

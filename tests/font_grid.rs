@@ -16,9 +16,9 @@ use gpui_design_system::{
 };
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, FontFeatures, IntoElement, ParentElement, Pixels,
-    Render, SharedString, StyleRefinement, Styled, TestAppContext, VisualTestContext, Window, div,
-    px, size,
+    AnyElement, App, Bounds, Context, Div, FontFeatures, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, SharedString, StyleRefinement, Styled, TestAppContext,
+    TestSupportExt, VisualTestContext, Window, div, px, size,
 };
 
 type Draw = Box<dyn Fn(&mut Window, &mut Context<Host>) -> AnyElement>;
@@ -124,7 +124,10 @@ fn holders(window: &mut Window, cx: &mut App) -> AnyElement {
         .child(FlatRow::new("flat", "A row"))
         .child(FooterAction::new("footer", "Add a row"))
         .child(TreeRow::new("tree", "A place"))
-        .child(TreeRow::new("tree-two", "A place").second(div().child("below")))
+        .child(
+            TreeRow::new("tree-two", "A place")
+                .second(div().id("below").child("below").test_support()),
+        )
         .child(ListRow::new("list", "A row").tag("draft"))
         .child(path)
         .child(PageHeader::new("page", "Notes").path("/srv/data"))
@@ -488,12 +491,13 @@ fn a_16_px_text_grid_and_a_10_px_control_grid_leave_the_controls_their_height(
         let expected = match id {
             "name-label" => 22.,
             "name-hint" => 21.,
-            "tree-two" => 45.,
+            "tree-two" => 46.,
             _ => before,
         };
         assert_eq!(height(id, cx), expected, "{id}");
     }
     fits("button-label", "button", cx);
+    fits("below", "tree-two", cx);
 }
 
 #[gpui_kit::test]
@@ -510,6 +514,7 @@ fn a_control_grows_when_its_snapped_text_does_not_fit(cx: &mut TestAppContext) {
         assert!(now >= 40. && now >= before, "{id} is {now} px high");
     }
     fits("button-label", "button", cx);
+    fits("below", "tree-two", cx);
 }
 
 #[gpui_kit::test]

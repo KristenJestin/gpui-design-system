@@ -31,7 +31,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::reveal::changing;
 use crate::space;
 use crate::theme::palette;
-use crate::typography::{FontRole, Type};
+use crate::typography::{FontRole, Type, lowered};
 
 /// How long a success stays.
 pub const STAYS: Duration = Duration::from_secs(4);
@@ -414,7 +414,7 @@ impl ToastStack {
             ToastKind::Notice => (Icon::Bell, p.text, p.hover),
         };
         let mark = div()
-            .mt(px(2.))
+            .mt(px(2. + lowered(FontRole::Ui, 13., 19.5)))
             .size(px(15.))
             .flex_none()
             .surface(Surface::full().fill(wash))

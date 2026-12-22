@@ -28,7 +28,7 @@ use crate::reveal::{presence, presence_of};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
-use crate::typography::{FontRole, Type};
+use crate::typography::{FontRole, Type, room};
 use crate::unfolding::chevron;
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -87,6 +87,7 @@ impl Group {
 
     /// The header's height, its line in the middle: a heading among others of that height (a
     /// side panel's). By default it is as tall as its line and its padding.
+    /// It is taller when a pixel grid makes its words too tall for it.
     pub fn header_height(mut self, height: Pixels) -> Self {
         self.header_height = Some(height);
         self
@@ -215,7 +216,9 @@ impl RenderOnce for Shown {
             .w_full()
             .px(space::SM)
             .map(|header| match self.header_height {
-                Some(height) => header.h(height),
+                Some(height) => {
+                    header.h(room(room(height, FontRole::Mono, 11.), FontRole::Ui, 12.))
+                }
                 None => header.pt(space::SM).pb(space::XS),
             })
             .flex()

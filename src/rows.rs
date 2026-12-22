@@ -62,8 +62,8 @@ pub struct TreeRow {
     on_toggle: Option<OnClick>,
 }
 
-/// The height of a tree row that holds a second line. The row is taller by what its title's line
-/// grows when the interface's face has a pixel grid ([`Typeset::grid`](crate::Typeset::grid)).
+/// The height of a tree row that holds a second line. The row is taller when a pixel grid makes
+/// its lines too tall for it ([`Typeset::grid`](crate::Typeset::grid)).
 pub const TWO_LINES: f32 = 40.;
 /// The title's line in such a row.
 const TITLE_LINE: f32 = 18.;
@@ -234,7 +234,9 @@ impl RenderOnce for TreeRow {
             .map(|open| turning(self.id.clone(), open, window, cx));
 
         let text = if top { 13.5 } else { 13. };
-        let title_line = room(px(TITLE_LINE), FontRole::Ui, text);
+        // A line of the row holds the title, or a word in the mono face (`meta`).
+        let holds = |height: f32| room(room(px(height), FontRole::Ui, text), FontRole::Mono, 11.);
+        let title_line = holds(TITLE_LINE);
         let mut row = div()
             .id(self.id.clone())
             .named(Role::TreeItem, self.title.clone())
@@ -245,10 +247,9 @@ impl RenderOnce for TreeRow {
             .items_center()
             .gap(px(if top { 8. } else { 7. }))
             .h(match (top, self.second.is_some()) {
-                (true, _) => room(px(32.), FontRole::Ui, text),
-                (false, false) => room(px(28.), FontRole::Ui, text),
-                // The second line keeps the room it had under the title's.
-                (false, true) => px(TWO_LINES) + title_line - px(TITLE_LINE),
+                (true, _) => holds(32.),
+                (false, false) => holds(28.),
+                (false, true) => title_line + holds(TWO_LINES - TITLE_LINE),
             })
             .px(px(8.))
             .surface(Surface::new(radius::ROW).fill(background))
