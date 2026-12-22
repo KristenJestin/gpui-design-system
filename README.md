@@ -461,12 +461,60 @@ the badge's **shape**, so it never relies on the machine's colour.
 - A test finds the mark as `<id>`, its icon `<id>-icon`, its badge `<id>-badge`, the cut-out
   `<id>-cutout` and the shape drawn `<id>-here`, `-online`, `-offline`, `-update` or `-unknown`.
 
+## What an accessibility client is told
+
+A screen reader, or a program that drives the window through the system's accessibility bus, finds
+every component by its **role** and its **name**, reads its **state**, and does what a click does.
+With no client attached nothing of it is built, and a page at rest still draws no frame with one.
+
+| Component | Role | State |
+|---|---|---|
+| `Button`, `Chip` clicked, a remove button | button | disabled, pressed (`choice`), expanded (`.expanded(open)`) |
+| `TreeRow` | tree item | level (`.level(n)`: 1 for a `top` row, 2 otherwise), expanded, selected |
+| `ListCard`, `ListRow`, `FlatRow`, `RemovableChip` | list, list item | selected |
+| `TokenField`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
+| `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
+| `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
+| `Tabs` | tab list, tab | selected |
+| `Select` | combo box, list box, option | expanded, chosen, disabled |
+| `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
+| `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
+| `Modal`, `Confirm`, `Popover` | dialog, alert dialog | modal |
+| `Toast` | alert for a failure, status otherwise | read out as it comes |
+| `Progress`, `ProgressRing` | progress indicator | percentage |
+| `Field`, `SearchField` | group, holding its control | |
+
+What unfolds takes `Expand` and `Collapse`, a text field `SetValue` and `Focus`, a row with a menu
+`ShowContextMenu`; the rest takes `Click`.
+
+On Linux the bus is AT-SPI, and AccessKit's adapter passes on less than the kit says: a client reads
+roles, names, what is checked, pressed or selected, and the text of a field; it can `Click` and give
+the focus. It is not told what is expanded or that a button is disabled, and cannot set a field's
+text there: it types into the field that has the focus.
+
+What the application still says itself:
+
+- **A text field.** gpui-kit's `Input` and `Textarea` say nothing of themselves: give the element
+  drawn tight around one to `text_input`. `TokenField::label(..)` names a token field (its
+  placeholder does otherwise).
+
+  ```rust
+  text_input(div().id("title-text").flex_1(), &self.title, "Title", window, cx)
+      .child(Input::new(&self.title))
+  ```
+
+- **A name the kit cannot know:** `Popover::label`, `Drawer::label`, `Progress::label`,
+  `Unfolding::label`.
+- **What it draws itself:** an id, `.role(..)` and `.aria_label(..)`. GPUI drops the label of an
+  element that has no role, and two elements with a role and the same id path panic a debug build
+  once a client is attached.
+
 ## The rules the kit holds
 
 Its tests are its contract: GPUI's own `.hover(..)` is refused (every colour fades), everything
 that moves is animated with the same durations and easing, overlays stack and close as one, long
-texts are cut with their whole text at hand, and a scan keeps the sources from naming what an
-application is about.
+texts are cut with their whole text at hand, a label is never on an element with no role (it would
+not be told), and a scan keeps the sources from naming what an application is about.
 
 ```
 cargo fmt --check

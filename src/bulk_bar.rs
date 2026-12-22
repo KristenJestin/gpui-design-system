@@ -10,9 +10,10 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::ids::part;
 use crate::look::{Shaped as _, Surface};
@@ -126,7 +127,7 @@ impl RenderOnce for Shown {
                 .child(
                     div()
                         .id(count_id)
-                        .aria_label(self.count.clone())
+                        .named(Role::Status, self.count.clone())
                         .flex_none()
                         .opacity(fading)
                         .font_weight(FontWeight::MEDIUM)

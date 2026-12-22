@@ -14,10 +14,11 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation,
-    Window, div, px, radians,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
+    Transformation, Window, div, px, radians,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
@@ -77,6 +78,7 @@ pub struct Unfolding {
     line: AnyElement,
     trailing: Option<AnyElement>,
     body: AnyElement,
+    label: Option<SharedString>,
     on_toggle: Option<OnToggle>,
 }
 
@@ -90,8 +92,16 @@ impl Unfolding {
             line: div().into_any_element(),
             trailing: None,
             body: div().into_any_element(),
+            label: None,
             on_toggle: None,
         }
+    }
+
+    /// The row's accessible name. Without it, a screen reader is told what the line says, as far
+    /// as the line's own elements say it.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// A control before the line, after the chevron.
@@ -142,6 +152,7 @@ impl RenderOnce for Unfolding {
         let open = self.open;
         let mut line = div()
             .id(self.id.clone())
+            .maybe_named(Role::Button, self.label)
             .aria_expanded(open)
             .w_full()
             .min_h(px(30.))
@@ -168,7 +179,9 @@ impl RenderOnce for Unfolding {
             content.push(control(part(&self.id, "trailing"), trailing));
         }
         if let Some(on_toggle) = self.on_toggle {
+            let turn = on_toggle.clone();
             line = line
+                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
                 .on_click(move |_, window, cx| on_toggle(!open, window, cx));
         }
@@ -267,7 +280,7 @@ impl RenderOnce for Summary {
         let forced = self.forced;
         let mut line = div()
             .id(self.id.clone())
-            .aria_expanded(open)
+            .named(Role::Button, self.title.clone())
             .w_full()
             .px(space::MD)
             .py(space::SM)
@@ -279,7 +292,7 @@ impl RenderOnce for Summary {
         let mut content = vec![
             div()
                 .id(part(&self.id, "title"))
-                .aria_label(self.title.clone())
+                .says_again(self.title.clone())
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
                 .child(self.title)
@@ -289,7 +302,7 @@ impl RenderOnce for Summary {
         if let Some(detail) = self.detail {
             let said = div()
                 .id(part(&self.id, "detail"))
-                .aria_label(detail.clone())
+                .says(detail.clone())
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -301,7 +314,7 @@ impl RenderOnce for Summary {
         content.push(div().flex_1().into_any_element());
         let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let on_toggle = self.on_toggle;
-        line = line.cursor_pointer().on_click(move |_, window, cx| {
+        let turn = move |window: &mut Window, cx: &mut App| {
             dismissed.update(cx, |dismissed, cx| {
                 *dismissed = open && forced;
                 cx.notify();
@@ -309,7 +322,11 @@ impl RenderOnce for Summary {
             if let Some(on_toggle) = &on_toggle {
                 on_toggle(!open, window, cx);
             }
-        });
+        };
+        line = line
+            .unfolds(open, turn.clone())
+            .cursor_pointer()
+            .on_click(move |_, window, cx| turn(window, cx));
         let line_id = self.id.clone();
         let line = hoverable(line, move |d, t| {
             seen::note(&line_id, t);

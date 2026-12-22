@@ -13,9 +13,11 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::checkbox::{CheckState, Checkbox};
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
@@ -202,6 +204,13 @@ impl RenderOnce for Shown {
         let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let mut header = div()
             .id(self.id.clone())
+            .named(
+                match self.on_toggle {
+                    Some(_) => Role::Button,
+                    None => Role::Heading,
+                },
+                self.title.clone(),
+            )
             .aria_expanded(open)
             .w_full()
             .px(space::SM)
@@ -230,7 +239,7 @@ impl RenderOnce for Shown {
         content.push(
             div()
                 .id(part(&self.id, "title"))
-                .aria_label(self.title.clone())
+                .says_again(self.title.clone())
                 .flex_none()
                 .mono(11.)
                 .font_weight(FontWeight::MEDIUM)
@@ -242,7 +251,7 @@ impl RenderOnce for Shown {
         content.push(
             div()
                 .id(part(&self.id, "count"))
-                .aria_label(self.count.clone())
+                .says(self.count.clone())
                 .flex_none()
                 .mono(11.)
                 .child(self.count)
@@ -252,7 +261,7 @@ impl RenderOnce for Shown {
         if let Some(sentence) = self.sentence {
             let said = div()
                 .id(part(&self.id, "sentence"))
-                .aria_label(sentence.clone())
+                .says(sentence.clone())
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -273,7 +282,9 @@ impl RenderOnce for Shown {
             );
         }
         if let Some(on_toggle) = self.on_toggle {
+            let turn = on_toggle.clone();
             header = header
+                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
                 .on_click(move |_, window, cx| on_toggle(!open, window, cx));
         }

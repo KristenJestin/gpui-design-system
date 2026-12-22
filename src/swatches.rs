@@ -15,10 +15,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, ElementId, Entity, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
+    IntoElement, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::tipped;
 use crate::color::mix;
 use crate::colour_picker::{ColourPicker, OnPick};
@@ -122,8 +123,9 @@ impl RenderOnce for Swatches {
             };
             let mut button = div()
                 .id(named(""))
-                .aria_label(swatch.title.clone())
+                .named(Role::RadioButton, swatch.title.clone())
                 .aria_selected(chosen)
+                .toggled(chosen)
                 .flex_none()
                 .size(px(28.))
                 .p(px(4.));
@@ -156,7 +158,7 @@ impl RenderOnce for Swatches {
         }
         div()
             .id(self.id)
-            .aria_label(self.label)
+            .named(Role::RadioGroup, self.label)
             .flex()
             .flex_wrap()
             .gap(px(8.))
@@ -217,8 +219,9 @@ fn custom(id: &ElementId, first: Now, window: &mut Window, cx: &mut App) -> AnyE
                     let opened = opened.clone();
                     let button = div()
                         .id(swatch_id.clone())
-                        .aria_label("Custom colour")
+                        .named(Role::RadioButton, "Custom colour")
                         .aria_selected(chosen)
+                        .toggled(chosen)
                         .aria_expanded(open)
                         .flex_none()
                         .size(px(28.))
@@ -291,6 +294,7 @@ fn custom(id: &ElementId, first: Now, window: &mut Window, cx: &mut App) -> AnyE
                 cx,
             )
             .align(Align::Start)
+            .label("Custom colour")
         });
         Custom { popover, now }
     });

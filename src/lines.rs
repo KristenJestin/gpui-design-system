@@ -10,10 +10,11 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, Entity, FontWeight, HighlightStyle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
     Styled, StyledText, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
@@ -106,7 +107,10 @@ impl RenderOnce for Chip {
         ];
         let mut chip = div()
             .id(self.id)
-            .aria_label(SharedString::from(label))
+            .map(|d| match (&self.on_click, self.chosen) {
+                (None, None) => d.says(label),
+                _ => d.named(Role::Button, label),
+            })
             .max_w_full()
             .min_h(px(24.))
             .px(px(8.))
@@ -122,15 +126,19 @@ impl RenderOnce for Chip {
                 .on_click(move |event, window, cx| on_click(event, window, cx));
         }
         if let Some(chosen) = self.chosen {
-            return selectable(chip.aria_selected(chosen), chosen, move |d, t, on| {
-                d.surface(
-                    Surface::new(px(6.))
-                        .fill(mix(p.hover.opacity(t), p.card2, on))
-                        .line(mix(mix(p.line, p.line2, t), p.focus_line, on)),
-                )
-                .text_color(mix(mix(p.mute, p.text, t), p.text, on))
-                .children(content)
-            });
+            return selectable(
+                chip.aria_selected(chosen).toggled(chosen),
+                chosen,
+                move |d, t, on| {
+                    d.surface(
+                        Surface::new(px(6.))
+                            .fill(mix(p.hover.opacity(t), p.card2, on))
+                            .line(mix(mix(p.line, p.line2, t), p.focus_line, on)),
+                    )
+                    .text_color(mix(mix(p.mute, p.text, t), p.text, on))
+                    .children(content)
+                },
+            );
         }
         hoverable(chip, move |d, t| {
             d.surface(
@@ -200,7 +208,7 @@ impl RenderOnce for CardHead {
         let meta = self.meta.map(|meta| {
             div()
                 .id(ElementId::Name(format!("{}-meta", self.id).into()))
-                .aria_label(meta.clone())
+                .says(meta.clone())
                 .flex_none()
                 .mono(11.5)
                 .text_color(p.faint)
@@ -210,7 +218,7 @@ impl RenderOnce for CardHead {
         });
         div()
             .id(self.id)
-            .aria_label(self.title.clone())
+            .named(Role::Group, self.title.clone())
             .h(px(46.))
             .flex_none()
             .pl(px(14.))
@@ -295,7 +303,13 @@ impl RenderOnce for LabelledLine {
         );
         let mut line = div()
             .id(self.id)
-            .aria_label(SharedString::from(format!("{} {}", self.label, self.said)))
+            .map(|d| {
+                let said = format!("{} {}", self.label, self.said);
+                match clickable {
+                    true => d.named(Role::Button, said),
+                    false => d.says(said),
+                }
+            })
             .min_h(px(26.))
             .flex()
             .items_center()
@@ -352,7 +366,7 @@ pub fn caption(
     let (text, count) = (text.into(), count.into());
     div()
         .id(id.into())
-        .aria_label(SharedString::from(format!("{text} · {count}")))
+        .says(format!("{text} · {count}"))
         .pt(px(10.))
         .px(px(14.))
         .pb(px(2.))
@@ -423,7 +437,7 @@ impl RenderOnce for FlatRow {
         let id = self.id.clone();
         let mut row = div()
             .id(self.id)
-            .aria_label(self.title.clone())
+            .named(Role::ListItem, self.title.clone())
             .h(px(40.))
             .flex_none()
             .px(px(14.))
@@ -529,7 +543,8 @@ impl RenderOnce for FooterAction {
         let enabled = self.enabled;
         let mut row = div()
             .id(self.id)
-            .aria_label(self.label.clone())
+            .named(Role::Button, self.label.clone())
+            .unavailable(!enabled)
             .h(px(40.))
             .flex_none()
             .px(px(14.))

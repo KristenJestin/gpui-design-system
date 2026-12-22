@@ -12,9 +12,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Path,
-    PathBuilder, Pixels, Point, Styled, TestSupportExt, Window, canvas, div, point, px,
+    PathBuilder, Pixels, Point, Role, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    canvas, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::motion::{Motion, PANEL};
 use crate::theme::palette;
 
@@ -101,6 +103,8 @@ pub(crate) fn ring(ring: ProgressRing, window: &mut Window, cx: &mut App) -> Opt
     Some(
         div()
             .id(ring.id)
+            .role(Role::ProgressIndicator)
+            .share(ring.share)
             .absolute()
             .top_0()
             .left_0()

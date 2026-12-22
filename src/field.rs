@@ -12,10 +12,10 @@ use gpui_kit::base::input::{InputBaseState, InputEditorStyle, InputModeKind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
-    Window, div, px,
+    ParentElement, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
 use crate::reveal::presence_of;
 use crate::space;
@@ -140,6 +140,7 @@ impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::typography::Type as _;
         let p = palette(cx);
+        let name = self.label.clone();
         let text = tipped_when_cut(
             div()
                 .id(part(&self.id, "label-text"))
@@ -154,7 +155,7 @@ impl RenderOnce for Field {
         );
         let label = div()
             .id(part(&self.id, "label"))
-            .aria_label(self.label)
+            .says_again(self.label)
             .min_w_0()
             .flex()
             .items_baseline()
@@ -188,7 +189,7 @@ impl RenderOnce for Field {
         let hint = self.hint.map(|hint| {
             let line = div()
                 .id(part(&self.id, "hint"))
-                .aria_label(hint.clone())
+                .says(hint.clone())
                 .text_size(px(12.))
                 .line_height(px(17.))
                 .text_color(p.faint);
@@ -199,7 +200,7 @@ impl RenderOnce for Field {
         let error = presence_of(part(&self.id, "error-fold"), self.error, move |error| {
             div()
                 .id(error_id)
-                .aria_label(error.clone())
+                .named(Role::Alert, error.clone())
                 .text_size(px(12.))
                 .line_height(px(17.))
                 .text_color(p.fail)
@@ -215,7 +216,7 @@ impl RenderOnce for Field {
             move |warning| {
                 div()
                     .id(warning_id)
-                    .aria_label(warning.clone())
+                    .named(Role::Status, warning.clone())
                     .text_size(px(12.))
                     .line_height(px(17.))
                     .text_color(p.wait)
@@ -228,6 +229,7 @@ impl RenderOnce for Field {
         // The label, the control and the hint gap 6 px; the error and the warning bring their own.
         div()
             .id(self.id)
+            .named(Role::Group, name)
             .flex()
             .flex_col()
             .child(

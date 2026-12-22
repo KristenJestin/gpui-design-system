@@ -26,10 +26,11 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString,
+    IntoElement, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::dropdown::{Align, Handler, Width, list_overlay};
 use crate::icons::{Icon, icon};
@@ -442,8 +443,14 @@ impl RenderOnce for Select {
             .collect();
         let mut field = div()
             .id(self.id.clone())
-            .aria_label(chosen.as_ref().map(|o| o.title.clone()).unwrap_or_default())
+            .named(
+                Role::ComboBox,
+                chosen.as_ref().map(|o| o.title.clone()).unwrap_or_default(),
+            )
             .aria_expanded(open)
+            // The select's root holds the focus: a client is told it is on the field.
+            .when(focus.is_focused(window), |d| d.aria_active_descendant())
+            .unavailable(self.disabled)
             .relative()
             .h(px(height))
             .px(if compact {
@@ -468,12 +475,10 @@ impl RenderOnce for Select {
         if enabled < 1.0 {
             field = field.opacity(0.35 + 0.65 * enabled);
         }
-        if self.disabled {
-            // GPUI has no disabled flag to set, so a description says it to assistive technology.
-            field = field.aria_description("Disabled");
-        } else {
-            let toggle = set_open.clone();
+        if !self.disabled {
+            let (toggle, turn) = (set_open.clone(), set_open.clone());
             field = field
+                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
                 .on_click(move |_, window, cx| toggle(!open, window, cx));
         }
@@ -500,6 +505,7 @@ impl RenderOnce for Select {
         let (keys, key_choose, last) = (state.clone(), self.on_choose.clone(), self.options.len());
         let root = div()
             .id(root_id)
+            .role(Role::Group)
             .when(!self.disabled, |d| d.track_focus(&focus))
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
@@ -564,7 +570,7 @@ impl RenderOnce for Select {
                         groups += 1;
                         div()
                             .id(part(&self.id, &format!("group-{groups}")))
-                            .aria_label(group.clone())
+                            .says(group.clone())
                             .flex_none()
                             .pt(px(if groups == 1 { 4. } else { 8. }))
                             .pb(px(4.))
@@ -588,7 +594,7 @@ impl RenderOnce for Select {
                 let (pick, on_choose) = (set_open.clone(), on_choose.clone());
                 let item = div()
                     .id(part(&self.id, &option.key))
-                    .aria_label(option.title.clone())
+                    .named(Role::ListBoxOption, option.title.clone())
                     .aria_selected(is_chosen)
                     .relative()
                     .flex_none()
@@ -631,7 +637,7 @@ impl RenderOnce for Select {
                     content.push(
                         div()
                             .id(part(&self.id, &format!("{}-line", option.key)))
-                            .aria_label(line.clone())
+                            .says(line.clone())
                             .text_size(px(11.5))
                             .line_height(px(16.))
                             .text_color(p.faint)
@@ -675,6 +681,7 @@ impl RenderOnce for Select {
             &scroll,
             room.min(px(LIST_MAX)).max(px(30.)),
         )
+        .role(Role::ListBox)
         .children(items)
         .into_any_element();
         root.child(list_overlay(
@@ -683,6 +690,7 @@ impl RenderOnce for Select {
             Align::Start,
             list_width,
             vec![list],
+            None,
             dismiss,
             t,
             window,

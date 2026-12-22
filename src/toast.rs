@@ -12,12 +12,14 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::accesskit::Live as Region;
 use gpui_kit::{
     App, BoxShadow, Context, ElementId, FontWeight, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
-    WeakEntity, Window, anchored, deferred, div, point, px,
+    ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task,
+    TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::{Button, ButtonKind};
 use crate::color::mix;
 use crate::cut::quoted;
@@ -496,7 +498,7 @@ impl ToastStack {
             }));
         let dismiss = div()
             .id(ElementId::Name(format!("toast-{number}-dismiss").into()))
-            .aria_label("Dismiss")
+            .named(Role::Button, "Dismiss")
             .flex_none()
             .size(px(22.))
             .flex()
@@ -515,7 +517,20 @@ impl ToastStack {
         };
         div()
             .id(ElementId::Name(format!("toast-{number}").into()))
-            .aria_label(SharedString::from(label))
+            .named(
+                match failed {
+                    true => Role::Alert,
+                    false => Role::Status,
+                },
+                label,
+            )
+            // Read out as it comes: a failure at once, a result when the reader is done.
+            .noting(move |node| {
+                node.set_live(match failed {
+                    true => Region::Assertive,
+                    false => Region::Polite,
+                })
+            })
             .occlude()
             .w(px(WIDTH))
             .flex()
@@ -550,6 +565,7 @@ impl ToastStack {
                     let this = cx.entity().downgrade();
                     let body = div()
                         .id(ElementId::Name(format!("toast-{number}-open").into()))
+                        .named(Role::Button, toast.title.clone())
                         .flex_1()
                         .min_w_0()
                         .flex()

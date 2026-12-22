@@ -13,10 +13,11 @@ use std::sync::Arc;
 use gpui_kit::{
     Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Task, TestSupportExt,
-    Window, anchored, deferred, div, point, px,
+    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
+    TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::dot::DotKind;
 use crate::icons::{Icon, icon};
@@ -66,6 +67,7 @@ pub struct Button {
     full_width: bool,
     disabled: bool,
     chosen: Option<bool>,
+    expanded: Option<bool>,
     ghost: bool,
     icon_only: bool,
     on_click: Option<OnClick>,
@@ -86,6 +88,7 @@ impl Button {
             full_width: false,
             disabled: false,
             chosen: None,
+            expanded: None,
             ghost: false,
             icon_only: false,
             on_click: None,
@@ -155,6 +158,12 @@ impl Button {
     /// their words. The label stays the button's accessible name.
     pub fn icon_only(mut self, icon_only: bool) -> Self {
         self.icon_only = icon_only;
+        self
+    }
+
+    /// Whether what the button opens (a menu, a panel) is open: said to a screen reader.
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
         self
     }
 
@@ -285,7 +294,10 @@ impl RenderOnce for Button {
         let part = |name: &str| ElementId::Name(format!("{}-{name}", self.id).into());
         let mut button = div()
             .id(self.id.clone())
-            .aria_label(accessible)
+            .named(Role::Button, accessible)
+            .when_some(self.chosen, |d, chosen| d.toggled(chosen))
+            .when_some(self.expanded, |d, open| d.aria_expanded(open))
+            .unavailable(self.disabled)
             .relative()
             .flex()
             .flex_none()
@@ -661,7 +673,7 @@ fn tooltip_overlay(
             div().py(SM).child(
                 bubble(text.clone(), p)
                     .id(name)
-                    .aria_label(text)
+                    .named(Role::Tooltip, text)
                     .opacity(shown)
                     .test_support(),
             ),

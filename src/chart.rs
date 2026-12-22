@@ -21,10 +21,11 @@ use gpui_kit::base::{PlotMotion, PlotTheme, Spring, Theme as Base, Transition};
 use gpui_kit::component::chart::{AreaChart, BarChart};
 use gpui_kit::component::theme::Theme as Charts;
 use gpui_kit::{
-    App, ElementId, Global, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    App, ElementId, Global, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{COVER, HOVER, ease_out_cubic};
 use crate::theme::{Palette, palette, radius};
@@ -312,7 +313,7 @@ impl RenderOnce for Chart {
                 let name = data.series[series].name.clone();
                 div()
                     .id(ElementId::Name(format!("{id}-legend-{series}").into()))
-                    .aria_label(name.clone())
+                    .says(name.clone())
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -370,7 +371,14 @@ impl RenderOnce for ChartTable {
             let head = row == 0;
             let cell = div()
                 .id(ElementId::Name(format!("{id}-cell-{row}-{column}").into()))
-                .aria_label(text.clone())
+                .named(
+                    match (row, column) {
+                        (0, _) => Role::ColumnHeader,
+                        (_, 0) => Role::RowHeader,
+                        _ => Role::Cell,
+                    },
+                    text.clone(),
+                )
                 .flex_1()
                 .min_w_0()
                 .px(px(10.))
@@ -387,7 +395,11 @@ impl RenderOnce for ChartTable {
             cell.child(text).test_support()
         };
         let row = |index: usize, cells: Vec<SharedString>| {
-            let line = div().w_full().flex();
+            let line = div()
+                .id(ElementId::Name(format!("{id}-row-{index}").into()))
+                .role(Role::Row)
+                .w_full()
+                .flex();
             let line = match index {
                 0 => line.bg(p.card),
                 _ => line.edge(Side::Top, p.line),
@@ -409,6 +421,7 @@ impl RenderOnce for ChartTable {
         });
         div()
             .id(ElementId::Name(format!("{id}-table").into()))
+            .role(Role::Table)
             .w_full()
             .flex()
             .flex_col()

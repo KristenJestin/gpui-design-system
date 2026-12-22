@@ -23,9 +23,11 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
@@ -139,7 +141,10 @@ impl RenderOnce for QuoteChip {
         let line_id = part(&self.id, "line");
         let mut line = div()
             .id(line_id.clone())
-            .aria_label(format!("Quote: {}", one_line(&self.passage, TIP_CHARS)))
+            .named(
+                Role::Button,
+                format!("Quote: {}", one_line(&self.passage, TIP_CHARS)),
+            )
             .aria_expanded(open)
             .w_full()
             .h(height)
@@ -149,7 +154,9 @@ impl RenderOnce for QuoteChip {
             .gap(space::SM)
             .text_size(px(12.5));
         if let Some(on_toggle) = self.on_toggle {
+            let turn = on_toggle.clone();
             line = line
+                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
                 .on_click(move |_, window, cx| on_toggle(!open, window, cx));
         }
@@ -235,11 +242,18 @@ impl RenderOnce for QuoteBlock {
             .id(part(&self.id, "text"))
             .min_w_0()
             .flex_1()
+            .says(self.passage.clone())
             .child(self.passage.clone())
             .test_support();
         let mut block = div()
             .id(self.id.clone())
-            .aria_label(label)
+            .named(
+                match clickable {
+                    true => Role::Button,
+                    false => Role::Blockquote,
+                },
+                label,
+            )
             .w_full()
             .min_w_0()
             .flex()

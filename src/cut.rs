@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, DefiniteLength, Div, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, canvas, px,
+    ParentElement, Pixels, SharedString, Stateful, Styled, TestSupportExt, Window, canvas, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::tipped;
 
 /// What the probe saw the last time the element was laid out.
@@ -159,7 +159,7 @@ pub fn quoted(
         .items_baseline()
         .overflow_hidden()
         .whitespace_nowrap()
-        .aria_label(SharedString::from(whole))
+        .says(whole)
         .children(words(before))
         .child(quoted)
         .children(words(after))

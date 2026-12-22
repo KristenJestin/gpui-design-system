@@ -19,9 +19,11 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::dropdown::Dropdown;
 use crate::field::Field;
 use crate::icons::{Icon, icon};
@@ -445,7 +447,7 @@ impl RenderOnce for ModelChoice {
         });
         let mark = div()
             .id(ElementId::Name(part(&id, "picked-mark")))
-            .aria_label("picked")
+            .says("picked")
             .px(space::SM)
             .py(space::XS)
             .surface(Surface::new(px(6.)).fill(p.card2))
@@ -483,7 +485,7 @@ impl RenderOnce for ModelChoice {
         let cost = self.cost.clone().map(|cost| {
             div()
                 .id(ElementId::Name(part(&id, "cost")))
-                .aria_label(cost.clone())
+                .says(cost.clone())
                 .pt(space::SM)
                 .text_size(px(12.))
                 .text_color(p.faint)
@@ -495,7 +497,7 @@ impl RenderOnce for ModelChoice {
         {
             return div()
                 .id(id)
-                .aria_label(name)
+                .named(Role::Group, name)
                 .flex()
                 .flex_col()
                 .child(div().flex().items_center().child(row))
@@ -512,7 +514,7 @@ impl RenderOnce for ModelChoice {
                 .child(
                     div()
                         .id(ElementId::Name(part(&id, "label")))
-                        .aria_label(self.label.clone())
+                        .says(self.label.clone())
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
@@ -522,7 +524,7 @@ impl RenderOnce for ModelChoice {
                 .children(self.hint.clone().map(|hint| {
                     div()
                         .id(ElementId::Name(part(&id, "hint")))
-                        .aria_label(hint.clone())
+                        .says(hint.clone())
                         .text_size(px(12.))
                         .text_color(p.faint)
                         .child(hint)
@@ -655,7 +657,7 @@ fn sideways(
 fn section(id: SharedString, title: &str, p: &Palette) -> AnyElement {
     div()
         .id(ElementId::Name(id))
-        .aria_label(title.to_owned())
+        .says(title.to_owned())
         .flex_none()
         .pt(px(6.))
         .pb(px(4.))
@@ -683,8 +685,9 @@ fn entry(
     );
     let item = div()
         .id(ElementId::Name(id))
-        .aria_label(title.clone())
+        .named(Role::MenuItemRadio, title.clone())
         .aria_selected(chosen)
+        .toggled(chosen)
         .relative()
         .flex_none()
         .h(px(ROW))

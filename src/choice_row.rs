@@ -16,10 +16,11 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::selectable;
@@ -134,8 +135,15 @@ impl RenderOnce for ChoiceRow {
         );
         let mut row = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(
+                match self.shape {
+                    Shape::Round => Role::RadioButton,
+                    Shape::Square => Role::CheckBox,
+                },
+                self.label.clone(),
+            )
             .aria_selected(self.chosen)
+            .toggled(self.chosen)
             .w_full()
             .flex()
             .items_start()
@@ -159,7 +167,7 @@ impl RenderOnce for ChoiceRow {
         };
         let label_of = move |id: ElementId, text: SharedString, said: bool| {
             let label = label_of(id, text.clone());
-            if said { label.aria_label(text) } else { label }
+            if said { label.says(text) } else { label }
         };
         // How far the label, and the mark with it, has dropped onto the field's first line.
         let mut drop = 0.;
@@ -207,7 +215,7 @@ impl RenderOnce for ChoiceRow {
         let line = self.description.clone().map(|description| {
             div()
                 .id(part("line"))
-                .aria_label(description.clone())
+                .says(description.clone())
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .text_color(p.mute)

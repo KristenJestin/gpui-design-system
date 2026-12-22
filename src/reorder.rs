@@ -31,10 +31,11 @@ use std::time::Instant;
 use gpui_kit::{
     AnyElement, App, Bounds, BoxShadow, Context, CursorStyle, DispatchPhase, ElementId, Entity,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, SharedString,
+    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::ids::part;
 use crate::interact::{fade, hoverable};
@@ -1214,6 +1215,7 @@ impl RenderOnce for Reorderable {
             let drag_unit = block_unit.clone();
             let mut header = div()
                 .id(hid.clone())
+                .named(Role::Button, title.clone())
                 .aria_expanded(open)
                 .w_full()
                 .h(px(HEADING))
@@ -1223,6 +1225,7 @@ impl RenderOnce for Reorderable {
                 .gap(space::SM)
                 .cursor_pointer();
             if !leaving {
+                let (turn, turned) = (toggle.clone(), key.clone());
                 header = header
                     .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                         press(&drag_state, drag_unit.clone(), event.position, cx)
@@ -1230,6 +1233,11 @@ impl RenderOnce for Reorderable {
                     .on_click(move |_, window, cx| {
                         if let Some(toggle) = &toggle {
                             toggle(&toggled, !open, window, cx);
+                        }
+                    })
+                    .unfolds(open, move |window, cx| {
+                        if let Some(turn) = &turn {
+                            turn(&turned, !open, window, cx);
                         }
                     });
             }
@@ -1309,7 +1317,7 @@ impl RenderOnce for Reorderable {
                     .child(
                         div()
                             .id(title_id)
-                            .aria_label(title.clone())
+                            .says_again(title.clone())
                             .flex_none()
                             .ui_face()
                             .text_size(px(12.))
@@ -1331,7 +1339,7 @@ impl RenderOnce for Reorderable {
                     .child(
                         div()
                             .id(count_id)
-                            .aria_label(SharedString::from(count.to_string()))
+                            .says(count.to_string())
                             .flex_none()
                             .mono(11.)
                             .text_color(faint)

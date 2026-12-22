@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Toggled, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
@@ -122,13 +123,17 @@ impl RenderOnce for Checkbox {
         let state = self.state;
         let mut root = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(Role::CheckBox, self.label.clone())
             .aria_selected(state == CheckState::Checked)
+            .aria_toggled(match state {
+                CheckState::Checked => Toggled::True,
+                CheckState::Mixed => Toggled::Mixed,
+                CheckState::Empty => Toggled::False,
+            })
             .flex()
             .items_center()
             .gap(px(8.));
         if state == CheckState::Mixed {
-            // GPUI has no mixed flag to set, so its value says it to assistive technology.
             root = root.aria_value("mixed");
         }
         if let Some(on_change) = self.on_change {

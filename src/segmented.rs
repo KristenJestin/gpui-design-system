@@ -12,10 +12,11 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::{fade, hoverable};
 use crate::look::{Shaped as _, Surface, look};
@@ -192,8 +193,10 @@ impl RenderOnce for Segmented {
                 let on_choose = on_choose.clone();
                 let mut segment = div()
                     .id(name(key))
-                    .aria_label(words.clone())
+                    .named(Role::RadioButton, words.clone())
                     .aria_selected(index == chosen)
+                    .toggled(index == chosen)
+                    .unavailable(disabled || unavailable == Some(index))
                     .relative()
                     .flex_none()
                     .w(px(widths[index]))
@@ -236,7 +239,7 @@ impl RenderOnce for Segmented {
         let width = widths.iter().sum::<f32>() + 2. * INSET + 2. * border;
         let mut control = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(Role::RadioGroup, self.label.clone())
             .relative()
             .flex_none()
             .flex()

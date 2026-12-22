@@ -12,11 +12,12 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, StyledText, TestSupportExt, Transformation,
-    Window, div, px, radians,
+    InteractiveElement, IntoElement, KeyboardClickEvent, ParentElement, Pixels, RenderOnce, Role,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledText,
+    TestSupportExt, Transformation, Window, div, px, radians,
 };
 
+use crate::a11y::Says as _;
 use crate::color::{mix, over};
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
@@ -42,6 +43,7 @@ type OnEnter = Box<dyn Fn(&mut App) + 'static>;
 pub struct TreeRow {
     id: ElementId,
     top: bool,
+    level: Option<usize>,
     title: SharedString,
     expanded: Option<bool>,
     /// A chevron on a row that is no first-level row's, which turns up as what it holds unfolds above it.
@@ -74,6 +76,7 @@ impl TreeRow {
         Self {
             id: id.into(),
             top: false,
+            level: None,
             title: title.into(),
             expanded: None,
             upward: false,
@@ -93,6 +96,13 @@ impl TreeRow {
     /// A row of the first level: 32 px, weight 500, a chevron before its title.
     pub fn top(mut self) -> Self {
         self.top = true;
+        self
+    }
+
+    /// How deep the row is in its tree, from 1, for a screen reader: 1 for a row of the first level
+    /// and 2 for any other unless said.
+    pub fn level(mut self, level: usize) -> Self {
+        self.level = Some(level);
         self
     }
 
@@ -222,7 +232,9 @@ impl RenderOnce for TreeRow {
 
         let mut row = div()
             .id(self.id.clone())
-            .aria_label(self.title.clone())
+            .named(Role::TreeItem, self.title.clone())
+            .aria_level(self.level.unwrap_or(if top { 1 } else { 2 }))
+            .aria_selected(self.selected)
             .w_full()
             .flex()
             .items_center()
@@ -245,6 +257,15 @@ impl RenderOnce for TreeRow {
         // after the title, so that every row of a level starts its title at the same x, with
         // or without children under it.
         let folds = self.on_toggle.is_some();
+        let open = self.expanded == Some(true);
+        // A client folds the row itself, or its chevron, as a click on the chevron does.
+        let on_toggle = self.on_toggle.map(Rc::new);
+        if self.foldable
+            && self.expanded.is_some()
+            && let Some(turn) = on_toggle.clone()
+        {
+            row = row.unfolds(open, move |window, cx| turn(&by_client(), window, cx));
+        }
         let mut fold = None;
         if let Some(turn) = chevron_turn.filter(|_| top || self.upward || folds) {
             let angle = match self.upward {
@@ -260,7 +281,7 @@ impl RenderOnce for TreeRow {
                 .size(px(12.))
                 .text_color(p.faint)
                 .with_transformation(Transformation::rotate(radians(angle)));
-            let chevron = match self.on_toggle {
+            let chevron = match on_toggle {
                 Some(on_toggle) => div()
                     .id(toggle_id(self.id.clone()))
                     .flex_none()
@@ -270,10 +291,14 @@ impl RenderOnce for TreeRow {
                     // The row's own click is the page; this one only folds, and only when there
                     // is something to fold: otherwise the click is the row's.
                     .when(self.foldable, |d| {
-                        d.cursor_pointer().on_click(move |event, window, cx| {
-                            cx.stop_propagation();
-                            on_toggle(event, window, cx);
-                        })
+                        let does = if open { "Fold" } else { "Unfold" };
+                        d.named(Role::Button, format!("{does} {}", self.title))
+                            .aria_expanded(open)
+                            .cursor_pointer()
+                            .on_click(move |event, window, cx| {
+                                cx.stop_propagation();
+                                on_toggle(event, window, cx);
+                            })
                     })
                     .child(chevron)
                     .test_support()
@@ -363,6 +388,11 @@ impl RenderOnce for TreeRow {
             None => row,
         }
     }
+}
+
+/// The click of an accessibility client that folds or unfolds a row: it has no pointer.
+fn by_client() -> ClickEvent {
+    ClickEvent::Keyboard(KeyboardClickEvent::default())
 }
 
 /// How far a chevron has turned from open (0) to folded (1), turning over [`PANEL`] when `open`
@@ -522,7 +552,7 @@ pub fn tree_tie_at(
     let own = at.x(tie.depth() - 1);
     div()
         .id(tie_id(row.clone()))
-        .aria_label(if tie.last { "Last branch" } else { "Branch" })
+        .says_again(if tie.last { "Last branch" } else { "Branch" })
         .absolute()
         .top_0()
         .bottom_0()
@@ -909,7 +939,8 @@ impl RenderOnce for ListRow {
         });
         let mut row = div()
             .id(self.id.clone())
-            .aria_label(self.title.clone())
+            .named(Role::ListItem, self.title.clone())
+            .aria_selected(self.selected || self.marked)
             .w_full()
             .flex()
             .items_center()
@@ -1004,7 +1035,7 @@ impl RenderOnce for ListRow {
                                 .ml(px(gap))
                                 .mono(11.5)
                                 .text_color(p.faint)
-                                .aria_label(detail.clone())
+                                .says(detail.clone())
                                 .child(detail)
                                 .test_support(),
                         )
@@ -1013,7 +1044,7 @@ impl RenderOnce for ListRow {
                 let line = self.line.map(|line| {
                     let said = div()
                         .id(ElementId::Name(format!("{}-line", self.id).into()))
-                        .aria_label(line.clone())
+                        .says(line.clone())
                         .text_size(px(12.5))
                         .when(mono_line, |d| d.mono(12.))
                         .text_color(p.mute)
@@ -1127,6 +1158,7 @@ impl RenderOnce for ListCard {
         }
         let frame = div()
             .id(self.id.clone())
+            .role(Role::List)
             .surface(Surface::new(radius::CARD).fill(p.card).line(p.line))
             .overflow_hidden();
         match self.scrolling {

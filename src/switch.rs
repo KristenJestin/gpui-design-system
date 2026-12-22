@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use gpui_kit::{
     App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::{fade, feel, wire};
 use crate::look::{Radius, Shaped as _, Surface, look};
@@ -140,7 +142,7 @@ impl RenderOnce for Switch {
             .child(
                 div()
                     .id(part("label"))
-                    .aria_label(self.label.clone())
+                    .says_again(self.label.clone())
                     .text_size(px(13.))
                     .line_height(px(20.))
                     .font_weight(FontWeight::MEDIUM)
@@ -151,7 +153,7 @@ impl RenderOnce for Switch {
             .children(self.hint.map(|hint| {
                 div()
                     .id(part("hint"))
-                    .aria_label(hint.clone())
+                    .says(hint.clone())
                     .text_size(px(12.))
                     .line_height(px(17.))
                     .text_color(p.faint)
@@ -160,8 +162,10 @@ impl RenderOnce for Switch {
             }));
         let mut switch = div()
             .id(self.id.clone())
-            .aria_label(self.label.clone())
+            .named(Role::Switch, self.label.clone())
             .aria_selected(self.on)
+            .toggled(self.on)
+            .unavailable(self.disabled)
             .flex()
             .items_start()
             .gap(px(10.))

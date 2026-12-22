@@ -44,13 +44,15 @@ use gpui_kit::base::input::{
     Backspace, Copy, Cut, Delete, InlineToken, InlineTokenContext, InlineTokenError, InputContent,
     InputEvent, Paste, Textarea, TextareaState,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, ElementId, Entity,
     EntityInputHandler as _, EventEmitter, Global, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Render, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    Subscription, WeakEntity, Window, canvas, div, px,
+    Pixels, Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Subscription, TestSupportExt, WeakEntity, Window, canvas, div, px,
 };
 
+use crate::a11y::{Says as _, text_input};
 use crate::color::mix;
 use crate::field::follow_theme;
 use crate::icons::{Icon, icon};
@@ -211,6 +213,7 @@ impl Global for Copied {}
 
 pub struct TokenField {
     id: SharedString,
+    label: SharedString,
     input: Entity<TextareaState>,
     looks: HashMap<SharedString, TokenLook>,
     shown: Vec<Shown>,
@@ -242,12 +245,19 @@ impl TokenField {
         });
         Self {
             id: id.into(),
+            label: SharedString::default(),
             input,
             looks: HashMap::new(),
             shown: Vec::new(),
             serial: 0,
             _changes: changes,
         }
+    }
+
+    /// The field's accessible name, its placeholder unless said.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
     }
 
     /// The text being edited, for what the field does not say itself (focus, a placeholder, its
@@ -824,9 +834,15 @@ impl Render for TokenField {
             window.request_animation_frame();
         }
         let field = cx.entity().downgrade();
-        div()
+        let label = match self.label.is_empty() {
+            true => self.input.read(cx).presentation().placeholder().clone(),
+            false => self.label.clone(),
+        };
+        let root = div()
             .id(ElementId::Name(self.id.clone()))
-            .w_full()
+            .test_support()
+            .w_full();
+        text_input(root, &self.input, label, window, cx)
             .capture_action(cx.listener(|field, _: &Backspace, _, cx| field.fold_beside(true, cx)))
             .capture_action(cx.listener(|field, _: &Delete, _, cx| field.fold_beside(false, cx)))
             .capture_action(cx.listener(Self::copy))
@@ -943,7 +959,7 @@ fn remove_button(
     let note = id.clone();
     let button = div()
         .id(id)
-        .aria_label(SharedString::from(format!("Remove {}", look.label)))
+        .named(Role::Button, format!("Remove {}", look.label))
         .flex()
         .flex_none()
         .items_center()
@@ -986,7 +1002,7 @@ fn chip(
     let p = palette(cx);
     let shell = div()
         .id(id)
-        .aria_label(look.label.clone())
+        .says(look.label.clone())
         .flex()
         .flex_none()
         .items_center()
@@ -1054,8 +1070,19 @@ impl TokenText {
 const LINE: f32 = 22.;
 
 impl RenderOnce for TokenText {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
+        // The words are drawn one by one: a client reads the text whole, its tokens as their labels.
+        let whole = window.is_a11y_active().then(|| {
+            let mut whole = String::new();
+            for piece in &self.pieces {
+                whole.push_str(match piece {
+                    Piece::Text(text) => text,
+                    Piece::Token(token) => &token.look.label,
+                });
+            }
+            whole
+        });
         let mut lines: Vec<Vec<AnyElement>> = vec![Vec::new()];
         let mut tokens: u64 = 0;
         for piece in self.pieces {
@@ -1088,6 +1115,7 @@ impl RenderOnce for TokenText {
                             let on_click = on_click.clone();
                             let clicked = token.id.clone();
                             let chip = chip
+                                .named(Role::Button, token.look.label.clone())
                                 .cursor_pointer()
                                 .on_click(move |_, window, cx| on_click(&clicked, window, cx));
                             pressable(chip, move |chip, hover, _| {
@@ -1118,6 +1146,7 @@ impl RenderOnce for TokenText {
         }
         div()
             .id(ElementId::Name(self.id))
+            .when_some(whole, |d, whole| d.says(whole))
             .flex()
             .flex_col()
             .children(lines.into_iter().map(|line| {

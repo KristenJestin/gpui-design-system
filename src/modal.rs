@@ -31,10 +31,11 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, BoxShadow, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, RenderOnce, ScrollHandle, SharedString,
+    KeyDownEvent, MouseButton, ParentElement, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::icons::Icon;
 use crate::interact::{dismiss_on_navigate, open_holding_overlay};
@@ -69,6 +70,7 @@ pub struct Modal {
     open: bool,
     cancel: SharedString,
     takes_focus: bool,
+    alert: bool,
     search: bool,
     large: bool,
     fit: bool,
@@ -93,6 +95,7 @@ impl Modal {
             open: true,
             cancel: "Cancel".into(),
             takes_focus: false,
+            alert: false,
             search: false,
             large: false,
             fit: false,
@@ -166,6 +169,12 @@ impl Modal {
     /// Takes the focus when it opens, so that Escape reaches it: a dialog with no field.
     pub fn takes_focus(mut self) -> Self {
         self.takes_focus = true;
+        self
+    }
+
+    /// Said to a screen reader as an alert: a confirmation, which interrupts.
+    pub(crate) fn alert(mut self) -> Self {
+        self.alert = true;
         self
     }
 
@@ -299,7 +308,7 @@ impl RenderOnce for Modal {
                 .child(
                     div()
                         .id(part(&self.id, "title"))
-                        .aria_label(self.title.clone())
+                        .named(Role::Heading, self.title.clone())
                         .text_size(px(15.))
                         .line_height(px(22.))
                         .semibold()
@@ -310,7 +319,7 @@ impl RenderOnce for Modal {
                 .children(self.sentence.map(|sentence| {
                     div()
                         .id(part(&self.id, "sentence"))
-                        .aria_label(sentence.clone())
+                        .says(sentence.clone())
                         .text_size(px(13.))
                         .line_height(px(20.))
                         .text_color(p.mute)
@@ -423,7 +432,14 @@ impl RenderOnce for Modal {
             } else {
                 viewport.height - px(48.)
             })
-            .when(search, |d| d.aria_label(title))
+            .named(
+                match self.alert {
+                    true => Role::AlertDialog,
+                    false => Role::Dialog,
+                },
+                title,
+            )
+            .noting(|node| node.set_modal())
             .surface(Surface::new(px(14.)).fill(p.card).line(p.line2))
             .drop_shadow(
                 vec![BoxShadow {

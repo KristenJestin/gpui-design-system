@@ -13,13 +13,13 @@ use gpui_design_system::{
     Badge, Block, Button, Card, CheckState, Checkbox, Confirm, Drawer, EmptyLine, Field,
     FilterChip, FilterChips, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader, RadioChoices,
     SearchField, Section, Segmented, Select, SelectOption, Subpage, Switch, Toast, ToastStack,
-    Tone, Type, follow_theme, icon, palette, space, toast,
+    Tone, Type, follow_theme, icon, palette, space, text_input, toast,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, IntoElement,
-    ParentElement, Render, SharedString, Styled, Window, WindowBounds, WindowOptions, div, px,
-    size,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window, WindowBounds, WindowOptions,
+    div, px, size,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -771,8 +771,15 @@ impl Components {
             )
     }
 
-    fn input(state: &Entity<InputState>, cx: &App) -> impl IntoElement {
+    fn input(
+        id: &'static str,
+        label: &'static str,
+        state: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
+        let text = text_input(div().id(id).flex_1(), state, label, window, cx);
         div()
             .h(px(34.))
             .px(px(10.))
@@ -783,10 +790,10 @@ impl Components {
             .flex()
             .items_center()
             .mono(12.5)
-            .child(Input::new(state))
+            .child(text.child(Input::new(state)))
     }
 
-    fn dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn dialog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
         let source = self.source_choices(this);
         let names = div()
@@ -795,12 +802,16 @@ impl Components {
             .child(div().flex_1().child(Field::new(
                 "skill-name",
                 "Name",
-                Self::input(&self.name, cx),
+                Self::input("skill-name-text", "Name", &self.name, window, cx),
             )))
             .child(
                 div().flex_1().child(
-                    Field::new("skill-when", "Read it when", Self::input(&self.when, cx))
-                        .error(Some("Say when it should be read.".into())),
+                    Field::new(
+                        "skill-when",
+                        "Read it when",
+                        Self::input("skill-when-text", "Read it when", &self.when, window, cx),
+                    )
+                    .error(Some("Say when it should be read.".into())),
                 ),
             );
         Modal::new("skill-modal", "Add a skill")
@@ -811,8 +822,12 @@ impl Components {
             .child(names)
             .child(Field::new("skill-source", "What it is", source))
             .child(
-                Field::new("skill-file", "File", Self::input(&self.file, cx))
-                    .hint("A path in the folder."),
+                Field::new(
+                    "skill-file",
+                    "File",
+                    Self::input("skill-file-text", "File", &self.file, window, cx),
+                )
+                .hint("A path in the folder."),
             )
             .child(Field::new(
                 "skill-tracker",
@@ -826,10 +841,10 @@ impl Components {
 }
 
 impl Render for Components {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let overlay: Option<AnyElement> = match self.shown {
-            Shown::Dialog => Some(self.dialog(cx)),
+            Shown::Dialog => Some(self.dialog(window, cx)),
             Shown::Confirm => Some(
                 Confirm::new("command-removal", "Remove the command open-prs?")
                     .sentence("Typing /open-prs in a composer sends it as text from now on.")

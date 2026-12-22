@@ -5,10 +5,11 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
 use crate::theme::palette;
 use crate::typography::Type;
@@ -43,7 +44,7 @@ pub fn path_line(
         .overflow_hidden()
         .whitespace_nowrap()
         .mono(size)
-        .aria_label(whole.clone())
+        .says(whole.clone())
         .when(!folder.is_empty(), |d| {
             d.child(
                 div()
@@ -64,7 +65,7 @@ pub fn path_line(
                 .max_w_full()
                 .overflow_hidden()
                 .text_ellipsis()
-                .aria_label(SharedString::from(name.to_owned()))
+                .says_again(name.to_owned())
                 .child(SharedString::from(name.to_owned()))
                 .test_support(),
         );

@@ -30,10 +30,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, Focusable as _, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
-    Window, canvas, div, px,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    TestSupportExt, Window, canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::color::mix;
 use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay};
@@ -202,7 +203,11 @@ impl RenderOnce for RemovableChip {
             .child(body)
             .child(measure)
             .into_any_element();
-        let outer = div().id(self.id).aria_label(accessible).flex().flex_none();
+        let outer = div()
+            .id(self.id)
+            .named(Role::ListItem, accessible)
+            .flex()
+            .flex_none();
         let t = at.t;
         if self.present && !at.running {
             return outer
@@ -474,7 +479,7 @@ impl RenderOnce for ChipPicker {
         let count = (shown > 0.0).then(|| {
             div()
                 .id(part(&id, "count"))
-                .aria_label(count.to_string())
+                .says(count.to_string())
                 .opacity(shown)
                 .mono(12.)
                 .text_color(p.faint)
@@ -483,7 +488,7 @@ impl RenderOnce for ChipPicker {
         });
         let header = div()
             .id(part(&id, "label"))
-            .aria_label(self.label.clone())
+            .says(self.label.clone())
             .pb(px(8.))
             .flex()
             .items_baseline()
@@ -502,7 +507,7 @@ impl RenderOnce for ChipPicker {
             n == 0,
             div()
                 .id(part(&id, "none-text"))
-                .aria_label("None")
+                .says("None")
                 .pb(px(8.))
                 .text_size(px(12.5))
                 .text_color(p.faint)
@@ -520,6 +525,7 @@ impl RenderOnce for ChipPicker {
         });
         let chips = div()
             .id(part(&id, "chips"))
+            .named(Role::List, self.label.clone())
             .flex()
             .flex_wrap()
             .items_start()
@@ -557,7 +563,7 @@ impl RenderOnce for ChipPicker {
                 vec![
                     div()
                         .id(part(&id, "empty"))
-                        .aria_label(words)
+                        .says(words)
                         .p(px(10.))
                         .text_size(px(12.5))
                         .text_color(p.faint)
@@ -587,6 +593,7 @@ impl RenderOnce for ChipPicker {
             };
             let list = div()
                 .id(part(&id, "list"))
+                .named(Role::Menu, self.label.clone())
                 .max_h(px(MENU_MAX))
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
@@ -604,6 +611,7 @@ impl RenderOnce for ChipPicker {
                 Align::Start,
                 Width::Fixed(width.get()),
                 vec![list],
+                None,
                 dismiss,
                 t,
                 window,
@@ -618,6 +626,7 @@ impl RenderOnce for ChipPicker {
         let close = set_open.clone();
         div()
             .id(id.clone())
+            .named(Role::Group, self.label.clone())
             .w_full()
             .flex()
             .flex_col()

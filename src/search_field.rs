@@ -12,10 +12,11 @@ use std::sync::Arc;
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, EntityId, Focusable, InteractiveElement,
-    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px,
+    IntoElement, ParentElement, RenderOnce, Role, SharedString, Styled, Subscription,
+    TestSupportExt, Window, div, px,
 };
 
+use crate::a11y::{Says as _, text_input};
 use crate::button::Button;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
@@ -154,11 +155,19 @@ impl RenderOnce for SearchField {
                 .mr(px(8.))
                 .text_color(p.faint)
                 .into_any_element(),
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Input::new(&self.input))
-                .into_any_element(),
+            text_input(
+                div()
+                    .id(part(&self.id, "text"))
+                    .test_support()
+                    .flex_1()
+                    .min_w_0(),
+                &self.input,
+                self.label.clone(),
+                window,
+                cx,
+            )
+            .child(Input::new(&self.input))
+            .into_any_element(),
         ]
         .into_iter()
         .chain(clear.map(IntoElement::into_any_element))
@@ -167,7 +176,7 @@ impl RenderOnce for SearchField {
         let sizes = look().sizes;
         let field = div()
             .id(self.id.clone())
-            .aria_label(self.label)
+            .named(Role::Group, self.label)
             .w_full()
             .h(sizes.field)
             .pl(sizes.field_padding)
