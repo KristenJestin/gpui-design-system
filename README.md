@@ -511,6 +511,9 @@ roles, names, what is checked, pressed or selected, and the text of a field; it 
 the focus. It is not told what is expanded or that a button is disabled, and cannot set a field's
 text there: it types into the field that has the focus.
 
+While a client is attached, Shift+Tab stays on a text field that has the focus (GPUI knows a stop by its
+focus handle, which the field's node shares with its input); Tab goes on from it.
+
 What the application still says itself:
 
 - **A text field.** gpui-kit's `Input` and `Textarea` say nothing of themselves: give the element
