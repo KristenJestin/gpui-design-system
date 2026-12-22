@@ -27,6 +27,7 @@ use crate::rows::turning;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
@@ -105,7 +106,7 @@ impl RenderOnce for Disclosure {
             .flex()
             .items_center()
             .gap(space::XS)
-            .text_size(px(12.))
+            .text_in(FontRole::Ui, 12.)
             .child(chevron)
             .child(self.title);
         if let Some(summary) = self.summary {

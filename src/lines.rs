@@ -22,7 +22,7 @@ use crate::interact::{hoverable, selectable};
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{BODY, FontRole, Type, drawn_line, room, widened};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -98,7 +98,7 @@ impl RenderOnce for Chip {
         let content: Vec<AnyElement> = vec![
             div()
                 .flex_none()
-                .h(px(16.))
+                .h(px(drawn_line(FontRole::Mono, 11.5, 16.)))
                 .flex()
                 .items_center()
                 .child(icon(self.glyph).size(px(12.)).text_color(p.faint))
@@ -119,7 +119,7 @@ impl RenderOnce for Chip {
             .items_start()
             .gap(px(6.))
             .mono(11.5)
-            .line_height(px(16.));
+            .text_lines(FontRole::Mono, 11.5, 16.);
         if let Some(on_click) = self.on_click {
             chip = chip
                 .cursor_pointer()
@@ -197,7 +197,7 @@ impl RenderOnce for CardHead {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(px(13.5))
+                .text_in(FontRole::Title, 13.5)
                 .font_weight(FontWeight::SEMIBOLD)
                 .title_text()
                 .child(self.title.clone()),
@@ -219,7 +219,11 @@ impl RenderOnce for CardHead {
         div()
             .id(self.id)
             .named(Role::Group, self.title.clone())
-            .h(px(46.))
+            .h(room(
+                room(px(46.), FontRole::Title, 13.5),
+                FontRole::Mono,
+                11.5,
+            ))
             .flex_none()
             .pl(px(14.))
             .pr(px(6.))
@@ -315,10 +319,10 @@ impl RenderOnce for LabelledLine {
             .items_center()
             .gap(px(8.))
             .ui_text()
-            .text_size(px(12.5))
+            .text_in(FontRole::Ui, 12.5)
             .child(
                 div()
-                    .w(px(112.))
+                    .w(px(widened(112., FontRole::Ui, 12.5)))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -438,7 +442,7 @@ impl RenderOnce for FlatRow {
         let mut row = div()
             .id(self.id)
             .named(Role::ListItem, self.title.clone())
-            .h(px(40.))
+            .h(room(room(px(40.), FontRole::Ui, BODY), FontRole::Mono, 11.))
             .flex_none()
             .px(px(14.))
             .flex()
@@ -546,14 +550,14 @@ impl RenderOnce for FooterAction {
         let mut row = div()
             .id(self.id)
             .named(Role::Button, self.label.clone())
-            .h(px(40.))
+            .h(room(px(40.), FontRole::Ui, 13.))
             .flex_none()
             .px(px(14.))
             .flex()
             .items_center()
             .gap(px(6.))
             .ui_text()
-            .text_size(px(13.))
+            .text_in(FontRole::Ui, 13.)
             .when(!enabled, |d| d.opacity(0.5))
             .child(icon(Icon::Plus).size(px(12.)).text_color(p.faint))
             .child(self.label);

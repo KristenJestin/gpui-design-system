@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
     RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
     div, px,
 };
@@ -34,6 +34,7 @@ use crate::reveal::{Shown, changed, drive};
 use crate::select::{Select, SelectOption};
 use crate::space;
 use crate::theme::{Palette, palette};
+use crate::typography::{FontRole, Type as _, room, widened};
 
 /// The width of the model's select on a line of a card.
 const COMPACT: f32 = 300.;
@@ -309,6 +310,9 @@ impl RenderOnce for ModelChoice {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let id = self.id.clone();
+        // The field's words and its options' are not always in the same face.
+        let effort_width =
+            widened(EFFORT, FontRole::Ui, 13.).max(widened(EFFORT, FontRole::Control, 13.));
         let mut models = self.models.clone();
         // A model chosen that is not offered (written by hand, or of a provider not ready) is
         // still shown.
@@ -426,7 +430,7 @@ impl RenderOnce for ModelChoice {
             }),
             effort_at,
         )
-        .width(px(EFFORT))
+        .width(px(effort_width))
         .disabled(self.disabled)
         .on_choose({
             // The model that applies with the effort it proposes is no choice at all.
@@ -451,7 +455,7 @@ impl RenderOnce for ModelChoice {
             .px(space::SM)
             .py(space::XS)
             .surface(Surface::new(px(6.)).fill(p.card2))
-            .text_size(px(11.5))
+            .text_in(FontRole::Ui, 11.5)
             .text_color(p.mute)
             .child("picked")
             .test_support();
@@ -469,7 +473,7 @@ impl RenderOnce for ModelChoice {
             .child(beside(
                 part(&id, "effort-block"),
                 has_efforts,
-                EFFORT,
+                effort_width,
                 effort.into_any_element(),
                 window,
                 cx,
@@ -477,7 +481,7 @@ impl RenderOnce for ModelChoice {
             .child(beside(
                 part(&id, "picked"),
                 self.picked,
-                MARK,
+                widened(MARK, FontRole::Ui, 11.5),
                 mark.into_any_element(),
                 window,
                 cx,
@@ -487,7 +491,7 @@ impl RenderOnce for ModelChoice {
                 .id(ElementId::Name(part(&id, "cost")))
                 .says(cost.clone())
                 .pt(space::SM)
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .text_color(p.faint)
                 .child(cost)
                 .test_support()
@@ -515,7 +519,7 @@ impl RenderOnce for ModelChoice {
                     div()
                         .id(ElementId::Name(part(&id, "label")))
                         .says(self.label.clone())
-                        .text_size(px(13.))
+                        .text_in(FontRole::Ui, 13.)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
                         .child(self.label.clone())
@@ -525,7 +529,7 @@ impl RenderOnce for ModelChoice {
                     div()
                         .id(ElementId::Name(part(&id, "hint")))
                         .says(hint.clone())
-                        .text_size(px(12.))
+                        .text_in(FontRole::Ui, 12.)
                         .text_color(p.faint)
                         .child(hint)
                         .test_support()
@@ -653,6 +657,11 @@ fn sideways(
         .into_any_element()
 }
 
+/// The height of an entry of the menu.
+fn row_height() -> Pixels {
+    room(px(ROW), FontRole::Ui, 13.)
+}
+
 /// A title above a column of the menu.
 fn section(id: SharedString, title: &str, p: &Palette) -> AnyElement {
     div()
@@ -662,7 +671,7 @@ fn section(id: SharedString, title: &str, p: &Palette) -> AnyElement {
         .pt(px(6.))
         .pb(px(4.))
         .px(px(10.))
-        .text_size(px(11.5))
+        .text_in(FontRole::Ui, 11.5)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.faint)
         .child(title.to_owned())
@@ -691,12 +700,12 @@ fn entry(
         .toggled(chosen)
         .relative()
         .flex_none()
-        .h(px(ROW))
+        .h(row_height())
         .pl(px(30.))
         .pr(px(10.))
         .flex()
         .items_center()
-        .text_size(px(13.))
+        .text_in(FontRole::Ui, 13.)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
@@ -718,7 +727,7 @@ fn entry(
                 div()
                     .absolute()
                     .left(px(10.))
-                    .top(px(9.))
+                    .top((row_height() - px(12.)) / 2.)
                     .opacity(on)
                     .child(icon(Icon::Check).size(px(12.)).text_color(p.text)),
             )
@@ -820,7 +829,7 @@ impl RenderOnce for ModelPicker {
         };
         let body = |entries: Vec<AnyElement>| {
             div()
-                .min_h(px(ROW * rows as f32))
+                .min_h(row_height() * rows as f32)
                 .flex()
                 .flex_col()
                 .children(entries)

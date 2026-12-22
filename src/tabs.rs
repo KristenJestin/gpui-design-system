@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gpui_kit::{
     AnyElement, App, ElementId, Font, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div,
-    font, px,
+    px,
 };
 
 use crate::a11y::Says as _;
@@ -23,7 +23,7 @@ use crate::look::{Shaped as _, Side, Surface, Which, look};
 use crate::motion::{Motion, PANEL, SWAP_FROM};
 use crate::reveal::changed;
 use crate::theme::palette;
-use crate::typography::{MONO, Type, control_font};
+use crate::typography::{FontRole, Type, control_font, drawn, mono_font};
 
 /// What a counted tab remembers between frames: the count it last said (it keeps saying it while
 /// it leaves) and how present it is, 0 to 1.
@@ -34,8 +34,8 @@ struct Counted {
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
-const TEXT: f32 = 12.5;
-const COUNT: f32 = 11.;
+pub(crate) const TEXT: f32 = 12.5;
+pub(crate) const COUNT: f32 = 11.;
 /// Between a tab's name and its count, once the count has arrived.
 const GAP: f32 = 6.;
 const BAR: f32 = 2.;
@@ -177,7 +177,7 @@ impl RenderOnce for Tabs {
                     let id =
                         ElementId::Name(format!("{}-{}-count", id_text(&self.id), tab.key).into());
                     Count {
-                        width: width_of(&text, font(MONO), COUNT, window),
+                        width: width_of(&text, mono_font(), drawn(FontRole::Mono, COUNT), window),
                         fade: changed(&id, &text, window, cx),
                         id,
                         text,
@@ -196,7 +196,8 @@ impl RenderOnce for Tabs {
                 let count = count
                     .as_ref()
                     .map_or(0., |count| (GAP + count.width) * count.presence);
-                (width_of(&tab.label, control_font(), TEXT, window) + count + 2. * pad).ceil()
+                let text = drawn(FontRole::Control, TEXT);
+                (width_of(&tab.label, control_font(), text, window) + count + 2. * pad).ceil()
             })
             .collect();
         let lefts: Vec<f32> = widths
@@ -237,7 +238,7 @@ impl RenderOnce for Tabs {
                     std::iter::once(tab.label.clone().into_any_element())
                         .chain(count.map(|count| {
                             // It grows from `SWAP_FROM` of its size, and takes its place and its gap as
-                            // it does.
+                            // it does. In a face with a pixel grid it keeps to its multiples.
                             let scale = SWAP_FROM + (1. - SWAP_FROM) * count.presence;
                             div()
                                 .id(count.id)
@@ -268,7 +269,7 @@ impl RenderOnce for Tabs {
                     .whitespace_nowrap()
                     .ui_face()
                     .control_face()
-                    .text_size(px(TEXT));
+                    .text_in(FontRole::Control, TEXT);
                 if index != chosen
                     && let Some(on_choose) = on_choose
                 {

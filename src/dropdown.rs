@@ -27,7 +27,7 @@ use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL, RISE};
 use crate::reveal::changed;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, room};
 
 /// The height of a picker's button, on the look's grid: the list opens this far below its top.
 const TRIGGER: f32 = 28.;
@@ -196,7 +196,11 @@ impl RenderOnce for Dropdown {
             ])
             .collect();
         let look = look();
-        let trigger = look.snap(px(TRIGGER));
+        let (role, text) = match self.mono {
+            true => (FontRole::Mono, 12.),
+            false => (FontRole::Control, 12.5),
+        };
+        let trigger = room(look.snap(px(TRIGGER)), role, text);
         let button = div()
             .id(self.id.clone())
             .named(Role::Button, self.label.clone())
@@ -206,8 +210,8 @@ impl RenderOnce for Dropdown {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(12.5))
             .control_face()
+            .text_in(FontRole::Control, 12.5)
             .when(self.strong, |d| d.medium())
             .when(self.mono, |d| d.mono(12.))
             .when_some(toggle, |d, toggle| {
@@ -754,7 +758,7 @@ impl RenderOnce for MenuItem {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(px(11.5))
+                        .text_in(FontRole::Ui, 11.5)
                         .text_color(p.faint)
                         .child(detail)
                         .test_support(),
@@ -805,7 +809,7 @@ impl RenderOnce for MenuItem {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(13.))
+            .text_in(FontRole::Ui, 13.)
             .when_some(self.on_click, |d, f| {
                 d.cursor_pointer()
                     .clicked(window, move |_, window, cx| f(window, cx))

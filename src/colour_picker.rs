@@ -34,6 +34,7 @@ use crate::interact::{fade, hoverable};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 pub(crate) type OnPick = Rc<dyn Fn(Hsla, &mut Window, &mut App) + 'static>;
 
@@ -638,7 +639,7 @@ impl RenderOnce for ColourPicker {
                 .px(sizes.field_padding)
                 .flex()
                 .items_center()
-                .text_size(px(13.))
+                .text_in(FontRole::Ui, 13.)
                 .text_color(p.text),
             move |d, hover| {
                 d.surface(Surface::new(px(8.)).fill(p.field).line(mix(

@@ -60,6 +60,7 @@ use crate::interact::{hoverable, pressable};
 use crate::look::{Shaped as _, Surface};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::typography::{BODY, FontRole, room};
 
 /// How a token is drawn: an optional glyph, its label, an optional detail in the faint ink
 /// (`Image 1` with a picture's glyph and `photo.png · 2 MB`, `/name` with a command's).
@@ -1094,6 +1095,7 @@ impl RenderOnce for TokenText {
         });
         let mut lines: Vec<Vec<AnyElement>> = vec![Vec::new()];
         let mut tokens: u64 = 0;
+        let tall = room(px(LINE), FontRole::Ui, BODY);
         for piece in self.pieces {
             match piece {
                 Piece::Text(text) => {
@@ -1106,7 +1108,7 @@ impl RenderOnce for TokenText {
                         // the text.
                         words.extend(words_of(line).map(|word| {
                             div()
-                                .min_h(px(LINE))
+                                .min_h(tall)
                                 .max_w_full()
                                 .flex()
                                 .items_center()
@@ -1118,7 +1120,7 @@ impl RenderOnce for TokenText {
                 Piece::Token(token) => {
                     let id = ElementId::NamedInteger(format!("{}-token", self.id).into(), tokens);
                     tokens += 1;
-                    let (chip, content) = chip(id, &token.look, 1.0, px(LINE - 2.), cx);
+                    let (chip, content) = chip(id, &token.look, 1.0, tall - px(2.), cx);
                     let element = match &self.on_click {
                         Some(on_click) => {
                             let on_click = on_click.clone();
@@ -1146,7 +1148,7 @@ impl RenderOnce for TokenText {
                     };
                     lines.last_mut().expect("a line").push(
                         div()
-                            .h(px(LINE))
+                            .h(tall)
                             .flex()
                             .items_center()
                             .child(element)
@@ -1162,7 +1164,7 @@ impl RenderOnce for TokenText {
             .flex_col()
             .children(lines.into_iter().map(|line| {
                 div()
-                    .min_h(px(LINE))
+                    .min_h(tall)
                     .flex()
                     .flex_wrap()
                     .items_center()

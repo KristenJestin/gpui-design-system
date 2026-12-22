@@ -30,7 +30,7 @@ use crate::motion::{HOVER, Motion, PANEL};
 use crate::reveal::{Shown, changed, drive};
 use crate::tag::Tag;
 use crate::theme::{palette, radius};
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, room};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type Decorate = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div> + 'static>;
@@ -62,8 +62,11 @@ pub struct TreeRow {
     on_toggle: Option<OnClick>,
 }
 
-/// The height of a tree row that holds a second line.
+/// The height of a tree row that holds a second line. The row is taller when a pixel grid makes
+/// its lines too tall for it ([`Typeset::grid`](crate::Typeset::grid)).
 pub const TWO_LINES: f32 = 40.;
+/// The title's line in such a row.
+const TITLE_LINE: f32 = 18.;
 
 /// The element id of a row's chevron, which folds and unfolds the level below.
 pub fn toggle_id(row: impl Into<ElementId>) -> ElementId {
@@ -230,6 +233,10 @@ impl RenderOnce for TreeRow {
             .expanded
             .map(|open| turning(self.id.clone(), open, window, cx));
 
+        let text = if top { 13.5 } else { 13. };
+        // A line of the row holds the title, or a word in the mono face (`meta`).
+        let holds = |height: f32| room(room(px(height), FontRole::Ui, text), FontRole::Mono, 11.);
+        let title_line = holds(TITLE_LINE);
         let mut row = div()
             .id(self.id.clone())
             .named(Role::TreeItem, self.title.clone())
@@ -239,16 +246,16 @@ impl RenderOnce for TreeRow {
             .flex()
             .items_center()
             .gap(px(if top { 8. } else { 7. }))
-            .h(px(match (top, self.second.is_some()) {
-                (true, _) => 32.,
-                (false, false) => 28.,
-                (false, true) => TWO_LINES,
-            }))
+            .h(match (top, self.second.is_some()) {
+                (true, _) => holds(32.),
+                (false, false) => holds(28.),
+                (false, true) => title_line + holds(TWO_LINES - TITLE_LINE),
+            })
             .px(px(8.))
             .surface(Surface::new(radius::ROW).fill(background))
             .text_color(ink)
             .ui_text()
-            .text_size(px(if top { 13.5 } else { 13. }))
+            .text_in(FontRole::Ui, text)
             .when(top, |d| d.font_weight(FontWeight::MEDIUM))
             .when(self.expanded.is_some(), |d| {
                 d.aria_expanded(self.expanded == Some(true))
@@ -381,7 +388,7 @@ impl RenderOnce for TreeRow {
                             .flex()
                             .items_center()
                             .gap(px(7.))
-                            .h(px(18.))
+                            .h(title_line)
                             .child(title)
                             .children(trailing)
                             .children(actions)
@@ -1053,7 +1060,7 @@ impl RenderOnce for ListRow {
                     let said = div()
                         .id(ElementId::Name(format!("{}-line", self.id).into()))
                         .says(line.clone())
-                        .text_size(px(12.5))
+                        .text_in(FontRole::Ui, 12.5)
                         .when(mono_line, |d| d.mono(12.))
                         .text_color(p.mute)
                         .overflow_hidden()

@@ -29,7 +29,7 @@ use crate::a11y::Says as _;
 use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{COVER, HOVER, ease_out_cubic};
 use crate::theme::{Palette, palette, radius};
-use crate::typography::Type as _;
+use crate::typography::{FontRole, Type as _};
 
 /// The height of the drawing.
 const HEIGHT: f32 = 220.;
@@ -317,7 +317,7 @@ impl RenderOnce for Chart {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_in(FontRole::Ui, 12.)
                     .text_color(p.mute)
                     .child(
                         div()
@@ -386,7 +386,7 @@ impl RenderOnce for ChartTable {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .text_color(if head { p.mute } else { p.text });
             let cell = match column {
                 0 => cell,

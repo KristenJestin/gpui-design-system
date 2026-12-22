@@ -48,7 +48,7 @@ use crate::motion::{ENTER, HOVER, Motion};
 use crate::reveal::{Shown, drive, presence};
 use crate::search_field::SearchField;
 use crate::theme::palette;
-use crate::typography::Type as _;
+use crate::typography::{FontRole, Type as _, room};
 
 type OnRemove = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type OnChange = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>;
@@ -130,7 +130,11 @@ impl RenderOnce for RemovableChip {
         let p = palette(cx);
         let look = look();
         // The button keeps its whole height inside the border.
-        let height = look.sizes.icon_button + look.border * 2.;
+        let height = room(
+            room(look.sizes.icon_button, FontRole::Mono, 12.),
+            FontRole::Ui,
+            11.,
+        ) + look.border * 2.;
         let accessible: SharedString = match &self.detail {
             Some(detail) => format!("{} {detail}", self.label).into(),
             None => self.label.clone(),
@@ -154,7 +158,7 @@ impl RenderOnce for RemovableChip {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(11.))
+                    .text_in(FontRole::Ui, 11.)
                     .text_color(p.faint)
                     .child(detail)
             }));
@@ -493,8 +497,7 @@ impl RenderOnce for ChipPicker {
             .flex()
             .items_baseline()
             .gap(px(8.))
-            .text_size(px(12.5))
-            .line_height(px(18.))
+            .text_lines(FontRole::Ui, 12.5, 18.)
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
             .child(self.label.clone())
@@ -509,7 +512,7 @@ impl RenderOnce for ChipPicker {
                 .id(part(&id, "none-text"))
                 .says("None")
                 .pb(px(8.))
-                .text_size(px(12.5))
+                .text_in(FontRole::Ui, 12.5)
                 .text_color(p.faint)
                 .child("None")
                 .test_support(),
@@ -565,7 +568,7 @@ impl RenderOnce for ChipPicker {
                         .id(part(&id, "empty"))
                         .says(words)
                         .p(px(10.))
-                        .text_size(px(12.5))
+                        .text_in(FontRole::Ui, 12.5)
                         .text_color(p.faint)
                         .child(words)
                         .test_support()

@@ -11,9 +11,9 @@
 
 use gpui_design_system::{
     Badge, Block, Button, Card, CheckState, Checkbox, Confirm, Drawer, EmptyLine, Field,
-    FilterChip, FilterChips, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader, RadioChoices,
-    SearchField, Section, Segmented, Select, SelectOption, Subpage, Switch, Toast, ToastStack,
-    Tone, Type, follow_theme, icon, palette, space, text_input, toast,
+    FilterChip, FilterChips, FontRole, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader,
+    RadioChoices, SearchField, Section, Segmented, Select, SelectOption, Subpage, Switch, Toast,
+    ToastStack, Tone, Type, follow_theme, icon, palette, space, text_input, toast,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
@@ -110,7 +110,7 @@ impl Render for RunDetail {
             div()
                 .flex()
                 .gap(px(16.))
-                .text_size(px(12.5))
+                .text_in(FontRole::Ui, 12.5)
                 .child(div().w(px(96.)).text_color(p.faint).child(key))
                 .child(div().mono(12.).text_color(p.text).child(value))
         };
@@ -139,7 +139,7 @@ impl Render for RunDetail {
                             .child(div().mono(14.).medium().child("pnpm dev"))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_in(FontRole::Ui, 12.)
                                     .text_color(p.faint)
                                     .child("Task dev · running for 4m 12s"),
                             ),
@@ -301,7 +301,12 @@ impl Components {
 
     fn buttons(&self, cx: &App) -> gpui_kit::Div {
         let p = palette(cx);
-        let note = |text: &'static str| div().text_size(px(12.)).text_color(p.faint).child(text);
+        let note = |text: &'static str| {
+            div()
+                .text_in(FontRole::Ui, 12.)
+                .text_color(p.faint)
+                .child(text)
+        };
         Self::tile("Buttons", cx)
             .child(
                 Self::kind("primary", cx)
@@ -418,7 +423,7 @@ impl Components {
                 .items_center()
                 .gap(px(8.))
                 .min_h(px(26.))
-                .text_size(px(12.5))
+                .text_in(FontRole::Ui, 12.5)
                 .child(
                     div()
                         .w(px(112.))
@@ -484,7 +489,7 @@ impl Components {
                     ),
             )
             .child(
-                div().text_size(px(12.5)).text_color(p.mute).child(
+                div().text_in(FontRole::Ui, 12.5).text_color(p.mute).child(
                     "Three blocks given, one empty: a line only between the two that exist.",
                 ),
             )

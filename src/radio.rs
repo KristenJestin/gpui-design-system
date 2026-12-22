@@ -17,6 +17,7 @@ use crate::icons::{Icon, icon};
 use crate::interact::selectable;
 use crate::look::{Radius, Shaped as _, Surface};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _, lowered};
 
 /// The most kinds it offers: more is a [`Select`](crate::Select)'s.
 pub const MAX_RADIO_CHOICES: usize = 4;
@@ -144,8 +145,7 @@ impl RenderOnce for RadioChoices {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_lines(FontRole::Ui, 13., 20.)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .children(choice.leading.map(|glyph| {
@@ -157,15 +157,14 @@ impl RenderOnce for RadioChoices {
             let line = div()
                 .id(name(&choice.key, Some("line")))
                 .says(choice.line.clone())
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_lines(FontRole::Ui, 12., 17.)
                 .text_color(p.faint)
                 .child(choice.line.clone())
                 .test_support();
             let words = div().flex().flex_col().child(title).child(line);
             selectable(row, chosen, move |d, hover, on| {
                 let ring = div()
-                    .mt(px(2.))
+                    .mt(px(2. + lowered(FontRole::Ui, 13., 20.)))
                     .size(px(16.))
                     .flex_none()
                     .surface(Surface::full().line(mix(p.line2, p.acc, on)))

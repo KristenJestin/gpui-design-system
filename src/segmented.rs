@@ -22,14 +22,14 @@ use crate::interact::{fade, hoverable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::{Palette, palette};
-use crate::typography::{Type as _, control_font};
+use crate::typography::{FontRole, Type as _, control_font, drawn};
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
 /// The most choices it takes: more is a select's.
 pub const MAX_CHOICES: usize = 4;
 const INSET: f32 = 2.;
-const TEXT: f32 = 12.;
+pub(crate) const TEXT: f32 = 12.;
 /// How much of its opacity a segment that cannot be taken loses.
 const UNAVAILABLE: f32 = 0.6;
 
@@ -139,6 +139,7 @@ impl RenderOnce for Segmented {
         // Each segment is as wide as its words: the highlight slides from one place and width to
         // the other's.
         let face = control_font();
+        let text = px(drawn(FontRole::Control, TEXT));
         let widths: Vec<f32> = self
             .options
             .iter()
@@ -153,7 +154,7 @@ impl RenderOnce for Segmented {
                 };
                 let line = window
                     .text_system()
-                    .shape_line(words.clone(), px(TEXT), &[run], None);
+                    .shape_line(words.clone(), text, &[run], None);
                 (f32::from(line.width) + 2. * pad).ceil()
             })
             .collect();
@@ -206,7 +207,7 @@ impl RenderOnce for Segmented {
                     .whitespace_nowrap()
                     .corners(px(6.))
                     .control_face()
-                    .text_size(px(TEXT))
+                    .text_in(FontRole::Control, TEXT)
                     .child(words.clone());
                 let taken = unavailable == Some(index);
                 // Faded over HOVER as it becomes unavailable, and back: never at once.

@@ -454,7 +454,7 @@ impl Render for Menu {
             let item = match entry.switch {
                 Some(on) => item
                     .switch(on)
-                    .trailing(crate::switch::track(&entry.id, on, 0., window, cx)),
+                    .trailing(crate::switch::track(&entry.id, on, 0., 0., window, cx)),
                 None => item,
             };
             if entry.danger { item.danger() } else { item }.into_any_element()

@@ -20,6 +20,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::reveal::{changed, presence_of};
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::typography::{FontRole, Type as _};
 
 type OnClear = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -122,7 +123,7 @@ impl RenderOnce for Shown {
                 .items_center()
                 .gap(space::SM)
                 .surface(Surface::new(radius::LIST_ROW).fill(p.card2).line(p.line))
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .text_color(p.mute)
                 .child(
                     div()

@@ -15,6 +15,7 @@ use crate::interact::{fade, feel, wire};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _, lowered};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -70,12 +71,14 @@ fn part_of(id: &ElementId, name: &'static str) -> ElementId {
 
 /// A switch's track and knob alone, for a row that is the switch's whole hit area (an entry of a
 /// menu): the knob slides over [`PANEL`] to `on` and the colours fade along it, `hover` (0 to 1)
-/// warming the track as the pointer does a switch's own. The track is `<id>-track`, the knob
+/// warming the track as the pointer does a switch's own. It stands `lower` px lower than on a
+/// line of the kit's own size. The track is `<id>-track`, the knob
 /// `<id>-knob`.
 pub(crate) fn track(
     id: &ElementId,
     on: bool,
     hover: f32,
+    lower: f32,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -111,7 +114,7 @@ pub(crate) fn track(
         .id(part_of(id, "track"))
         .relative()
         .flex_none()
-        .mt(px(1.))
+        .mt(px(1. + lower))
         .w(px(30.))
         .h(px(18.))
         .surface(Surface::full().fill(track).line(border))
@@ -133,7 +136,8 @@ impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let (state, now) = feel(&self.id, window, cx);
-        let track = track(&self.id, self.on, now.hover, window, cx);
+        let lower = lowered(FontRole::Ui, 13., 20.);
+        let track = track(&self.id, self.on, now.hover, lower, window, cx);
         let part = |name: &'static str| part_of(&self.id, name);
         let words = div()
             .flex()
@@ -143,8 +147,7 @@ impl RenderOnce for Switch {
                 div()
                     .id(part("label"))
                     .says_again(self.label.clone())
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_lines(FontRole::Ui, 13., 20.)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .child(self.label.clone())
@@ -154,8 +157,7 @@ impl RenderOnce for Switch {
                 div()
                     .id(part("hint"))
                     .says(hint.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_lines(FontRole::Ui, 12., 17.)
                     .text_color(p.faint)
                     .child(hint)
                     .test_support()

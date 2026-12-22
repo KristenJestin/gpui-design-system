@@ -17,6 +17,7 @@ use gpui_kit::{
 
 use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
+use crate::look::fit;
 use crate::reveal::presence_of;
 use crate::space;
 use crate::theme::{Colours, palette};
@@ -138,7 +139,7 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
 
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        use crate::typography::Type as _;
+        use crate::typography::{FontRole, Type as _, drawn_line, room};
         let p = palette(cx);
         let name = self.label.clone();
         let text = tipped_when_cut(
@@ -160,8 +161,7 @@ impl RenderOnce for Field {
             .flex()
             .items_baseline()
             .gap(px(4.))
-            .text_size(px(12.5))
-            .line_height(px(18.))
+            .text_lines(FontRole::Ui, 12.5, 18.)
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
             .child(text)
@@ -180,7 +180,11 @@ impl RenderOnce for Field {
             .flex()
             .items_baseline()
             .gap(space::SM)
-            .h(px(18.))
+            .h(room(
+                fit(px(18.), drawn_line(FontRole::Ui, 12.5, 18.)),
+                FontRole::Mono,
+                11.,
+            ))
             .child(label)
             .children(
                 self.trailing
@@ -190,8 +194,7 @@ impl RenderOnce for Field {
             let line = div()
                 .id(part(&self.id, "hint"))
                 .says(hint.clone())
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_lines(FontRole::Ui, 12., 17.)
                 .text_color(p.faint);
             let line = if self.hint_mono { line.mono(12.) } else { line };
             line.child(hint).test_support()
@@ -201,8 +204,7 @@ impl RenderOnce for Field {
             div()
                 .id(error_id)
                 .named(Role::Alert, error.clone())
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_lines(FontRole::Ui, 12., 17.)
                 .text_color(p.fail)
                 .child(error)
                 .test_support()
@@ -217,8 +219,7 @@ impl RenderOnce for Field {
                 div()
                     .id(warning_id)
                     .named(Role::Status, warning.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_lines(FontRole::Ui, 12., 17.)
                     .text_color(p.wait)
                     .child(warning)
                     .test_support()

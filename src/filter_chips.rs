@@ -18,7 +18,7 @@ use crate::interact::{fade, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::HOVER;
 use crate::theme::palette;
-use crate::typography::Type as _;
+use crate::typography::{FontRole, Type as _};
 
 type OnChoose = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
@@ -114,7 +114,7 @@ impl RenderOnce for FilterChips {
                     .items_center()
                     .whitespace_nowrap()
                     .control_face()
-                    .text_size(px(11.5))
+                    .text_in(FontRole::Control, 11.5)
                     .cursor_pointer()
                     .clicked(window, move |_, window, cx| {
                         let to = if is_chosen { 0 } else { index };
