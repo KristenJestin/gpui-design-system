@@ -9,6 +9,14 @@
 //! active option, whose fill moves over [`HOVER`], and keep it in view; Enter picks it. A closed
 //! select with the focus opens on an arrow or Enter.
 //!
+//! A list too long to look through is searched ([`Select::searchable`]): the kit's
+//! [`SearchField`] stands above the options, `<id>-search`, and has the caret as the list opens.
+//! What is typed is looked for in the options' titles and in their groups' names; what does not
+//! match folds away over [`PANEL`], its group's name too once none of the group is left, and
+//! unfolds as it comes back. The first match is the active one, the arrows go from match to
+//! match, and `<id>-no-match` says when there is none. The list keeps the height it opened with, so
+//! that it stays where it is. Escape clears the text, then closes the list.
+//!
 //! A compact select ([`Select::compact`]) is a pill 24 px high that shows the value alone, as a
 //! row of a list holds it: its fill and ink follow the option chosen, each option giving its
 //! [`Tone`], and move to the next one's over [`PANEL`] when the choice changes. Its list is the
@@ -23,22 +31,27 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, px,
+    AnyElement, App, AppContext as _, Bounds, ElementId, Entity, FocusHandle, Focusable as _,
+    FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas,
+    div, point, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::dropdown::{Align, Handler, Width, list_overlay};
+use crate::field::follow_theme;
+use crate::fuzzy;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
-use crate::reveal::changed;
+use crate::reveal::{changed, presence};
 use crate::scroll_area::ScrollArea;
+use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
 use crate::typography::Type as _;
 
@@ -49,6 +62,8 @@ const LIST_MAX: f32 = 8. * 30.;
 /// What the list's frame takes beside its options (its padding, its gaps to the field, its border)
 /// and the margin it keeps from the window's edge.
 const LIST_FRAME: f32 = 24.;
+/// The space between the search field of a list and its options.
+const SEARCH_GAP: f32 = 4.;
 
 /// How the pill of a compact select is drawn for the option chosen: a fill, an ink and a border,
 /// all read from the palette of now so that they follow the theme.
@@ -209,10 +224,24 @@ struct Open {
     scroll: ScrollHandle,
     /// The list has just opened and is to be scrolled to the chosen option.
     reveal: bool,
+    /// The text of a searchable list, what it said in the last frame, and the tallest the options
+    /// have been since the list opened.
+    search: Option<Entity<InputState>>,
+    query: SharedString,
+    tall: Pixels,
     /// A compact select's pill: where its colours came from, the tone they go to and how far.
     from: Shades,
     to: Tone,
     tone: Motion,
+}
+
+impl Open {
+    /// Whether the caret is in the list's search field.
+    fn searching(&self, window: &Window, cx: &App) -> bool {
+        self.search
+            .as_ref()
+            .is_some_and(|input| input.focus_handle(cx).is_focused(window))
+    }
 }
 
 #[derive(IntoElement)]
@@ -224,6 +253,7 @@ pub struct Select {
     compact: bool,
     width: Option<Pixels>,
     disabled: bool,
+    searchable: Option<SharedString>,
     on_choose: Option<OnChoose>,
 }
 
@@ -243,6 +273,7 @@ impl Select {
             compact: false,
             width: None,
             disabled: false,
+            searchable: None,
             on_choose: None,
         }
     }
@@ -275,6 +306,13 @@ impl Select {
         self
     }
 
+    /// A search field above the options, for a list too long to look through; `label` says what it
+    /// searches ("Search countries").
+    pub fn searchable(mut self, label: impl Into<SharedString>) -> Self {
+        self.searchable = Some(label.into());
+        self
+    }
+
     /// Called with the index of the option picked, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Rc::new(f));
@@ -297,7 +335,8 @@ impl RenderOnce for Select {
             .get(self.chosen)
             .and_then(|option| option.tone)
             .unwrap_or(Tone::Outline);
-        let state = window.use_keyed_state(part(&self.id, "open"), cx, |_, cx| Open {
+        let searchable = self.searchable.is_some();
+        let state = window.use_keyed_state(part(&self.id, "open"), cx, |window, cx| Open {
             open: false,
             fade: Motion::settled(0.0),
             field: Rc::new(Cell::new(Bounds::default())),
@@ -305,6 +344,15 @@ impl RenderOnce for Select {
             active: 0,
             scroll: ScrollHandle::new(),
             reveal: false,
+            search: searchable.then(|| {
+                cx.new(|cx| {
+                    let mut input = InputState::new(window, cx);
+                    follow_theme(&mut input, cx);
+                    input
+                })
+            }),
+            query: SharedString::default(),
+            tall: px(0.),
             from: Shades::of(want, &p),
             to: want,
             tone: Motion::settled(1.0),
@@ -327,15 +375,35 @@ impl RenderOnce for Select {
                 Some(index + *headers)
             })
             .collect();
-        let (open, motion, field_bounds, focus, marked, scroll, pill) =
+        let search = state.read(cx).search.clone();
+        let query = search
+            .as_ref()
+            .map(|input| input.read(cx).value())
+            .unwrap_or_default();
+        let matches: Vec<bool> = self
+            .options
+            .iter()
+            .map(|option| {
+                let group = option.group.as_deref().unwrap_or_default();
+                search.is_none() || fuzzy::find(&query, &option.title, group).is_some()
+            })
+            .collect();
+        let (open, motion, field_bounds, focus, marked, scroll, tall, pill) =
             state.update(cx, |s, cx| {
                 if self.disabled {
                     s.open = false;
                     // A disabled select takes no focus, and one that had it gives it up.
-                    if s.focus.is_focused(window) {
+                    if s.focus.is_focused(window) || s.searching(window, cx) {
                         window.blur(cx);
                     }
                 }
+                // Another text: the list starts again from its first match.
+                if s.query != query {
+                    s.query = query.clone();
+                    s.active = matches.iter().position(|found| *found).unwrap_or(0);
+                    s.scroll.set_offset(point(px(0.), px(0.)));
+                }
+                s.tall = s.tall.max(s.scroll.bounds().size.height);
                 let (target, duration) = if s.open { (1.0, ENTER) } else { (0.0, HOVER) };
                 if s.fade.target() != target {
                     s.fade.animate(target, duration, now, reduce);
@@ -366,6 +434,7 @@ impl RenderOnce for Select {
                     s.focus.clone(),
                     s.active,
                     s.scroll.clone(),
+                    s.tall,
                     (pill, s.tone),
                 )
             });
@@ -387,6 +456,17 @@ impl RenderOnce for Select {
                         // and would scroll it from there.
                         s.scroll = ScrollHandle::new();
                         s.reveal = true;
+                        s.tall = px(0.);
+                        s.query = SharedString::default();
+                        match s.search.clone() {
+                            Some(input) => {
+                                input.update(cx, |input, cx| input.clean(window, cx));
+                                window.focus(&input.focus_handle(cx), cx);
+                            }
+                            None => window.focus(&s.focus, cx),
+                        }
+                    } else if s.searching(window, cx) {
+                        // The search field goes with the list: the arrows open it again.
                         window.focus(&s.focus, cx);
                     }
                 });
@@ -503,6 +583,7 @@ impl RenderOnce for Select {
         let root_id = part(&self.id, "root");
         crate::seen::note(&root_id, enabled);
         let (keys, key_choose, last) = (state.clone(), self.on_choose.clone(), self.options.len());
+        let found = matches.clone();
         let root = div()
             .id(root_id)
             .role(Role::Group)
@@ -514,19 +595,26 @@ impl RenderOnce for Select {
                     key @ ("down" | "up") if open && last > 0 => keys.update(cx, |s, cx| {
                         // The options may have become fewer since the arrows were last pressed.
                         let at = s.active.min(last - 1);
-                        s.active = if key == "down" {
-                            (at + 1).min(last - 1)
+                        let next = if key == "down" {
+                            (at + 1..last).find(|next| found[*next])
                         } else {
-                            at.saturating_sub(1)
+                            (0..at).rev().find(|next| found[*next])
                         };
+                        s.active = next.unwrap_or(at);
                         if let Some(&row) = rows.get(s.active) {
                             s.scroll.scroll_to_item(row);
                         }
                         cx.notify();
                     }),
+                    // The caret leaves with the list closed behind it, from the select's own place.
+                    "tab" if open && searchable => {
+                        close(false, window, cx);
+                        return;
+                    }
                     "enter" if open => {
                         let active = keys.read(cx).active;
-                        if active >= last {
+                        if !found.get(active).is_some_and(|found| *found) {
+                            cx.stop_propagation();
                             return;
                         }
                         close(false, window, cx);
@@ -555,7 +643,15 @@ impl RenderOnce for Select {
         }
         let on_choose = self.on_choose.clone();
         let mut groups = 0;
-        let items: Vec<AnyElement> = self
+        // What does not match what is typed folds away; without a search nothing ever does.
+        let folding = |name: String, shown: bool, row: AnyElement| match searchable {
+            true => div()
+                .flex_none()
+                .child(presence(part(&self.id, &name), shown, row))
+                .into_any_element(),
+            false => row,
+        };
+        let mut items: Vec<AnyElement> = self
             .options
             .iter()
             .enumerate()
@@ -568,7 +664,12 @@ impl RenderOnce for Select {
                     })
                     .map(|group| {
                         groups += 1;
-                        div()
+                        let shown = self.options[index..]
+                            .iter()
+                            .zip(&matches[index..])
+                            .take_while(|(option, _)| option.group.as_ref() == Some(&group))
+                            .any(|(_, found)| *found);
+                        let name = div()
                             .id(part(&self.id, &format!("group-{groups}")))
                             .says(group.clone())
                             .flex_none()
@@ -580,7 +681,8 @@ impl RenderOnce for Select {
                             .text_color(p.faint)
                             .child(group)
                             .test_support()
-                            .into_any_element()
+                            .into_any_element();
+                        folding(format!("group-{groups}-fold"), shown, name)
                     });
                 let is_chosen = index == self.chosen;
                 // The option the arrows are on: its fill moves over HOVER, as a hover's.
@@ -662,9 +764,23 @@ impl RenderOnce for Select {
                         )
                 })
                 .into_any_element();
+                let item = folding(format!("{}-fold", option.key), matches[index], item);
                 header.into_iter().chain([item])
             })
             .collect();
+        if searchable {
+            let none = div()
+                .id(part(&self.id, "no-match"))
+                .says("Nothing matches")
+                .p(px(10.))
+                .text_size(px(12.5))
+                .text_color(p.faint)
+                .child("Nothing matches")
+                .test_support()
+                .into_any_element();
+            let shown = !matches.contains(&true);
+            items.push(folding("no-match-fold".into(), shown, none));
+        }
         let dismiss: Option<Handler> = open.then(|| {
             let close = set_open.clone();
             Rc::new(move |window: &mut Window, cx: &mut App| close(false, window, cx)) as Handler
@@ -679,20 +795,40 @@ impl RenderOnce for Select {
         // than the larger of the two.
         let room = (window.viewport_size().height - field_bounds.bottom()).max(field_bounds.top())
             - px(LIST_FRAME);
-        let list = ScrollArea::new(
-            part(&self.id, "list"),
-            &scroll,
-            room.min(px(LIST_MAX)).max(px(30.)),
-        )
-        .role(Role::ListBox)
-        .children(items)
-        .into_any_element();
+        let search = search.zip(self.searchable).map(|(input, label)| {
+            div()
+                .flex_none()
+                .pb(px(SEARCH_GAP))
+                .child(
+                    SearchField::new(part(&self.id, "search"), &input, label.clone())
+                        .placeholder(label),
+                )
+                .into_any_element()
+        });
+        let room = match search {
+            Some(_) => room - sizes.field - px(SEARCH_GAP),
+            None => room,
+        };
+        let most = room.min(px(LIST_MAX)).max(px(30.));
+        let list = ScrollArea::new(part(&self.id, "list"), &scroll, most)
+            .role(Role::ListBox)
+            .children(items)
+            .into_any_element();
+        let list = match search {
+            // As tall as it opened, however few options are left.
+            Some(_) => div()
+                .flex_none()
+                .min_h(tall.min(most))
+                .child(list)
+                .into_any_element(),
+            None => list,
+        };
         root.child(list_overlay(
             &self.id,
             height,
             Align::Start,
             list_width,
-            vec![list],
+            search.into_iter().chain([list]).collect(),
             None,
             dismiss,
             t,

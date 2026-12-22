@@ -241,6 +241,19 @@ are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the cal
   Backspace in an empty field removes the last chip.
 - `MenuItem::marked(bool)` is the row the keys are on: its fill fades over `HOVER`.
 
+## A select whose list is searched
+
+`Select::new(id, options, chosen).searchable("Search countries")` is for a list too long to look
+through (`SelectOption::group(..)` names its groups). The open list has the kit's `SearchField` above
+the options, `<id>-search`, with the caret in it and nothing typed.
+
+- What is typed is looked for in each title and in its group's name (`fuzzy`): "berr" finds a group
+  "Berries" whole. The order and the groups stay; what does not match folds away over `PANEL`, a
+  group's name with the last of its options, and `<id>-no-match` says when nothing does.
+- The first match is the active one: the arrows go from match to match, Enter picks, Escape clears
+  the text, then closes the list. Closed, the select has the focus again.
+- The list keeps the height it opened with. The select makes and keeps the text itself.
+
 ## Quoting a passage: a floating action, a quote chip and a quote block
 
 `FloatingAction::new(id, label).leading(Icon).at(Option<Point>).on_click(f)` is a button that
