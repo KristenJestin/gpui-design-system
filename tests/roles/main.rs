@@ -22,8 +22,8 @@ use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Role, ScrollHandle, SharedString, Styled, Toggled, Window, div, hsla,
-    px,
+    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled, Toggled, Window, div, hsla, px,
 };
 
 /// What the page was told, in order.
