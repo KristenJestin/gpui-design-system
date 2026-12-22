@@ -74,7 +74,7 @@ impl Chip {
 }
 
 impl RenderOnce for Chip {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let label = match &self.faint {
             Some(faint) => format!("{} {faint}", self.text),
@@ -123,7 +123,7 @@ impl RenderOnce for Chip {
         if let Some(on_click) = self.on_click {
             chip = chip
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
         }
         if let Some(chosen) = self.chosen {
             return selectable(
@@ -331,7 +331,7 @@ impl RenderOnce for LabelledLine {
         if let Some(on_click) = self.on_click {
             line = line
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
         }
         hoverable(line, move |d, t| {
             let t = if clickable { t } else { 0.0 };
@@ -483,7 +483,9 @@ impl RenderOnce for FlatRow {
         if let Some(on_click) = self.on_click {
             row = row
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
+        } else {
+            row = row.idle(false);
         }
         let menu_open = self
             .more
@@ -538,13 +540,12 @@ impl FooterAction {
 }
 
 impl RenderOnce for FooterAction {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let enabled = self.enabled;
         let mut row = div()
             .id(self.id)
             .named(Role::Button, self.label.clone())
-            .unavailable(!enabled)
             .h(px(40.))
             .flex_none()
             .px(px(14.))
@@ -559,7 +560,9 @@ impl RenderOnce for FooterAction {
         if let Some(on_click) = self.on_click.filter(|_| enabled) {
             row = row
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
+        } else {
+            row = row.idle(!enabled);
         }
         hoverable(row, move |d, t| {
             let t = if enabled { t } else { 0.0 };

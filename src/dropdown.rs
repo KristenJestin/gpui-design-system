@@ -211,10 +211,8 @@ impl RenderOnce for Dropdown {
             .when(self.strong, |d| d.medium())
             .when(self.mono, |d| d.mono(12.))
             .when_some(toggle, |d, toggle| {
-                let turn = toggle.clone();
-                d.unfolds(self.open, move |window, cx| turn(window, cx))
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| toggle(window, cx))
+                d.cursor_pointer()
+                    .unfolds(window, self.open, move |window, cx| toggle(window, cx))
             });
         let (open, ink) = (self.open, if self.strong { p.text } else { p.mute });
         let button = hoverable(button, move |d, t| {
@@ -800,7 +798,6 @@ impl RenderOnce for MenuItem {
             .aria_selected(self.selected || self.marked)
             .when_some(on, |d, on| d.toggled(on))
             .when_some(described, |d, text| d.aria_description(text))
-            .unavailable(!active)
             .flex_none()
             .min_h(px(30.))
             .px(px(10.))
@@ -811,8 +808,9 @@ impl RenderOnce for MenuItem {
             .text_size(px(13.))
             .when_some(self.on_click, |d, f| {
                 d.cursor_pointer()
-                    .on_click(move |_, window, cx| f(window, cx))
-            });
+                    .clicked(window, move |_, window, cx| f(window, cx))
+            })
+            .when(!active, |d| d.idle(true));
         hoverable(item, move |d, t| {
             let t = if selected { 1.0 } else { t.max(marked) };
             let fill = if selected { p.sel } else { hover_bg.opacity(t) };

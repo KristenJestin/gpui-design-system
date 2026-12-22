@@ -105,7 +105,7 @@ impl RadioChoices {
 }
 
 impl RenderOnce for RadioChoices {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let name = |key: &SharedString, part: Option<&str>| {
             let text = match part {
@@ -136,7 +136,9 @@ impl RenderOnce for RadioChoices {
             if !chosen && let Some(on_choose) = self.on_choose.clone() {
                 row = row
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| on_choose(index, window, cx));
+                    .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+            } else {
+                row = row.idle(false);
             }
             let title = div()
                 .flex()

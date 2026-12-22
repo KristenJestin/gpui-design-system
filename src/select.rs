@@ -450,7 +450,6 @@ impl RenderOnce for Select {
             .aria_expanded(open)
             // The select's root holds the focus: a client is told it is on the field.
             .when(focus.is_focused(window), |d| d.aria_active_descendant())
-            .unavailable(self.disabled)
             .relative()
             .h(px(height))
             .px(if compact {
@@ -475,12 +474,13 @@ impl RenderOnce for Select {
         if enabled < 1.0 {
             field = field.opacity(0.35 + 0.65 * enabled);
         }
-        if !self.disabled {
-            let (toggle, turn) = (set_open.clone(), set_open.clone());
+        if self.disabled {
+            field = field.idle(true);
+        } else {
+            let toggle = set_open.clone();
             field = field
-                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
-                .on_click(move |_, window, cx| toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| toggle(!open, window, cx));
         }
         let line = if compact { pill.line } else { p.field_line };
         if compact {
@@ -595,7 +595,10 @@ impl RenderOnce for Select {
                 let item = div()
                     .id(part(&self.id, &option.key))
                     .named(Role::ListBoxOption, option.title.clone())
-                    .aria_selected(is_chosen)
+                    // The arrows' option is the selected one too, as in a menu; the chosen one is
+                    // the one that is checked.
+                    .aria_selected(is_chosen || (open && index == marked))
+                    .toggled(is_chosen)
                     .relative()
                     .flex_none()
                     .min_h(px(30.))
@@ -606,7 +609,7 @@ impl RenderOnce for Select {
                     .flex_col()
                     .justify_center()
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| {
+                    .clicked(window, move |_, window, cx| {
                         pick(false, window, cx);
                         if !is_chosen && let Some(on_choose) = &on_choose {
                             on_choose(index, window, cx);

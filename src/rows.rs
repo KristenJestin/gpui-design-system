@@ -264,7 +264,13 @@ impl RenderOnce for TreeRow {
             && self.expanded.is_some()
             && let Some(turn) = on_toggle.clone()
         {
-            row = row.unfolds(open, move |window, cx| turn(&by_client(), window, cx));
+            row = row.folds(window, open, move |window, cx| {
+                turn(
+                    &ClickEvent::Keyboard(KeyboardClickEvent::default()),
+                    window,
+                    cx,
+                )
+            });
         }
         let mut fold = None;
         if let Some(turn) = chevron_turn.filter(|_| top || self.upward || folds) {
@@ -295,7 +301,7 @@ impl RenderOnce for TreeRow {
                         d.named(Role::Button, format!("{does} {}", self.title))
                             .aria_expanded(open)
                             .cursor_pointer()
-                            .on_click(move |event, window, cx| {
+                            .clicked(window, move |event, window, cx| {
                                 cx.stop_propagation();
                                 on_toggle(event, window, cx);
                             })
@@ -337,7 +343,9 @@ impl RenderOnce for TreeRow {
             .map(|trailing| div().flex_none().flex().items_center().child(trailing));
         let actions = self.actions.and_then(|(actions, keep)| {
             let t = if keep { 1.0 } else { now.hover };
-            (t > 0.0).then(|| {
+            // Drawn only under the pointer, which a client has not: it is told them all the
+            // same, in no room and out of the pointer's way until then.
+            (t > 0.0 || window.is_a11y_active()).then(|| {
                 div()
                     .id(ElementId::NamedChild(
                         std::sync::Arc::new(self.id.clone()),
@@ -348,6 +356,9 @@ impl RenderOnce for TreeRow {
                     .items_center()
                     .w(px(24. * t))
                     .opacity(t)
+                    .when(t == 0.0, |d| {
+                        d.absolute().top_0().right_0().overflow_hidden()
+                    })
                     // What the row offers is not a click on the row.
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(actions)
@@ -380,7 +391,9 @@ impl RenderOnce for TreeRow {
             ),
         };
         if let Some(on_click) = self.on_click {
-            row = row.cursor_pointer().on_click(on_click);
+            row = row.cursor_pointer().clicked(window, on_click);
+        } else {
+            row = row.idle(false);
         }
         let row = wire(row, state, false).test_support();
         match &menu {
@@ -388,11 +401,6 @@ impl RenderOnce for TreeRow {
             None => row,
         }
     }
-}
-
-/// The click of an accessibility client that folds or unfolds a row: it has no pointer.
-fn by_client() -> ClickEvent {
-    ClickEvent::Keyboard(KeyboardClickEvent::default())
 }
 
 /// How far a chevron has turned from open (0) to folded (1), turning over [`PANEL`] when `open`
@@ -1079,7 +1087,9 @@ impl RenderOnce for ListRow {
             })
             .children(actions);
         if let Some(on_click) = self.on_click {
-            row = row.cursor_pointer().on_click(on_click);
+            row = row.cursor_pointer().clicked(window, on_click);
+        } else if self.decorate.is_none() {
+            row = row.idle(false);
         }
         if let Some(decorate) = self.decorate {
             row = decorate(row);

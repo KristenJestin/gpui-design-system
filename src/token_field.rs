@@ -902,7 +902,15 @@ fn field_chip(
             n => format!("{}-{token_id}-remove-{n}", field_id(field, cx)),
         };
         let id = ElementId::Name(name.into());
-        content.push(remove_button(id, &look, ink, field.clone(), serial, cx));
+        content.push(remove_button(
+            id,
+            &look,
+            ink,
+            field.clone(),
+            serial,
+            window,
+            cx,
+        ));
     }
     // Never wider than the field: the detail is cut first, the remove button stays.
     let chip = chip
@@ -953,6 +961,7 @@ fn remove_button(
     ink: f32,
     field: WeakEntity<TokenField>,
     serial: u64,
+    window: &mut Window,
     cx: &App,
 ) -> AnyElement {
     let p = palette(cx);
@@ -969,7 +978,7 @@ fn remove_button(
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation()
         })
-        .on_click(move |_, window, cx| {
+        .clicked(window, move |_, window, cx| {
             cx.stop_propagation();
             field
                 .update(cx, |field, cx| field.remove_copy(serial, window, cx))
@@ -1117,7 +1126,9 @@ impl RenderOnce for TokenText {
                             let chip = chip
                                 .named(Role::Button, token.look.label.clone())
                                 .cursor_pointer()
-                                .on_click(move |_, window, cx| on_click(&clicked, window, cx));
+                                .clicked(window, move |_, window, cx| {
+                                    on_click(&clicked, window, cx)
+                                });
                             pressable(chip, move |chip, hover, _| {
                                 chip.surface(
                                     Surface::new(CORNER)

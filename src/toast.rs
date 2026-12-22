@@ -19,7 +19,7 @@ use gpui_kit::{
     TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
-use crate::a11y::Says as _;
+use crate::a11y::{OVER_DIALOGS, Says as _};
 use crate::button::{Button, ButtonKind};
 use crate::color::mix;
 use crate::cut::quoted;
@@ -505,7 +505,10 @@ impl ToastStack {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| this.dismiss(number, cx)));
+            .clicked(
+                window,
+                cx.listener(move |this, _, _, cx| this.dismiss(number, cx)),
+            );
         let dismiss = hoverable(dismiss, move |d, t| {
             let ink = mix(p.mute, p.text, t);
             d.surface(Surface::new(px(7.)).fill(p.hover.opacity(t)))
@@ -572,7 +575,7 @@ impl ToastStack {
                         .items_start()
                         .gap(px(10.))
                         .cursor_pointer()
-                        .on_click(move |_, window, cx| {
+                        .clicked(window, move |_, window, cx| {
                             run(window, cx);
                             this.update(cx, |this, cx| this.dismiss(number, cx)).ok();
                         })
@@ -625,7 +628,8 @@ impl Render for ToastStack {
                 Item::new(
                     ElementId::Name(format!("toast-item-{number}").into()),
                     placement,
-                    self.card(number, &toast, window, cx),
+                    // Its place in the window, for a client: over an open dialog.
+                    window.with_id(OVER_DIALOGS, |window| self.card(number, &toast, window, cx)),
                 )
                 .rising()
                 .gap(px(GAP))
@@ -645,6 +649,7 @@ impl Render for ToastStack {
                     .pb(px(EDGE))
                     .child(
                         div()
+                            .id(OVER_DIALOGS)
                             .w(px(WIDTH))
                             .flex()
                             .flex_col()

@@ -154,11 +154,9 @@ impl RenderOnce for QuoteChip {
             .gap(space::SM)
             .text_size(px(12.5));
         if let Some(on_toggle) = self.on_toggle {
-            let turn = on_toggle.clone();
             line = line
-                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| on_toggle(!open, window, cx));
         }
         let note = line_id.clone();
         let line = hoverable(line, move |d, t| {
@@ -231,7 +229,7 @@ impl QuoteBlock {
 }
 
 impl RenderOnce for QuoteBlock {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let clickable = self.on_click.is_some();
         let label = match &self.label {
@@ -262,7 +260,7 @@ impl RenderOnce for QuoteBlock {
         if let Some(on_click) = self.on_click {
             block = block
                 .cursor_pointer()
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .clicked(window, move |event, window, cx| on_click(event, window, cx));
         }
         let note = self.id.clone();
         hoverable(block, move |d, t| {

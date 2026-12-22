@@ -20,7 +20,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
-use crate::a11y::Says as _;
+use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
 use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at};
 use crate::icons::Icon;
@@ -98,12 +98,15 @@ where
 {
     let focus = row_focus(menu, window, cx);
     let (pointer, key, client) = (menu.clone(), menu.clone(), menu.clone());
+    let row = asked_where_placed(
+        row,
+        window,
+        AccessibleAction::ShowContextMenu,
+        move |_, window, cx| client.update(cx, |menu, cx| menu.open_at(None, window, cx)),
+    );
     row.relative()
         .track_focus(&focus)
         .aria_description(MENU_HINT)
-        .on_a11y_action(AccessibleAction::ShowContextMenu, move |_, window, cx| {
-            client.update(cx, |menu, cx| menu.open_at(None, window, cx));
-        })
         // A press does not take the focus: the Tab key does, and what the click opens may.
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {

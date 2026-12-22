@@ -116,7 +116,7 @@ impl RenderOnce for FilterChips {
                     .control_face()
                     .text_size(px(11.5))
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| {
+                    .clicked(window, move |_, window, cx| {
                         let to = if is_chosen { 0 } else { index };
                         if to != chosen
                             && let Some(on_choose) = &on_choose

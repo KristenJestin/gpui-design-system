@@ -153,7 +153,9 @@ impl RenderOnce for ChoiceRow {
         if let Some(on_click) = self.on_click.clone() {
             row = row
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_click(window, cx));
+                .clicked(window, move |_, window, cx| on_click(window, cx));
+        } else {
+            row = row.idle(false);
         }
         let faint = self.faint;
         let label_of = move |id: ElementId, text: SharedString| {

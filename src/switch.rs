@@ -165,7 +165,6 @@ impl RenderOnce for Switch {
             .named(Role::Switch, self.label.clone())
             .aria_selected(self.on)
             .toggled(self.on)
-            .unavailable(self.disabled)
             .flex()
             .items_start()
             .gap(px(10.))
@@ -180,7 +179,9 @@ impl RenderOnce for Switch {
         if !self.disabled
             && let Some(on_click) = self.on_click
         {
-            switch = switch.cursor_pointer().on_click(on_click);
+            switch = switch.cursor_pointer().clicked(window, on_click);
+        } else {
+            switch = switch.idle(self.disabled);
         }
         wire(switch, state, false).test_support()
     }

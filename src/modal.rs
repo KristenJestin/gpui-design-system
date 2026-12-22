@@ -51,6 +51,8 @@ struct Shown {
     open: bool,
     motion: Motion,
     focus: Option<FocusHandle>,
+    /// Alive for as long as the dialog is drawn: what is behind an open one is out of reach.
+    drawn: Rc<()>,
 }
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -230,7 +232,10 @@ impl RenderOnce for Modal {
             open: false,
             motion: Motion::settled(0.0),
             focus: None,
+            drawn: Rc::new(()),
         });
+        let drawn = state.read(cx).drawn.clone();
+        crate::a11y::dialog(&self.id, self.open, &drawn, window, cx);
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         let takes_focus = self.takes_focus;

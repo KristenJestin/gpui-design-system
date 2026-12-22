@@ -9,18 +9,21 @@ use std::time::Duration;
 
 use client::Client;
 use gpui_design_system::{
-    Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, ColourPicker, Confirm,
-    Disclosure, Dropdown, Field, FilterChip, FilterChips, Group, Icon, ListCard, ListRow, Menu,
-    MenuItem, Modal, Piece, Popover, Progress, QuoteChip, RadioChoices, RemovableChip, SearchField,
-    Section, Segmented, Select, SelectOption, Summary, Swatch, Swatches, Switch, Tabs, Toast,
-    ToastStack, Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme,
-    text_input,
+    BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
+    ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, Field, FilterChip,
+    FilterChips, FlatRow, FooterAction, Group, Icon, LabelledLine, ListCard, ListRow, MachineMark,
+    MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, Piece, Popover,
+    Progress, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
+    Reorderable, SearchField, Section, Segmented, Select, SelectOption, SetHere, Subpage, Summary,
+    Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText,
+    TreeRow, Unfolding, follow_theme, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Role, SharedString, Styled, Toggled, Window, div, hsla, px,
+    ParentElement, Render, Role, ScrollHandle, SharedString, Styled, Toggled, Window, div, hsla,
+    px,
 };
 
 /// What the page was told, in order.
@@ -35,6 +38,7 @@ struct Page {
     on: bool,
     at: usize,
     tint: Hsla,
+    scroll: ScrollHandle,
     input: Entity<InputState>,
     draft: Entity<TokenField>,
     menu: Entity<Menu>,
@@ -55,6 +59,7 @@ impl Page {
             on: false,
             at: 0,
             tint: hsla(0.5, 0.5, 0.5, 1.),
+            scroll: ScrollHandle::new(),
             input,
             draft: cx.new(|cx| TokenField::new("draft", window, cx).label("Message")),
             menu: cx.new(|cx| {
@@ -820,10 +825,506 @@ fn a_colour_is_read_and_its_hex_set_and_a_picker_s_chips_are_a_list() {
     client.find(Role::MenuItem, "db");
 }
 
+// ── A click is the element's own, wherever it is ───────────────────────────────────────────────
+
+fn long(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let options = (0..30).map(|n| SelectOption::new(format!("o{n}"), format!("Option {n}")));
+    let rows = (0..12).map(|n| {
+        ListRow::new(format!("row-{n}"), format!("Row {n}"))
+            .on_click(tell!(cx, |_page, _event| format!("row {n}")))
+    });
+    vec![
+        ListCard::new("rows")
+            .scrolling(&page.scroll, px(120.))
+            .rows(rows)
+            .into_any_element(),
+        // Tall and wide, so that whatever is pressed below the rows is this button.
+        div()
+            .h(px(30.))
+            .flex()
+            .child(
+                Button::primary("footer", "Footer")
+                    .full_width()
+                    .on_click(tell!(cx, |_page, _event| "footer".into())),
+            )
+            .into_any_element(),
+        Select::new("many", options, page.at)
+            .on_choose(tell!(cx, |page, at| {
+                page.at = at;
+                format!("option {at}")
+            }))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_click_on_an_option_below_the_fold_of_a_select_chooses_it() {
+    let (client, view) = page(long);
+    client.click(Role::ComboBox, "Option 0");
+    client.click(Role::ListBoxOption, "Option 29");
+    assert_eq!(told(&client, &view), ["option 29"]);
+}
+
+#[test]
+fn a_click_on_a_row_scrolled_out_of_its_list_is_the_row_s_not_the_button_s_drawn_there() {
+    // The third row's middle is under the list's edge, where the button is drawn.
+    for n in [2, 3, 11] {
+        let (client, view) = page(long);
+        client.click(Role::ListItem, &format!("Row {n}"));
+        assert_eq!(told(&client, &view), [format!("row {n}")]);
+    }
+}
+
+fn behind(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let inside = text_input(div().id("inside"), &page.input, "Inside", window, cx)
+        .child(Input::new(&page.input));
+    vec![
+        Button::primary("save", "Save")
+            .on_click(tell!(cx, |_page, _event| "save".into()))
+            .into_any_element(),
+        Disclosure::new("notes", "Notes", false)
+            .on_toggle(tell!(cx, |_page, to| format!("notes {to}")))
+            .into_any_element(),
+        TreeRow::new("pier", "Pier")
+            .menu(page.menu.clone())
+            .into_any_element(),
+        page.draft.clone().into_any_element(),
+        Modal::new("folder", "New folder")
+            .open(page.at == 1)
+            .child(inside)
+            .action(
+                Button::primary("create", "Create")
+                    .on_click(tell!(cx, |_page, _event| "create".into())),
+            )
+            .on_close(tell!(cx, |page| {
+                page.at = 0;
+                "close".into()
+            }))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn what_is_behind_an_open_dialog_answers_no_client_and_what_is_in_it_does() {
+    let (client, view) = page(behind);
+    client.click(Role::Button, "Save");
+    show(&client, &view, 1);
+    client.click(Role::Button, "Save");
+    client.ask(&client.find(Role::Button, "Notes"), Asked::Expand, None);
+    client.ask(
+        &client.find(Role::TreeItem, "Pier"),
+        Asked::ShowContextMenu,
+        None,
+    );
+    assert!(client.try_find(Role::MenuItem, "Rename").is_none());
+    let message = client.find(Role::MultilineTextInput, "Message");
+    client.ask(&message, Asked::SetValue, value("late"));
+    let message = client.find(Role::MultilineTextInput, "Message");
+    assert_eq!(message.node.value(), Some(""));
+    client.find(Role::Dialog, "New folder");
+    assert_eq!(told(&client, &view), ["save"], "nothing was done behind");
+
+    let inside = client.find(Role::TextInput, "Inside");
+    client.ask(&inside, Asked::SetValue, value("harbor"));
+    assert_eq!(
+        client.find(Role::TextInput, "Inside").node.value(),
+        Some("harbor")
+    );
+    client.click(Role::Button, "Create");
+    client.click(Role::Button, "Cancel");
+    client.click(Role::Button, "Save");
+    assert_eq!(told(&client, &view), ["save", "create", "close", "save"]);
+}
+
+#[test]
+fn a_toast_over_an_open_dialog_is_still_dismissed() {
+    let (client, view) = page(behind);
+    show(&client, &view, 1);
+    let toasts = client.update(|_, cx| view.read(cx).toasts.clone());
+    client.update(|_, cx| {
+        toasts.update(cx, |toasts, cx| {
+            let undo = Toast::failure("Not saved").action("Undo", |_, _| {});
+            toasts.push(undo, cx);
+            toasts.push(Toast::failure("Not sent"), cx);
+        })
+    });
+    client.settle();
+    client.click(Role::Button, "Undo");
+    assert!(client.try_find(Role::Alert, "Not saved").is_none());
+    client.click(Role::Button, "Dismiss");
+    assert!(client.try_find(Role::Alert, "Not sent").is_none());
+}
+
+#[test]
+fn a_control_that_takes_no_click_drops_a_client_s() {
+    let (client, view) = page(controls);
+    for (role, name) in [(Role::Button, "Send"), (Role::Switch, "Not here")] {
+        client.send(&client.find(role, name), Asked::Click, None);
+    }
+    assert!(told(&client, &view).is_empty());
+    let (client, view) = page(sets);
+    client.send(&client.find(Role::Tab, "First"), Asked::Click, None);
+    assert!(told(&client, &view).is_empty(), "it is the chosen one");
+}
+
+#[test]
+fn what_a_tree_row_offers_under_the_pointer_is_told_without_one() {
+    fn offered(_: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+        let add = Button::icon("add", Icon::Plus, "Add to Harbor")
+            .on_click(tell!(cx, |_page, _event| "add".into()));
+        vec![
+            TreeRow::new("harbor", "Harbor")
+                .on_click(tell!(cx, |_page, _event| "open".into()))
+                .actions(add, false)
+                .into_any_element(),
+        ]
+    }
+    let (client, view) = page(offered);
+    client.click(Role::Button, "Add to Harbor");
+    assert_eq!(told(&client, &view), ["add"]);
+}
+
+#[test]
+fn the_option_the_arrows_are_on_is_told_beside_the_chosen_one() {
+    use gpui_kit::test::TestWindowExt as _;
+    let (client, _) = page(lists);
+    client.click(Role::ComboBox, "Ask");
+    let auto = client.find(Role::ListBoxOption, "Auto").node;
+    assert_eq!(auto.is_selected(), Some(false));
+    client.update(|window, cx| window.press("down", cx));
+    client.settle();
+    let auto = client.find(Role::ListBoxOption, "Auto").node;
+    assert_eq!(auto.is_selected(), Some(true));
+    assert_eq!(auto.toggled(), Some(Toggled::False));
+    let ask = client.find(Role::ListBoxOption, "Ask").node;
+    assert_eq!(ask.toggled(), Some(Toggled::True), "still the chosen one");
+}
+
+#[test]
+fn the_text_of_a_masked_field_is_told_nowhere() {
+    let (client, view) = page(fields);
+    let input = client.update(|_, cx| view.read(cx).input.clone());
+    client.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.set_value("hunter2", window, cx);
+            input.set_masked(true, window, cx);
+        })
+    });
+    client.settle();
+    client.find(Role::PasswordInput, "Name");
+    // Also once it is typed in again, and in what a node says of itself in any way.
+    client.update(|window, cx| input.update(cx, |input, cx| input.replace("hunter2", window, cx)));
+    client.settle();
+    for found in client.nodes() {
+        assert!(
+            !format!("{:?}", found.node).contains("hunter2"),
+            "{found:?}"
+        );
+    }
+    let name = client.find(Role::PasswordInput, "Name");
+    assert_eq!(name.node.value(), None);
+    client.ask(&name, Asked::SetValue, value("other"));
+    let text = client.update(|_, cx| input.read(cx).value());
+    assert_eq!(text.as_ref(), "other", "it can still be set");
+}
+
+// ── The other components ───────────────────────────────────────────────────────────────────────
+
+fn groups(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let view = cx.entity().downgrade();
+    vec![
+        Reorderable::new("order")
+            .group(
+                ReorderGroup::new("docks", "Docks")
+                    .open(page.on)
+                    .row("north", "North dock")
+                    .row("south", "South dock"),
+            )
+            .on_toggle(move |key, open, _, cx| {
+                view.update(cx, |page, cx| {
+                    page.on = open;
+                    page.told.push(format!("{key} {open}"));
+                    cx.notify();
+                })
+                .ok();
+            })
+            .into_any_element(),
+        BulkBar::new("bulk", 2)
+            .on_clear(tell!(cx, |_page| "clear".into()))
+            .on_select_all(tell!(cx, |_page| "all".into()))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_heading_of_a_reorderable_list_says_whether_it_is_open_and_a_client_folds_it() {
+    let (client, view) = page(groups);
+    let docks = client.find(Role::Button, "Docks");
+    assert_eq!(docks.node.is_expanded(), Some(false));
+    client.find(Role::Label, "2");
+    client.ask(&docks, Asked::Expand, None);
+    let docks = client.find(Role::Button, "Docks");
+    assert_eq!(docks.node.is_expanded(), Some(true));
+    client.ask(&docks, Asked::Collapse, None);
+    client.click(Role::Button, "Docks");
+    assert_eq!(
+        told(&client, &view),
+        ["docks true", "docks false", "docks true"]
+    );
+}
+
+#[test]
+fn a_bulk_bar_says_how_many_are_selected_and_its_buttons_answer() {
+    let (client, view) = page(groups);
+    client.find(Role::Status, "2 selected");
+    client.click(Role::Button, "Select all shown");
+    client.click(Role::Button, "Clear");
+    assert_eq!(told(&client, &view), ["all", "clear"]);
+}
+
+fn facts(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        QuoteBlock::new("quote", "Which port?")
+            .label("Show it")
+            .on_click(tell!(cx, |_page, _event| "quote".into()))
+            .into_any_element(),
+        QuoteBlock::new("still", "The old one").into_any_element(),
+        FlatRow::new("flat", "Harbor")
+            .on_click(tell!(cx, |_page, _event| "flat".into()))
+            .into_any_element(),
+        FooterAction::new("new", "New item")
+            .on_click(tell!(cx, |_page, _event| "new".into()))
+            .into_any_element(),
+        FooterAction::new("later", "Not yet")
+            .enabled(false)
+            .on_click(tell!(cx, |_page, _event| "later".into()))
+            .into_any_element(),
+        LabelledLine::new("ticket", Icon::File, "Ticket", "HB-12")
+            .on_click(tell!(cx, |_page, _event| "ticket".into()))
+            .into_any_element(),
+        LabelledLine::new("base", Icon::File, "Base", "main").into_any_element(),
+        SetHere::new("lang", div(), "set here", "Use the default")
+            .set(!page.on)
+            .on_reset(tell!(cx, |page| {
+                page.on = true;
+                "reset".into()
+            }))
+            .into_any_element(),
+        Dots::new("steps", "Steps")
+            .current(1)
+            .dot(true)
+            .dot(false)
+            .into_any_element(),
+        MachineMark::new(
+            "mark",
+            Icon::File,
+            hsla(0.5, 0.5, 0.5, 1.),
+            MachineState::Online,
+            "Server, online",
+        )
+        .into_any_element(),
+        QrCode::new("qr", "https://example.org/pair", "Pairing code").into_any_element(),
+    ]
+}
+
+#[test]
+fn a_quote_a_flat_row_a_footer_and_a_line_say_what_they_are_and_answer() {
+    let (client, view) = page(facts);
+    client.click(Role::Button, "Show it: Which port?");
+    client.find(Role::Blockquote, "The old one");
+    client.click(Role::ListItem, "Harbor");
+    client.click(Role::Button, "New item");
+    let later = client.find(Role::Button, "Not yet");
+    assert!(later.node.is_disabled());
+    client.send(&later, Asked::Click, None);
+    client.click(Role::Button, "Ticket HB-12");
+    client.find(Role::Label, "Base main");
+    assert_eq!(told(&client, &view), ["quote", "flat", "new", "ticket"]);
+}
+
+#[test]
+fn a_value_set_here_says_so_and_a_client_gives_it_back() {
+    let (client, view) = page(facts);
+    client.find(Role::Label, "set here");
+    client.click(Role::Button, "Use the default");
+    assert_eq!(told(&client, &view), ["reset"]);
+    assert!(client.try_find(Role::Label, "set here").is_none());
+}
+
+#[test]
+fn dots_a_machine_mark_and_a_qr_code_say_what_they_show() {
+    let (client, _) = page(facts);
+    client.find(Role::List, "Steps");
+    let second = client.find(Role::ListItem, "2 of 2").node;
+    assert_eq!(second.is_selected(), Some(true));
+    let first = client.find(Role::ListItem, "1 of 2, done").node;
+    assert_eq!(first.is_selected(), Some(false));
+    client.find(Role::Image, "Server, online");
+    client.find(Role::Image, "Pairing code");
+}
+
+#[test]
+fn a_subpage_says_its_path_and_a_client_opens_an_entry_and_goes_back() {
+    fn settings(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+        let open = (page.at == 1).then_some("review");
+        vec![
+            Subpage::new("feat", "Features")
+                .entry("review", Icon::Check, "Review", "On", "Reads the changes")
+                .entry("specs", Icon::Text, "Specs", "Off", "Writes the spec")
+                .faded("specs", "See elsewhere")
+                .on_link(tell!(cx, |_page, key| format!("link {key}")))
+                .open(open)
+                .on_open(tell!(cx, |page, key| {
+                    page.at = usize::from(key.is_some());
+                    format!("{key:?}")
+                }))
+                .into_any_element(),
+        ]
+    }
+    let (client, view) = page(settings);
+    client.click(Role::Button, "See elsewhere");
+    client.click(Role::ListItem, "Review");
+    client.find(Role::Label, "Features / Review");
+    client.find(Role::Group, "Review");
+    client.click(Role::Button, "Features");
+    client.find(Role::ListItem, "Review");
+    assert_eq!(told(&client, &view).len(), 3);
+    assert_eq!(told(&client, &view)[0], "link specs");
+}
+
+struct WithDrawer(Entity<Drawer>);
+
+impl Render for WithDrawer {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().relative().child(self.0.clone())
+    }
+}
+
+struct Inside;
+
+impl Render for Inside {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().child(Button::quiet("in-drawer", "Close it"))
+    }
+}
+
+#[test]
+fn a_drawer_is_named_by_its_owner_and_told_only_while_it_is_open() {
+    let (client, view) = Client::attached(|_, cx| {
+        let inside = cx.new(|_| Inside);
+        WithDrawer(cx.new(|cx| Drawer::detail("run", inside, cx).label("The run")))
+    });
+    assert!(client.try_find(Role::Complementary, "The run").is_none());
+    client.update(|window, cx| {
+        let drawer = view.read(cx).0.clone();
+        drawer.update(cx, |drawer, cx| drawer.show(window, cx));
+    });
+    client.settle();
+    client.find(Role::Complementary, "The run");
+    client.find(Role::Button, "Close it");
+    assert_eq!(client.focused(), (Role::Complementary, "The run".into()));
+}
+
+fn models(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let known = || {
+        [
+            ModelEntry::new("acme", "Acme", Some("small".into()), "Small").efforts(["low", "high"]),
+            ModelEntry::new("acme", "Acme", Some("large".into()), "Large"),
+        ]
+    };
+    let chosen = Chosen::Model(
+        "acme".into(),
+        Some(["small", "large"][page.at.min(1)].into()),
+    );
+    vec![
+        ModelChoice::new("review", "Review with", chosen.clone())
+            .models(known())
+            .on_choose(tell!(cx, |_page, chosen, _effort| format!("{chosen:?}")))
+            .into_any_element(),
+        ModelPicker::new("pick", chosen)
+            .models(known())
+            .effort(Some("low".into()))
+            .on_choose(tell!(cx, |page, chosen, _effort| {
+                page.at = 1;
+                format!("{chosen:?}")
+            }))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_model_is_chosen_from_a_select_or_from_the_columns_of_a_menu() {
+    let large = "Model(\"acme\", Some(\"large\"))";
+    let (client, view) = page(models);
+    client.find(Role::Group, "Review with");
+    client.click(Role::ComboBox, "Acme · Small");
+    client.click(Role::ListBoxOption, "Acme · Large");
+    assert_eq!(told(&client, &view), [large]);
+
+    let (client, view) = page(models);
+    client.click(Role::Button, "Acme · Small · low");
+    let small = client.find(Role::MenuItemRadio, "Small").node;
+    assert_eq!(small.toggled(), Some(Toggled::True));
+    client.find(Role::MenuItemRadio, "high");
+    client.click(Role::MenuItemRadio, "Large");
+    assert_eq!(told(&client, &view), [large]);
+}
+
+#[test]
+fn a_drawn_block_says_its_title_its_faces_and_what_is_wrong() {
+    fn blocks(_: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+        vec![
+            DrawnBlock::new("figure", "The harbor", "a -> b")
+                .drawn(
+                    div().h(px(40.)),
+                    DrawnBlock::source_face("figure", "a -> b"),
+                )
+                .on_copy(tell!(cx, |_page| "copy".into()))
+                .on_open(tell!(cx, |_page| "open".into()))
+                .into_any_element(),
+            DrawnBlock::new("broken", "The pier", "a ->")
+                .failed("It stops half way")
+                .into_any_element(),
+        ]
+    }
+    let (client, view) = page(blocks);
+    client.find(Role::Heading, "The harbor");
+    client.click(Role::Figure, "The harbor");
+    let copies: Vec<_> = client
+        .nodes()
+        .into_iter()
+        .filter(|found| found.name == "Copy the source")
+        .collect();
+    client.ask(&copies[0], Asked::Click, None);
+    assert_eq!(told(&client, &view), ["open", "copy"]);
+    client.find(Role::Alert, "It stops half way");
+}
+
+#[cfg(feature = "chart")]
+#[test]
+fn a_chart_s_table_is_a_table_of_headers_and_cells() {
+    use gpui_design_system::{ChartData, ChartTable, Series};
+    fn table(_: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
+        let data = ChartData::new(["Mon", "Tue"], [Series::new("Boats", [3., 5.])]);
+        vec![ChartTable::new("week", data).into_any_element()]
+    }
+    let (client, _) = page(table);
+    client.find(Role::ColumnHeader, "Boats");
+    client.find(Role::RowHeader, "Tue");
+    client.find(Role::Cell, "5");
+    let count = |role| {
+        let nodes = client.nodes();
+        nodes.iter().filter(|n| n.node.role() == role).count()
+    };
+    assert_eq!((count(Role::Table), count(Role::Row)), (1, 3));
+}
+
 // ── Every control, and the cost ────────────────────────────────────────────────────────────────
 
 /// Every page of this file with nothing over it.
-const PAGES: [Draw; 8] = [rows, controls, sets, folds, lists, fields, read, pickers];
+const PAGES: [Draw; 11] = [
+    rows, controls, sets, folds, lists, fields, read, pickers, groups, facts, models,
+];
 
 #[test]
 fn every_control_a_client_can_act_on_has_a_name() {

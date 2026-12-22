@@ -211,6 +211,11 @@ impl Client {
             found.node.role(),
             found.name
         );
+        self.send(found, action, data);
+    }
+
+    /// [`ask`](Self::ask) by a client that does not look at what the node takes.
+    pub fn send(&self, found: &Found, action: Asked, data: Option<ActionData>) {
         let client = self.wire.client.borrow();
         (client.as_ref().expect("the window's callbacks").action)(ActionRequest {
             action,

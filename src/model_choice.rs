@@ -678,6 +678,7 @@ fn entry(
     chosen: bool,
     pick: impl Fn(&mut Window, &mut App) + 'static,
     p: Palette,
+    window: &mut Window,
 ) -> AnyElement {
     let (hover_id, mark_id) = (
         ElementId::Name(format!("{id}-hover").into()),
@@ -699,7 +700,7 @@ fn entry(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
-        .on_click(move |_, window, cx| pick(window, cx));
+        .clicked(window, move |_, window, cx| pick(window, cx));
     // The words go in after the fill, which the hover paints.
     selectable(item, chosen, move |d, hover, on| {
         crate::seen::note(&hover_id, hover);
@@ -850,6 +851,7 @@ impl RenderOnce for ModelPicker {
                     }
                 },
                 p,
+                window,
             ));
         }
         let providers_column = column(
@@ -894,6 +896,7 @@ impl RenderOnce for ModelPicker {
                     }
                 },
                 p,
+                window,
             ));
         }
         let models_column = column(
@@ -940,6 +943,7 @@ impl RenderOnce for ModelPicker {
                         close(cx);
                     },
                     p,
+                    window,
                 )
             })
             .collect();

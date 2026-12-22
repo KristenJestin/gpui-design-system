@@ -1225,19 +1225,13 @@ impl RenderOnce for Reorderable {
                 .gap(space::SM)
                 .cursor_pointer();
             if !leaving {
-                let (turn, turned) = (toggle.clone(), key.clone());
                 header = header
                     .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                         press(&drag_state, drag_unit.clone(), event.position, cx)
                     })
-                    .on_click(move |_, window, cx| {
+                    .unfolds(window, open, move |window, cx| {
                         if let Some(toggle) = &toggle {
                             toggle(&toggled, !open, window, cx);
-                        }
-                    })
-                    .unfolds(open, move |window, cx| {
-                        if let Some(turn) = &turn {
-                            turn(&turned, !open, window, cx);
                         }
                     });
             }

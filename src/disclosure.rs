@@ -124,11 +124,9 @@ impl RenderOnce for Disclosure {
             );
         }
         if let Some(on_toggle) = self.on_toggle {
-            let turn = on_toggle.clone();
             line = line
-                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| on_toggle(!open, window, cx));
         }
         let line_id = self.id.clone();
         let line = hoverable(line, move |d, t| {

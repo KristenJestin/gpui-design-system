@@ -282,11 +282,9 @@ impl RenderOnce for Shown {
             );
         }
         if let Some(on_toggle) = self.on_toggle {
-            let turn = on_toggle.clone();
             header = header
-                .unfolds(open, move |window, cx| turn(!open, window, cx))
                 .cursor_pointer()
-                .on_click(move |_, window, cx| on_toggle(!open, window, cx));
+                .unfolds(window, open, move |window, cx| on_toggle(!open, window, cx));
         }
         let header_id = self.id.clone();
         let header = hoverable(header, move |d, t| {

@@ -11,9 +11,9 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, Font, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun,
-    Window, div, font, px,
+    AnyElement, App, ElementId, Font, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div,
+    font, px,
 };
 
 use crate::a11y::Says as _;
@@ -274,7 +274,9 @@ impl RenderOnce for Tabs {
                 {
                     element = element
                         .cursor_pointer()
-                        .on_click(move |_: &ClickEvent, window, cx| on_choose(index, window, cx));
+                        .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+                } else {
+                    element = element.idle(false);
                 }
                 hoverable(element, move |d, hover| {
                     d.surface(

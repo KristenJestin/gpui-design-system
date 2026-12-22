@@ -12,8 +12,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -196,7 +196,6 @@ impl RenderOnce for Segmented {
                     .named(Role::RadioButton, words.clone())
                     .aria_selected(index == chosen)
                     .toggled(index == chosen)
-                    .unavailable(disabled || unavailable == Some(index))
                     .relative()
                     .flex_none()
                     .w(px(widths[index]))
@@ -220,7 +219,9 @@ impl RenderOnce for Segmented {
                 {
                     segment = segment
                         .cursor_pointer()
-                        .on_click(move |_: &ClickEvent, window, cx| on_choose(index, window, cx));
+                        .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+                } else {
+                    segment = segment.idle(disabled || taken);
                 }
                 if taken {
                     // It cannot be taken, so the pointer moves nothing on it.

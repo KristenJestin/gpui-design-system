@@ -10,9 +10,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
-    Window, canvas, div, px,
+    AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    canvas, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -99,8 +99,8 @@ impl RenderOnce for SetHere {
         let back = match self.on_reset {
             Some(on_reset) => back
                 .cursor_pointer()
-                .on_click(move |_: &ClickEvent, window, cx| on_reset(window, cx)),
-            None => back,
+                .clicked(window, move |_, window, cx| on_reset(window, cx)),
+            None => back.idle(false),
         };
         let back = hoverable(back, move |link, hover| {
             link.text_color(mix(p.faint, p.text, hover))

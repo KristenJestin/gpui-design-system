@@ -297,7 +297,6 @@ impl RenderOnce for Button {
             .named(Role::Button, accessible)
             .when_some(self.chosen, |d, chosen| d.toggled(chosen))
             .when_some(self.expanded, |d, open| d.aria_expanded(open))
-            .unavailable(self.disabled)
             .relative()
             .flex()
             .flex_none()
@@ -427,7 +426,9 @@ impl RenderOnce for Button {
         if !self.disabled
             && let Some(on_click) = self.on_click
         {
-            button = button.cursor_pointer().on_click(on_click);
+            button = button.cursor_pointer().clicked(window, on_click);
+        } else {
+            button = button.idle(self.disabled);
         }
         let on_hover = tip.clone();
         wire_with(button, state, true, move |hovered, cx| {

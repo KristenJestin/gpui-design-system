@@ -137,9 +137,11 @@ impl RenderOnce for Checkbox {
             root = root.aria_value("mixed");
         }
         if let Some(on_change) = self.on_change {
-            root = root
-                .cursor_pointer()
-                .on_click(move |_, window, cx| on_change(state.next(), window, cx));
+            root = root.cursor_pointer().clicked(window, move |_, window, cx| {
+                on_change(state.next(), window, cx)
+            });
+        } else {
+            root = root.idle(false);
         }
         let label = self.labelled.then(|| {
             div()

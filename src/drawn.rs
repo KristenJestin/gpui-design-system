@@ -342,7 +342,10 @@ impl RenderOnce for DrawnBlock {
             Stage::Drawn(drawing, second) => (None, None, [Some(drawing), Some(second)]),
         };
         let on_open = self.on_open.clone();
-        let face = |index: usize, faces: &mut [Option<AnyElement>; 2]| -> Option<AnyElement> {
+        let face = |index: usize,
+                    faces: &mut [Option<AnyElement>; 2],
+                    window: &mut Window|
+         -> Option<AnyElement> {
             match index {
                 0 => faces[0].take().map(|drawing| {
                     let frame = div()
@@ -357,7 +360,7 @@ impl RenderOnce for DrawnBlock {
                         Some(on_open) => hoverable(
                             frame
                                 .cursor_pointer()
-                                .on_click(move |_, window, cx| on_open(window, cx)),
+                                .clicked(window, move |_, window, cx| on_open(window, cx)),
                             move |d, hover| d.bg(p.hover.opacity(hover * 0.5)),
                         )
                         .into_any_element(),
@@ -369,7 +372,7 @@ impl RenderOnce for DrawnBlock {
             }
         };
         let mut body = div().w_full().relative();
-        if let Some(element) = face(shown, &mut faces) {
+        if let Some(element) = face(shown, &mut faces, window) {
             body = body.child(
                 div()
                     .w_full()
@@ -379,7 +382,7 @@ impl RenderOnce for DrawnBlock {
         }
         if running
             && from != shown
-            && let Some(element) = face(from, &mut faces)
+            && let Some(element) = face(from, &mut faces, window)
         {
             body = body.child(
                 div()

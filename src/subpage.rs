@@ -277,6 +277,7 @@ impl RenderOnce for Subpage {
                                 on_click,
                                 off,
                                 p,
+                                window,
                             ))
                             .decorate(move |d| {
                                 d.opacity(1.0 - (1.0 - FADED) * off)
@@ -316,7 +317,7 @@ impl RenderOnce for Subpage {
             if let Some(on_open) = on_open.clone().filter(|_| open) {
                 back = back
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| on_open(None, window, cx));
+                    .clicked(window, move |_, window, cx| on_open(None, window, cx));
             }
             let back = hoverable(back, move |d, hover| {
                 d.text_color(mix(p.faint, p.text, hover))
@@ -409,6 +410,7 @@ fn faded_line(
     on_click: Option<OnClick>,
     off: f32,
     p: Palette,
+    window: &mut Window,
 ) -> impl IntoElement {
     let clickable = on_click.is_some();
     crate::seen::note(&link_id, off);
@@ -422,7 +424,7 @@ fn faded_line(
         .child(words);
     let link = hoverable(
         match on_click {
-            Some(on_click) => link.on_click(on_click),
+            Some(on_click) => link.clicked(window, on_click),
             None => link,
         },
         move |d, hover| d.text_color(mix(p.faint, p.text, hover)),

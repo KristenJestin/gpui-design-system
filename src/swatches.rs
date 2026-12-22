@@ -132,7 +132,9 @@ impl RenderOnce for Swatches {
             if !chosen && let Some(on_choose) = self.on_choose.clone() {
                 button = button
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| on_choose(index, window, cx));
+                    .clicked(window, move |_, window, cx| on_choose(index, window, cx));
+            } else {
+                button = button.idle(false);
             }
             let button = selectable(button, chosen, move |button, hover, chosen| {
                 // The ring is the ink's, half way under the pointer, whole once chosen.
@@ -228,7 +230,7 @@ fn custom(id: &ElementId, first: Now, window: &mut Window, cx: &mut App) -> AnyE
                         .p(px(4.))
                         .cursor_pointer()
                         .track_focus(toggle.focus())
-                        .on_click(move |_, window, cx| {
+                        .clicked(window, move |_, window, cx| {
                             toggle.call(window, cx);
                             if !open {
                                 window.focus(&opened, cx);
