@@ -92,6 +92,18 @@ fn a_share_out_of_range_is_held_to_the_bar(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_share_below_nothing_leaves_the_bar_empty(cx: &mut TestAppContext) {
+    let (_, cx) = bar(Some(-0.3), cx);
+    is_about(width("bar-fill", cx), 0.);
+}
+
+#[gpui_kit::test]
+fn a_share_that_is_no_number_leaves_the_bar_empty(cx: &mut TestAppContext) {
+    let (_, cx) = bar(Some(f32::NAN), cx);
+    is_about(width("bar-fill", cx), 0.);
+}
+
+#[gpui_kit::test]
 fn the_fill_eases_to_a_new_share_over_the_panel_duration(cx: &mut TestAppContext) {
     let (view, cx) = bar(Some(0.2), cx);
     read(&view, 0.8, cx);
