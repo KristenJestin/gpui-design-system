@@ -28,6 +28,7 @@ use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::Motion;
 use crate::reveal::{Around, Shown, changing, drive, shown_frame};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 /// The room between the label and its field.
 const FIELD_GAP: f32 = 8.;
@@ -161,8 +162,7 @@ impl RenderOnce for ChoiceRow {
         let label_of = move |id: ElementId, text: SharedString| {
             div()
                 .id(id)
-                .text_size(px(14.))
-                .line_height(px(20.))
+                .text_lines(FontRole::Ui, 14., 20.)
                 .when_faint(faint, p.mute, p.text)
                 .child(text)
                 .test_support()
@@ -218,8 +218,7 @@ impl RenderOnce for ChoiceRow {
             div()
                 .id(part("line"))
                 .says(description.clone())
-                .text_size(px(13.))
-                .line_height(px(18.))
+                .text_lines(FontRole::Ui, 13., 18.)
                 .text_color(p.mute)
                 .child(description)
                 .test_support()

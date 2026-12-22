@@ -46,7 +46,7 @@ use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, room};
 use crate::unfolding::chevron;
 
 /// How far the pointer goes, in pixels, before a press is a drag and no longer a click.
@@ -1218,7 +1218,11 @@ impl RenderOnce for Reorderable {
                 .named(Role::Button, title.clone())
                 .aria_expanded(open)
                 .w_full()
-                .h(px(HEADING))
+                .h(room(
+                    room(px(HEADING), FontRole::Ui, 12.),
+                    FontRole::Mono,
+                    11.,
+                ))
                 .px(space::SM)
                 .flex()
                 .items_center()
@@ -1314,7 +1318,7 @@ impl RenderOnce for Reorderable {
                             .says_again(title.clone())
                             .flex_none()
                             .ui_face()
-                            .text_size(px(12.))
+                            .text_in(FontRole::Ui, 12.)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(name)
                             .whitespace_nowrap()

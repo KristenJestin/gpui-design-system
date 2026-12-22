@@ -16,7 +16,7 @@ use crate::ids::part;
 use crate::look::{Shaped as _, Surface};
 use crate::space;
 use crate::theme::{Palette, palette, radius};
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, widened};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -126,9 +126,14 @@ impl RenderOnce for DiffLines {
                 if let Some(fill) = line.fill(&p) {
                     row = row.bg(fill);
                 }
-                row.child(div().flex_none().w(px(8.)).child(line.sign()))
-                    .child(div().flex_1().min_w_0().child(line.text))
-                    .test_support()
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(px(widened(8., FontRole::Mono, 11.5)))
+                        .child(line.sign()),
+                )
+                .child(div().flex_1().min_w_0().child(line.text))
+                .test_support()
             }))
             .test_support()
     }

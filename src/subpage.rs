@@ -28,7 +28,7 @@ use crate::interact::{fade, hoverable};
 use crate::motion::{Motion, PANEL};
 use crate::rows::{ListCard, ListRow};
 use crate::theme::{Palette, palette};
-use crate::typography::Type;
+use crate::typography::{FontRole, Type};
 
 type OnOpen = Rc<dyn Fn(Option<SharedString>, &mut Window, &mut App) + 'static>;
 type OnLink = Rc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>;
@@ -430,7 +430,7 @@ fn faded_line(
     );
     div()
         .relative()
-        .text_size(px(12.5))
+        .text_in(FontRole::Ui, 12.5)
         .when(off < 1.0, |d| {
             d.child(
                 div()

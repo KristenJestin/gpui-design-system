@@ -44,7 +44,7 @@ use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{MODAL, Motion, RISE};
 use crate::space;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type};
 
 /// What a modal remembers between two frames: whether it was open, and its entrance.
 struct Shown {
@@ -314,8 +314,7 @@ impl RenderOnce for Modal {
                     div()
                         .id(part(&self.id, "title"))
                         .named(Role::Heading, self.title.clone())
-                        .text_size(px(15.))
-                        .line_height(px(22.))
+                        .text_lines(FontRole::Title, 15., 22.)
                         .semibold()
                         .title_text()
                         .child(self.title)
@@ -325,8 +324,7 @@ impl RenderOnce for Modal {
                     div()
                         .id(part(&self.id, "sentence"))
                         .says(sentence.clone())
-                        .text_size(px(13.))
-                        .line_height(px(20.))
+                        .text_lines(FontRole::Ui, 13., 20.)
                         .text_color(p.mute)
                         .child(sentence)
                         .test_support()

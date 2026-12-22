@@ -9,7 +9,7 @@
 //! desktop and its theme can be used (`--os-release` points at another file than
 //! `/etc/os-release`), the kit's own look otherwise. `--drawer` shows the right drawer open.
 //! `--pixel` draws the kit in a pixel look: notched corners, a 2 px border, a hard shadow, a
-//! 4 px grid, the controls' words in the mono face. `--menu` puts the caret in the chip picker's
+//! 4 px grid, the controls' words and the titles in the mono face, every text on a pixel grid. `--menu` puts the caret in the chip picker's
 //! field, which opens its menu. `--popover` opens the popover under its button.
 
 use std::path::PathBuf;
@@ -17,11 +17,11 @@ use std::path::PathBuf;
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
-    Field, Fold, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState, MarkSize,
-    Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip,
-    SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag, Token, TokenField, TokenLook,
-    TokenText, TreeRow, Type, enter, follow_theme, icon, meta, palette, section_label, text_input,
-    tree_children, typography,
+    Field, Fold, FontRole, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState,
+    MarkSize, Piece, Popover, ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea,
+    ScrollStrip, SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta,
+    palette, section_label, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -37,6 +37,7 @@ fn main() {
     let mut menu = false;
     let mut popover = false;
     let mut look = Look::default();
+    let mut typeset = Typeset::default();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -44,12 +45,12 @@ fn main() {
             "--drawer" => drawer = true,
             "--menu" => menu = true,
             "--popover" => popover = true,
-            "--pixel" => look = pixel(),
+            "--pixel" => (look, typeset) = pixel(),
             other => panic!("unknown argument {other}"),
         }
     }
     gpui_kit::application().with_assets(Icons).run(move |cx| {
-        gpui_design_system::init_with(identity(os_release), look, cx);
+        gpui_design_system::init_with_typeset(identity(os_release), look, typeset, cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
@@ -62,10 +63,12 @@ fn main() {
     });
 }
 
-/// A look of hard pixels, in the bundled faces.
-fn pixel() -> Look {
-    Look {
+/// A look of hard pixels, in the bundled faces: the texts on a 16 px grid, the titles and the
+/// controls on a 10 px one.
+fn pixel() -> (Look, Typeset) {
+    let look = Look {
         fonts: Fonts {
+            title: Some(typography::MONO.into()),
             control: Some(typography::MONO.into()),
             ..Fonts::default()
         },
@@ -81,7 +84,13 @@ fn pixel() -> Look {
         }),
         grid: Some(px(4.)),
         sizes: Sizes::default(),
-    }
+    };
+    let typeset = Typeset::new()
+        .grid(FontRole::Ui, px(16.))
+        .grid(FontRole::Title, px(10.))
+        .grid(FontRole::Control, px(10.))
+        .grid(FontRole::Mono, px(16.));
+    (look, typeset)
 }
 
 /// The kit's own look: the kit is built without a desktop source.
@@ -178,7 +187,7 @@ impl Render for Steps {
             .gap(px(4.))
             .text_color(p.mute)
             .ui_text()
-            .text_size(px(13.))
+            .text_in(FontRole::Ui, 13.)
             .child("01  The timeout is set once; something overrides it.")
             .child("02  The value is in seconds, read as milliseconds.")
     }
@@ -605,7 +614,7 @@ impl Render for Gallery {
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_in(FontRole::Ui, 13.)
                             .text_color(p.mute)
                             .child("The suite is the only check of the refresh timer."),
                     )
@@ -619,7 +628,7 @@ impl Render for Gallery {
             div()
                 .px(px(14.))
                 .mono(12.)
-                .line_height(px(21.))
+                .text_lines(FontRole::Mono, 12., 21.)
                 .text_color(ink)
                 .when_some(bg, |d, bg| d.bg(bg))
                 .child(text)
@@ -677,7 +686,7 @@ impl Render for Gallery {
                     .border_t_1()
                     .border_color(p.line)
                     .text_color(p.faint)
-                    .text_size(px(13.))
+                    .text_in(FontRole::Ui, 13.)
                     .child("Thought for 2.0s (folded)"),
             )
             .child(self.shut_fold.clone());
@@ -689,7 +698,7 @@ impl Render for Gallery {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(24.))
+                        .text_in(FontRole::Ui, 24.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("atlas"),
                 )

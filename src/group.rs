@@ -28,7 +28,7 @@ use crate::reveal::{presence, presence_of};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type};
 use crate::unfolding::chevron;
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -266,7 +266,7 @@ impl RenderOnce for Shown {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .child(sentence.clone());
             content.push(tipped_when_cut(said, sentence, window, cx).into_any_element());
         }

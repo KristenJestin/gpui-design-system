@@ -23,6 +23,7 @@ use crate::reveal::{Shown, drive, presence};
 use crate::space;
 use crate::tag::Tag;
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 type OnReset = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -93,7 +94,7 @@ impl RenderOnce for SetHere {
         let back = div()
             .id(part("reset"))
             .named(Role::Button, self.reset_label.clone())
-            .text_size(px(12.))
+            .text_in(FontRole::Ui, 12.)
             .child(self.reset_label);
         let back = match self.on_reset {
             Some(on_reset) => back
@@ -118,7 +119,7 @@ impl RenderOnce for SetHere {
                     .flex()
                     .items_center()
                     .gap(space::XS)
-                    .text_size(px(12.))
+                    .text_in(FontRole::Ui, 12.)
                     .text_color(p.acc)
                     .child(div().size(px(6.)).corners(Radius::Full).bg(p.acc))
                     .child(self.set_label)

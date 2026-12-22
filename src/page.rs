@@ -22,7 +22,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::tag::Tag;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type};
 
 /// The most text buttons a page header holds; the rest goes in its "⋯".
 pub const MAX_HEADER_ACTIONS: usize = 2;
@@ -134,8 +134,7 @@ impl RenderOnce for PageHeader {
             .id(part(&self.id, "title"))
             .named(Role::Heading, self.title.clone())
             .aria_level(1)
-            .text_size(px(22.))
-            .line_height(px(30.))
+            .text_lines(FontRole::Title, 22., 30.)
             .font_weight(FontWeight::SEMIBOLD)
             .title_text()
             .min_w_0()
@@ -191,7 +190,7 @@ impl RenderOnce for PageHeader {
                 d.child(
                     div()
                         .mb(px(2.))
-                        .text_size(px(13.))
+                        .text_in(FontRole::Ui, 13.)
                         .text_color(p.faint)
                         .child(crumb),
                 )
@@ -303,7 +302,7 @@ impl RenderOnce for Section {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(px(13.5))
+                .text_in(FontRole::Title, 13.5)
                 .font_weight(FontWeight::SEMIBOLD)
                 .title_text()
                 .child(self.title.clone()),
@@ -342,7 +341,7 @@ impl RenderOnce for Section {
                 .says(sentence.clone())
                 .mt(px(6.))
                 .max_w(px(640.))
-                .text_size(px(13.))
+                .text_in(FontRole::Ui, 13.)
                 .text_color(p.mute)
                 .child(sentence)
                 .test_support()
@@ -404,7 +403,7 @@ impl RenderOnce for EmptyLine {
             .p(px(16.))
             .surface(Surface::new(px(12.)).line(p.line2).dashed())
             .ui_text()
-            .text_size(px(13.))
+            .text_in(FontRole::Ui, 13.)
             .text_color(p.mute)
             .child(icon(self.glyph).text_color(p.faint))
             .child(div().flex_1().min_w_0().child(self.text))

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, TestSupportExt, Window, div, px,
+    SharedString, Styled, TestSupportExt, Window, div,
 };
 
 use crate::a11y::Says as _;
@@ -20,6 +20,7 @@ use crate::button::Button;
 use crate::modal::Modal;
 use crate::reveal::presence_of;
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -117,8 +118,7 @@ impl RenderOnce for Confirm {
                 div()
                     .id(refused_id)
                     .says(why.clone())
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_lines(FontRole::Ui, 13., 20.)
                     .text_color(p.fail)
                     .child(why)
                     .test_support()

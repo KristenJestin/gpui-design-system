@@ -31,7 +31,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::reveal::changing;
 use crate::space;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type};
 
 /// How long a success stays.
 pub const STAYS: Duration = Duration::from_secs(4);
@@ -434,8 +434,7 @@ impl ToastStack {
                         .strip_prefix(before.as_ref())
                         .unwrap_or_default();
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(19.5))
+                        .text_lines(FontRole::Ui, 13., 19.5)
                         .child(quoted(
                             format!("toast-{number}-title"),
                             before,
@@ -452,8 +451,7 @@ impl ToastStack {
                     move |title| {
                         div()
                             .id(ElementId::Name(format!("toast-{number}-title").into()))
-                            .text_size(px(13.))
-                            .line_height(px(19.5))
+                            .text_lines(FontRole::Ui, 13., 19.5)
                             .font_weight(FontWeight::MEDIUM)
                             .child(title)
                             .test_support()
@@ -465,8 +463,7 @@ impl ToastStack {
             .children(toast.detail.clone().map(|detail| {
                 div()
                     .id(ElementId::Name(format!("toast-{number}-detail").into()))
-                    .text_size(px(12.5))
-                    .line_height(px(19.))
+                    .text_lines(FontRole::Ui, 12.5, 19.)
                     .text_color(p.mute)
                     .child(detail)
                     .test_support()

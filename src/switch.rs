@@ -15,6 +15,7 @@ use crate::interact::{fade, feel, wire};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -143,8 +144,7 @@ impl RenderOnce for Switch {
                 div()
                     .id(part("label"))
                     .says_again(self.label.clone())
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_lines(FontRole::Ui, 13., 20.)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .child(self.label.clone())
@@ -154,8 +154,7 @@ impl RenderOnce for Switch {
                 div()
                     .id(part("hint"))
                     .says(hint.clone())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_lines(FontRole::Ui, 12., 17.)
                     .text_color(p.faint)
                     .child(hint)
                     .test_support()

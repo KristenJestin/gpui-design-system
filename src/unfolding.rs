@@ -30,6 +30,7 @@ use crate::rows::turning;
 use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::typography::{FontRole, Type as _};
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
@@ -160,7 +161,7 @@ impl RenderOnce for Unfolding {
             .flex()
             .items_center()
             .gap(space::SM)
-            .text_size(px(12.5));
+            .text_in(FontRole::Ui, 12.5);
         // The children go in after the surface, which the hover paints.
         let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let mut content = Vec::new();
@@ -285,7 +286,7 @@ impl RenderOnce for Summary {
             .flex()
             .items_center()
             .gap(space::SM)
-            .text_size(px(12.));
+            .text_in(FontRole::Ui, 12.);
         // The children go in after the surface, which the hover paints.
         let mut content = vec![
             div()

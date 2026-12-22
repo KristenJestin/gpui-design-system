@@ -24,6 +24,7 @@ use crate::interact::{fade, hoverable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 /// The width of the clear button once it has unfolded: the icon button's.
 const CLEAR: f32 = 28.;
@@ -183,7 +184,7 @@ impl RenderOnce for SearchField {
             .pr(px(3.))
             .flex()
             .items_center()
-            .text_size(px(13.))
+            .text_in(FontRole::Ui, 13.)
             .text_color(p.text)
             .on_key_down(move |event, window, cx| {
                 // Escape leaves a dialog around the field when there is nothing to clear.

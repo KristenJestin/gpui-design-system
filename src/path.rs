@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
 use crate::theme::palette;
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, room};
 
 /// The height of the line, the tooltip's anchor.
 const LINE: f32 = 20.;
@@ -40,7 +40,7 @@ pub fn path_line(
         .flex()
         .items_center()
         .min_w(px(0.))
-        .h(px(LINE))
+        .h(room(px(LINE), FontRole::Mono, size))
         .overflow_hidden()
         .whitespace_nowrap()
         .mono(size)

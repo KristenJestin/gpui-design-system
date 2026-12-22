@@ -39,6 +39,7 @@ use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _, room};
 use crate::unfolding::chevron;
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -115,7 +116,7 @@ impl RenderOnce for QuoteChip {
         let look = look();
         let open = self.open;
         // The remove button keeps its whole height inside the border.
-        let height = look.sizes.icon_button + look.border * 2.;
+        let height = room(look.sizes.icon_button, FontRole::Ui, 12.5) + look.border * 2.;
         let first = one_line(&self.passage, usize::MAX);
         let words = tipped_when_cut(
             div()
@@ -152,7 +153,7 @@ impl RenderOnce for QuoteChip {
             .flex()
             .items_center()
             .gap(space::SM)
-            .text_size(px(12.5));
+            .text_in(FontRole::Ui, 12.5);
         if let Some(on_toggle) = self.on_toggle {
             line = line
                 .cursor_pointer()

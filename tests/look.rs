@@ -307,7 +307,7 @@ fn a_pixel_look_s_faces_are_the_ones_the_kit_s_texts_take(cx: &mut TestAppContex
     assert_eq!(
         mono.style().text.font_family,
         Some("Geist Mono".into()),
-        "the mono face is not the look's"
+        "the mono face is a typeset's, not the look's"
     );
 }
 

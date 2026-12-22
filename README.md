@@ -94,7 +94,8 @@ the theme's, a desktop source's included.
 | `sizes: Sizes` | the heights of the controls and the space beside their words: `button` 30, `button_padding` 12, `icon_button` 28, `float_button` 32, `field` 34, `field_padding` 10, `pill` 24, `pill_padding` 9, `segmented` 26, `segment_padding` 9, `tab` 34, `tab_padding` 10, `chip` 22, `chip_padding` 9 | the kit's |
 
 The application registers the files of its own faces with `typography::add_fonts`, then names
-their families in the look. The mono face (Geist Mono: paths, counts, times) is not part of it.
+their families in the look. The mono face (Geist Mono: paths, counts, times) and the pixel grids
+of the faces are given beside it ("A mono face and pixel grids", below).
 `look()` gives the look the kit draws with, its sizes on the grid.
 
 A pixel look: notched corners, a 2 px border, a hard shadow, a 4 px grid and faces of its own:
@@ -135,6 +136,39 @@ gpui_kit::application().with_assets(Icons).run(|cx| {
     // Open the windows.
 });
 ```
+
+### A mono face and pixel grids
+
+A pixel font is sharp only at whole multiples of the grid it was drawn on: 16 or 32 px for one of
+16 px, 10, 20 or 30 px for one of 10 px. A `Typeset`, given with the look, says the grid of each
+face, and names the mono face. Everything in it is optional, and `init_with` draws as before:
+
+```rust
+use gpui_design_system::{FontRole, Typeset};
+
+let typeset = Typeset::new()
+    .mono("Pixel Sans")
+    .grid(FontRole::Ui, px(16.))
+    .grid(FontRole::Mono, px(16.))
+    .grid(FontRole::Title, px(10.))
+    .grid(FontRole::Control, px(10.));
+gpui_design_system::init_with_typeset(Identity::new("Notes"), pixel(), typeset, cx);
+```
+
+- **The size**: every text the kit sets in a face that has a grid is drawn at the nearest whole
+  multiple of it, never below one. A size half way between two takes the larger: 15 px on a 10 px
+  grid is drawn at 20 px. A face without a grid keeps its sizes.
+- **A face not given** (`title` or `control` left to `None`) is the interface's, and on its grid
+  unless it has one of its own.
+- **The lines and the controls** follow: a line grows by as much as its text, and a control only
+  when its words no longer fit it (then to the look's `grid`, when there is one). A line of
+  controls' words in a face with a grid is a quarter more than the words.
+- This grid is not `Look::grid`, which holds sizes, paddings and offsets, and no text.
+- **An application's own texts** keep to the same grids with `Type`: `.text_in(FontRole::Ui, 13.)`
+  in place of `.text_size(px(13.))`, `.text_lines(FontRole::Ui, 13., 20.)` with a line height, and
+  `.mono(12.)`. A size set with `.text_size` is drawn as given.
+- The labels of a `Chart`'s axes and its tooltip are gpui-component's, at sizes of its own: they
+  are not on the grids.
 
 GPUI draws no cut corner: a notched surface is drawn by layers under its children, its border
 keeping its room. A child that overflows a notched card or list (a row scrolled under its edge)

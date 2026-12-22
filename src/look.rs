@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use crate::theme::Palette;
-use crate::typography::UI;
+use crate::typography::{self, FontRole, UI};
 
 /// What an application restyles of the kit. `Look::default()` is the kit's own design.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +52,7 @@ impl Default for Look {
 
 /// The faces, by family name. The application registers the files of its own faces
 /// ([`add_fonts`](crate::typography::add_fonts)); the kit bundles Geist and Geist Mono. The mono
-/// face (Geist Mono, for paths, counts and times) is not part of the look.
+/// face and the pixel grids of the four are given beside the look, by a [`Typeset`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fonts {
     /// The interface: every text of the kit ([`Type::ui_text`](crate::Type::ui_text)). Geist.
@@ -71,6 +71,41 @@ impl Default for Fonts {
             title: None,
             control: None,
         }
+    }
+}
+
+/// How the look's faces are set: the mono face, and the pixel grid of each of the four. Given with
+/// the look at [`init_with_typeset`](crate::init_with_typeset); everything is optional, and
+/// `Typeset::default()` is the kit's own design. It is a value beside [`Look`] and [`Fonts`]
+/// because an application writes those two field by field: a field more would break it.
+///
+/// A pixel font is sharp only at whole multiples of the grid it was drawn on. A face that has a
+/// grid is drawn at the nearest one, at least one step, the larger when a size is half way between
+/// two. A title or control face the look does not give is the interface's, on the interface's
+/// grid unless it has its own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Typeset {
+    mono: Option<SharedString>,
+    /// By [`FontRole`], in its order.
+    grids: [Option<Pixels>; 4],
+}
+
+impl Typeset {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The face of the paths, counts and times ([`Type::mono`](crate::Type::mono)), by family
+    /// name, in place of Geist Mono.
+    pub fn mono(mut self, family: impl Into<SharedString>) -> Self {
+        self.mono = Some(family.into());
+        self
+    }
+
+    /// The pixel grid the face of `role` was drawn on: 16 px, 10 px… A grid of no size is none.
+    pub fn grid(mut self, role: FontRole, step: Pixels) -> Self {
+        self.grids[role as usize] = Some(step).filter(|step| *step > px(0.));
+        self
     }
 }
 
@@ -130,7 +165,8 @@ impl Role {
     }
 }
 
-/// The heights of the controls and the space on each side of their words.
+/// The heights of the controls and the space on each side of their words. A control is taller than
+/// it says when a pixel grid ([`Typeset::grid`]) makes its words too tall for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sizes {
     /// A text button's height, and a round button's side: 30 px.
@@ -216,8 +252,7 @@ impl Look {
         if v == 0. {
             return value;
         }
-        let steps = (v.abs() / unit).round().max(1.);
-        px(v.signum() * steps * unit)
+        px(v.signum() * nearest(v.abs(), unit))
     }
 
     /// The look as the components draw it: its sizes snapped to the grid, a notch's step at least
@@ -246,8 +281,15 @@ impl Look {
     }
 }
 
+/// The whole multiple of `unit` nearest to `value`, at least one, the larger when it is half way
+/// between two.
+fn nearest(value: f32, unit: f32) -> f32 {
+    (value / unit).round().max(1.) * unit
+}
+
 thread_local! {
     static CURRENT: RefCell<Rc<Look>> = RefCell::new(Rc::new(Look::default()));
+    static TYPESET: RefCell<Rc<Typeset>> = RefCell::new(Rc::new(Typeset::default()));
 }
 
 /// The look the kit draws with, as given to [`init_with`](crate::init_with) and resolved
@@ -256,10 +298,80 @@ pub fn look() -> Rc<Look> {
     CURRENT.with(|current| current.borrow().clone())
 }
 
-/// Makes `look` the one the kit draws with on this thread.
-pub(crate) fn install(look: &Look) {
-    let resolved = Rc::new(look.resolved());
-    CURRENT.with(|current| *current.borrow_mut() = resolved);
+/// Makes `look`, its faces set by `typeset`, the one the kit draws with on this thread.
+pub(crate) fn install(look: &Look, typeset: &Typeset) {
+    let mut resolved = look.resolved();
+    TYPESET.with(|current| *current.borrow_mut() = Rc::new(typeset.clone()));
+    // The faces are read from the current look by what follows.
+    CURRENT.with(|current| *current.borrow_mut() = Rc::new(resolved.clone()));
+    resolved.sizes = holding(resolved.sizes, resolved.border);
+    CURRENT.with(|current| *current.borrow_mut() = Rc::new(resolved));
+}
+
+/// `sizes`, the height of each control raised when a pixel grid made its words too tall for it.
+fn holding(sizes: Sizes, border: Pixels) -> Sizes {
+    let around = |height: Pixels, role: FontRole, text: f32, inside: f32| match typography::own_line(
+        role, text,
+    ) {
+        Some(line) => fit(height, line + inside + 2. * f32::from(border)),
+        None => height,
+    };
+    let control = |height, text, inside| around(height, FontRole::Control, text, inside);
+    Sizes {
+        button: control(sizes.button, 13., 0.),
+        // A select's words, and what is typed in a search field.
+        field: around(control(sizes.field, 13., 0.), FontRole::Ui, 13., 0.),
+        pill: control(sizes.pill, 11.5, 0.),
+        // The segments are inset, the tabs stand on their bar, beside a count.
+        segmented: control(sizes.segmented, crate::segmented::TEXT, 4.),
+        tab: around(
+            control(sizes.tab, crate::tabs::TEXT, 2.),
+            FontRole::Mono,
+            crate::tabs::COUNT,
+            2.,
+        ),
+        chip: control(sizes.chip, 11.5, 0.),
+        ..sizes
+    }
+}
+
+/// `height`, or the height that holds a line of `line` px when it is taller, on the look's grid.
+pub(crate) fn fit(height: Pixels, line: f32) -> Pixels {
+    if px(line) <= height {
+        return height;
+    }
+    match look().grid.map(f32::from).filter(|unit| *unit > 0.) {
+        Some(unit) => px((line / unit).ceil() * unit),
+        None => px(line),
+    }
+}
+
+/// The mono face the application gave, if any.
+pub(crate) fn given_mono() -> Option<SharedString> {
+    TYPESET.with(|typeset| typeset.borrow().mono.clone())
+}
+
+/// The pixel grid the face of `role` is drawn on: its own, or the interface's when `role` has no
+/// face of its own and is drawn in the interface's.
+fn font_grid(role: FontRole) -> Option<f32> {
+    let look = look();
+    let borrowed = match role {
+        FontRole::Ui | FontRole::Mono => false,
+        FontRole::Title => look.fonts.title.is_none(),
+        FontRole::Control => look.fonts.control.is_none(),
+    };
+    TYPESET.with(|typeset| {
+        let grids = &typeset.borrow().grids;
+        grids[role as usize]
+            .or_else(|| grids[FontRole::Ui as usize].filter(|_| borrowed))
+            .map(f32::from)
+    })
+}
+
+/// The size a text asked at `size` px is drawn at in the face of `role`, when that face has a
+/// pixel grid.
+pub(crate) fn on_font_grid(role: FontRole, size: f32) -> Option<f32> {
+    font_grid(role).map(|unit| nearest(size, unit))
 }
 
 /// A corner's radius in the kit's own design.
@@ -687,6 +799,10 @@ mod tests {
         Context, InteractiveElement as _, Render, TestAppContext, TestSupportExt as _, Window,
         hsla, size,
     };
+
+    fn install(look: &Look) {
+        super::install(look, &Typeset::default());
+    }
 
     fn style(mut element: gpui_kit::Div) -> gpui_kit::StyleRefinement {
         element.style().clone()

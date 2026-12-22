@@ -23,12 +23,12 @@ use crate::dot::DotKind;
 use crate::icons::{Icon, icon};
 use crate::interact::{choose, fade, feel, wire_with};
 use crate::layer;
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Shaped as _, Surface, fit, look};
 use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
 use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, drawn_line};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -306,7 +306,7 @@ impl RenderOnce for Button {
             .h(px(height))
             .text_color(ink_now)
             .control_text()
-            .text_size(px(13.))
+            .text_in(FontRole::Control, 13.)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .when_some(self.focus.as_ref(), |d, focus| d.track_focus(focus))
@@ -485,12 +485,12 @@ impl RenderOnce for Badge {
         };
         div()
             .min_w(px(14.))
-            .h(px(14.))
+            .h(fit(px(14.), drawn_line(FontRole::Mono, 9.5, 14.)))
             .px(px(3.))
             .surface(Surface::new(px(7.)).fill(p.wait))
             .text_color(p.on_wait)
             .mono(9.5)
-            .line_height(px(14.))
+            .text_lines(FontRole::Mono, 9.5, 14.)
             .font_weight(FontWeight::SEMIBOLD)
             .flex()
             .justify_center()
@@ -532,7 +532,7 @@ fn bubble(text: SharedString, p: Palette) -> gpui_kit::Div {
         .surface(Surface::new(px(6.)).fill(p.card2).line(p.line2))
         .text_color(p.text)
         .ui_text()
-        .text_size(px(12.))
+        .text_in(FontRole::Ui, 12.)
         .whitespace_nowrap()
         .child(SharedString::from(broken(&text)))
 }

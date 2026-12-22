@@ -53,7 +53,7 @@ use crate::reveal::{changed, presence};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::typography::Type as _;
+use crate::typography::{FontRole, Type as _};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
@@ -541,7 +541,7 @@ impl RenderOnce for Select {
             .items_center()
             .gap(px(if compact { 6. } else { 8. }))
             .control_face()
-            .text_size(px(if compact { 11.5 } else { 13. }))
+            .text_in(FontRole::Control, if compact { 11.5 } else { 13. })
             .text_color(if compact { pill.ink } else { p.text });
         let fill = if compact { pill.fill } else { p.field };
         let radius = px(if compact { 7. } else { 8. });
@@ -676,7 +676,7 @@ impl RenderOnce for Select {
                             .pt(px(if groups == 1 { 4. } else { 8. }))
                             .pb(px(4.))
                             .px(px(10.))
-                            .text_size(px(11.5))
+                            .text_in(FontRole::Ui, 11.5)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.faint)
                             .child(group)
@@ -723,8 +723,7 @@ impl RenderOnce for Select {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_lines(FontRole::Ui, 13., 18.)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
                         .children(option.leading.map(|glyph| {
@@ -743,8 +742,7 @@ impl RenderOnce for Select {
                         div()
                             .id(part(&self.id, &format!("{}-line", option.key)))
                             .says(line.clone())
-                            .text_size(px(11.5))
-                            .line_height(px(16.))
+                            .text_lines(FontRole::Ui, 11.5, 16.)
                             .text_color(p.faint)
                             .child(line.clone())
                             .test_support()
@@ -773,7 +771,7 @@ impl RenderOnce for Select {
                 .id(part(&self.id, "no-match"))
                 .says("Nothing matches")
                 .p(px(10.))
-                .text_size(px(12.5))
+                .text_in(FontRole::Ui, 12.5)
                 .text_color(p.faint)
                 .child("Nothing matches")
                 .test_support()

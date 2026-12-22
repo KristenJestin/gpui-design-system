@@ -21,6 +21,7 @@ use crate::interact::{fade, hoverable};
 use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 type OnChange = Rc<dyn Fn(CheckState, &mut Window, &mut App) + 'static>;
 
@@ -146,8 +147,7 @@ impl RenderOnce for Checkbox {
         let label = self.labelled.then(|| {
             div()
                 .id(part(&self.id, "label"))
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_lines(FontRole::Ui, 13., 20.)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .child(self.label.clone())

@@ -113,7 +113,7 @@ pub use lines::{
     CardHead, Chip, FlatRow, FooterAction, LINE_GAP, LabelledLine, caption, lines_block,
 };
 pub use listing::{Item, Listing, Placement};
-pub use look::{Corners, Fonts, Look, Shadow, Sizes, look};
+pub use look::{Corners, Fonts, Look, Shadow, Sizes, Typeset, look};
 pub use machine_mark::{MachineMark, MachineState, MarkSize};
 pub use menu::{MENU_HINT, Menu, with_menu};
 pub use modal::Modal;
@@ -153,7 +153,7 @@ pub use tag::Tag;
 pub use theme::{Palette, Theme, palette};
 pub use toast::{Toast, ToastKind, ToastStack, toast};
 pub use token_field::{Piece, Token, TokenEvent, TokenField, TokenLook, TokenText};
-pub use typography::Type;
+pub use typography::{FontRole, Type};
 pub use unfolding::{Summary, Unfolding};
 
 /// Initialises gpui-kit (which reads the system's reduced-motion setting), the bundled fonts and
@@ -167,6 +167,12 @@ pub fn init(identity: Identity, cx: &mut App) {
 /// [`init`], the kit drawn in `look`: the application's faces, corners, borders, shadow and
 /// sizes. Register the files of its own faces with [`typography::add_fonts`].
 pub fn init_with(identity: Identity, look: Look, cx: &mut App) {
+    init_with_typeset(identity, look, Typeset::default(), cx);
+}
+
+/// [`init_with`], the look's faces set by `typeset`: a mono face of the application's own, and
+/// the pixel grid of each face that has one.
+pub fn init_with_typeset(identity: Identity, look: Look, typeset: Typeset, cx: &mut App) {
     // With charts, gpui-kit's own `init` would also start all of gpui-component, whose theme
     // restyles the base layer (its scrollbars): the kit needs its charts alone, which read no
     // more than a few colours it gives them. Without charts, gpui-kit starts what the application
@@ -180,6 +186,6 @@ pub fn init_with(identity: Identity, look: Look, cx: &mut App) {
     gpui_kit::init(cx);
     cx.set_global(identity);
     typography::register(cx);
-    look::install(&look);
+    look::install(&look, &typeset);
     appearance::install(cx);
 }

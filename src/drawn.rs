@@ -35,7 +35,7 @@ use crate::motion::{Motion, PANEL};
 use crate::reveal::{growing, presence_of};
 use crate::segmented::Segmented;
 use crate::theme::{Palette, palette, radius};
-use crate::typography::Type;
+use crate::typography::{FontRole, Type, room};
 
 type Callback = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
@@ -290,7 +290,7 @@ impl RenderOnce for DrawnBlock {
             .flex()
             .items_center()
             .gap(px(8.))
-            .h(px(40.))
+            .h(room(room(px(40.), FontRole::Ui, 12.5), FontRole::Mono, 11.))
             .pl(px(12.))
             .pr(px(6.))
             .bg(p.card)
@@ -300,7 +300,7 @@ impl RenderOnce for DrawnBlock {
                     .id(part(&id, "title"))
                     .named(Role::Heading, self.title.clone())
                     .flex_none()
-                    .text_size(px(12.5))
+                    .text_in(FontRole::Ui, 12.5)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .child(self.title.clone())
@@ -415,7 +415,7 @@ impl RenderOnce for DrawnBlock {
                 .pt(px(2.))
                 .pb(px(10.))
                 .bg(p.card)
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .text_color(p.faint)
                 .child(ring(&p, turn))
                 .child(line)
@@ -435,7 +435,7 @@ impl RenderOnce for DrawnBlock {
                 .pb(px(10.))
                 .bg(p.card)
                 .edge(Side::Top, p.line)
-                .text_size(px(12.))
+                .text_in(FontRole::Ui, 12.)
                 .text_color(p.mute)
                 .child(
                     icon(Icon::Warning)
