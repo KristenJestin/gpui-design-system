@@ -57,7 +57,11 @@ impl Render for Host {
             .w(px(300.))
             .flex()
             .flex_col()
-            .child(ScrollArea::new("area", &self.scroll, px(MAX)).children(rows))
+            .child(
+                ScrollArea::new("area", &self.scroll, px(MAX))
+                    .fading(gpui_kit::white())
+                    .children(rows),
+            )
             .child(div().id("after").h(px(20.)).test_support())
     }
 }
@@ -248,5 +252,55 @@ fn the_bar_jumps_with_reduced_motion(cx: &mut TestAppContext) {
 fn nothing_is_redrawn_at_rest(cx: &mut TestAppContext) {
     let (_, cx) = host(8, cx);
     advance(cx, PANEL * 4);
+    assert_eq!(pending_frames(cx), 0);
+}
+
+/// How far the top and the bottom edge fade.
+fn edges() -> (f32, f32) {
+    let edge = |name: &str| gpui_design_system::seen::seen(format!("area-{name}"));
+    (
+        edge("edge-top").unwrap_or(0.),
+        edge("edge-bottom").unwrap_or(0.),
+    )
+}
+
+#[gpui_kit::test]
+fn the_edge_that_hides_rows_fades_and_the_other_does_not(cx: &mut TestAppContext) {
+    let (view, cx) = host(8, cx);
+    assert_eq!(edges(), (0., 1.), "at the top, more is under");
+    let (area, edge) = cx.update(|window, _| {
+        (
+            window.find("area").bounds(),
+            window.find("area-edge-bottom").bounds(),
+        )
+    });
+    assert_eq!(
+        (edge.bottom(), edge.size.width),
+        (area.bottom(), area.size.width)
+    );
+
+    for (by, faded) in [
+        (-4., (0.25, 1.)),
+        (-2. * ROW, (1., 1.)),
+        (-4. * ROW, (1., 0.)),
+    ] {
+        view.update(cx, |this, cx| {
+            this.scroll.set_offset(point(px(0.), px(by)));
+            cx.notify();
+        });
+        advance(cx, HOVER);
+        assert_eq!(edges(), faded, "scrolled by {by}");
+        assert_eq!(pending_frames(cx), 0);
+    }
+    assert!(
+        cx.update(|window, _| window.try_find("area-edge-bottom").is_none()),
+        "nothing over the last row at the end"
+    );
+}
+
+#[gpui_kit::test]
+fn rows_that_fit_fade_at_no_edge(cx: &mut TestAppContext) {
+    let (_, cx) = host(3, cx);
+    assert_eq!(edges(), (0., 0.));
     assert_eq!(pending_frames(cx), 0);
 }

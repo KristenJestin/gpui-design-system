@@ -397,6 +397,10 @@ on its first frames, as one whose rows grow past the maximum does. It takes no p
 and the trackpad scroll the area. A test finds the area as `<id>`, its scrolling column as
 `<id>-scroll` and the bar as `<id>-scrollbar` (drawn only while it shows, how far through `seen`).
 
+`.fading(surface)` says the scroll at its edges too: the rows fade into `surface`, the opaque colour
+the area is drawn on, over 16 px at an edge that hides some, following the scroll, and not at all at
+an end the rows are scrolled to. A test finds them as `<id>-edge-top` and `<id>-edge-bottom`.
+
 ## A row of tiles that scrolls sideways
 
 `ScrollStrip::new(id, &handle)` holds tiles (`.children(..)`, each `flex_none`) on one line that
