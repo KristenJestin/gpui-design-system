@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Path,
-    PathBuilder, Pixels, Point, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    Task, TestSupportExt, Window, canvas, div, point, px,
+    PathBuilder, Pixels, Point, RenderOnce, Role, SharedString, Styled, Task, TestSupportExt,
+    Window, canvas, div, point, px,
 };
 
 use crate::a11y::Says as _;

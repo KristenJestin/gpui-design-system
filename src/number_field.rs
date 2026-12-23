@@ -370,7 +370,6 @@ impl State {
 /// leaves the focus where it was.
 fn button(
     id: ElementId,
-    glyph: Icon,
     name: SharedString,
     steps: f64,
     inert: bool,
@@ -379,6 +378,7 @@ fn button(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let p = palette(cx);
+    let glyph = if steps < 0. { Icon::Minus } else { Icon::Plus };
     let side = look().sizes.icon_button;
     let gone = fade(part(&id, "inert"), inert, HOVER, window, cx);
     let (down, up, out, asked) = (state.clone(), state.clone(), state.clone(), state.clone());
@@ -464,13 +464,12 @@ impl RenderOnce for NumberField {
         let ring = fade(part(&self.id, "focus"), focused, HOVER, window, cx);
         let faded = fade(part(&self.id, "disabled"), disabled, HOVER, window, cx);
         let buttons = [
-            ("decrease", Icon::Minus, "Decrease", -1., value <= scale.min),
-            ("increase", Icon::Plus, "Increase", 1., value >= scale.max),
+            ("decrease", "Decrease", -1., value <= scale.min),
+            ("increase", "Increase", 1., value >= scale.max),
         ]
-        .map(|(name, glyph, words, steps, ended)| {
+        .map(|(name, words, steps, ended)| {
             button(
                 part(&self.id, name),
-                glyph,
                 format!("{words} {}", self.label).into(),
                 steps,
                 disabled || ended,
