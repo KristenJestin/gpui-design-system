@@ -400,15 +400,18 @@ fn button(
     if inert {
         button = button.idle(true);
     } else {
-        button =
-            button
-                .cursor_pointer()
-                .asked(window, AccessibleAction::Click, move |window, cx| {
-                    asked.update(cx, |state, cx| {
-                        state.step(steps, window, cx);
-                        state.end(window, cx);
-                    });
+        button = button
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.prevent_default();
+                down.update(cx, |state, cx| state.hold(steps, window, cx));
+            })
+            .asked(window, AccessibleAction::Click, move |window, cx| {
+                asked.update(cx, |state, cx| {
+                    state.step(steps, window, cx);
+                    state.end(window, cx);
                 });
+            });
     }
     pressable(button, move |d, hover, pressed| {
         let lit = if inert { 0.0 } else { hover.max(pressed) };

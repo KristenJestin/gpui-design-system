@@ -67,6 +67,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "the scrim behind a drawer: a click outside dismisses it, it is no control",
     ),
     (
+        "src/segmented.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from focusing a segmented control: each segment shows its own hand",
+    ),
+    (
         "src/menu.rs",
         ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
         "keeps a press from focusing a row with a menu: the row shows the hand its click needs",
