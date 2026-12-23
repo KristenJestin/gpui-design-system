@@ -391,10 +391,6 @@ fn button(
         .justify_center()
         .size(side)
         .opacity(1.0 - 0.65 * gone)
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            window.prevent_default();
-            down.update(cx, |state, cx| state.hold(steps, window, cx));
-        })
         .on_mouse_up(MouseButton::Left, move |_, window, cx| {
             up.update(cx, |state, cx| state.end(window, cx));
         })
