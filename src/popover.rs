@@ -14,6 +14,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Pixels, Render, Role, SharedString, Styled, TestSupportExt, Window,
@@ -226,11 +227,11 @@ impl Render for Popover {
         } else {
             f32::from(look().sizes.icon_button)
         };
-        // The content is where the focus goes, and where Escape is heard.
+        // The content is where the focus goes and stays (Tab goes round its stops), and where Escape
+        // is heard.
         let panel = div()
             .id(part(&self.id, "content"))
             .maybe_named(Role::Dialog, self.label.clone())
-            .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                     if this.open && event.keystroke.key == "escape" {
@@ -240,6 +241,7 @@ impl Render for Popover {
                 }),
             )
             .child((self.content)(window, cx))
+            .focus_trap(part(&self.id, "content"), &self.focus)
             .into_any_element();
         root.child(list_overlay_with(
             &self.id,

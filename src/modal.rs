@@ -6,7 +6,11 @@
 //!
 //! It is drawn after everything else, above the page's dropdowns, over a scrim that takes the
 //! clicks meant for the page. The list of a select or a menu opened inside it is drawn above it
-//! ([`layer`](crate::layer)). The owner gives the focus to its first field when it opens it.
+//! ([`layer`](crate::layer)).
+//!
+//! The keys are its own while it is open: Tab and Shift+Tab go round its stops, never to the page
+//! behind. The owner gives the focus to its first field when it opens it, the dialog takes it
+//! otherwise, and once it closes the focus goes back where it was.
 //!
 //! The owner draws it all the time and says whether it is [`open`](Modal::open): the scrim fades
 //! and the dialog fades and rises when it opens, and the other way when it closes. Once the close
@@ -28,6 +32,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, BoxShadow, ElementId, FocusHandle, InteractiveElement, IntoElement,
@@ -50,7 +55,9 @@ use crate::typography::{FontRole, Type};
 struct Shown {
     open: bool,
     motion: Motion,
-    focus: Option<FocusHandle>,
+    focus: FocusHandle,
+    /// What had the focus when it was last drawn closed.
+    before: Option<FocusHandle>,
     /// Alive for as long as the dialog is drawn: what is behind an open one is out of reach.
     drawn: Rc<()>,
 }
@@ -168,7 +175,7 @@ impl Modal {
         self
     }
 
-    /// Takes the focus when it opens, so that Escape reaches it: a dialog with no field.
+    /// Takes the focus itself when it opens, whatever its owner gave it to: a dialog with no field.
     pub fn takes_focus(mut self) -> Self {
         self.takes_focus = true;
         self
@@ -228,31 +235,42 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
 
 impl RenderOnce for Modal {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(part(&self.id, "motion"), cx, |_, _| Shown {
+        let state = window.use_keyed_state(part(&self.id, "motion"), cx, |_, cx| Shown {
             open: false,
             motion: Motion::settled(0.0),
-            focus: None,
+            focus: cx.focus_handle(),
+            before: None,
             drawn: Rc::new(()),
         });
         let drawn = state.read(cx).drawn.clone();
         crate::a11y::dialog(&self.id, self.open, &drawn, window, cx);
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
-        let takes_focus = self.takes_focus;
-        let (opening, focus) = state.update(cx, |shown, cx| {
-            let opening = !shown.open && self.open;
-            if shown.open != self.open {
+        let focus = state.read(cx).focus.clone();
+        let changed = state.read(cx).open != self.open;
+        state.update(cx, |shown, _| {
+            if changed {
                 shown.open = self.open;
                 let target = if self.open { 1.0 } else { 0.0 };
                 shown.motion.animate(target, MODAL, now, reduce);
             }
-            if takes_focus && shown.focus.is_none() {
-                shown.focus = Some(cx.focus_handle());
-            }
-            (opening, shown.focus.clone())
         });
-        if opening && let Some(focus) = focus.clone() {
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        if changed && self.open {
+            let (focus, before) = (focus.clone(), state.read(cx).before.clone());
+            let (takes, drawn) = (self.takes_focus, drawn.clone());
+            window.defer(cx, move |window, cx| {
+                crate::held::opened(&focus, before, takes, &drawn, window, cx)
+            });
+        } else if changed {
+            crate::held::closed(&focus, window, cx);
+        } else if self.open {
+            crate::held::drawn(&focus, window, cx);
+        } else if !focus.contains_focused(window, cx) {
+            let before = window.focused(cx);
+            // Written on a change alone: a state written as it is drawn may be drawn again.
+            if state.read(cx).before != before {
+                state.update(cx, |shown, _| shown.before = before);
+            }
         }
         let motion = state.read(cx).motion;
         if motion.is_running(now) {
@@ -420,7 +438,7 @@ impl RenderOnce for Modal {
                 .children(footer_actions)
         });
         let on_other_key = self.on_key;
-        let mut panel = div()
+        let panel = div()
             .id(self.id.clone())
             .occlude()
             .relative()
@@ -471,10 +489,16 @@ impl RenderOnce for Modal {
             .children(body)
             .child(kept)
             .children(footer);
-        if let Some(focus) = &focus {
-            panel = panel.track_focus(focus);
-        }
-        let panel = panel.test_support();
+        let held = focus.clone();
+        let panel = panel.test_support().focus_trap(self.id, &focus);
+        // A press on a button or between two fields leaves the focus in the field that has it.
+        let panel = panel.when(!self.takes_focus, |panel| {
+            panel.on_any_mouse_down(move |_, window, cx| {
+                if held.contains_focused(window, cx) {
+                    window.prevent_default();
+                }
+            })
+        });
         let panel = dismiss_on_navigate(panel, close);
         let layer = deferred(
             anchored().position(point(px(0.), px(0.))).child(

@@ -536,6 +536,14 @@ the focus ring, in the ink of the text: around a button, as the border of a row.
 `HOVER`, and a focus the pointer gave shows none. A press on a `ChoiceRow` picks it and leaves the
 focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`, how far it is in and its colour.
 
+An open `Modal` or `Confirm` has the keys, as its scrim has the pointer. Tab and Shift+Tab go round its
+stops, never to the page behind. The focus is in it from its first frame (where the owner gave it, on
+the dialog itself otherwise) and goes back where it was once it closes, unless the owner gave it to
+something else. A key pressed while the focus is behind brings it into the dialog, and Space or Enter
+presses nothing there. A dialog over a dialog has its own stops, and gives the focus back to the one
+below; the panel of a `Popover` has its own too. For the focus to be given back, draw the dialog all the
+time and say whether it is open, as its animation asks.
+
 ## What an accessibility client is told
 
 A screen reader, or a program that drives the window through the system's accessibility bus, finds
