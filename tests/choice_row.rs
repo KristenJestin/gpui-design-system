@@ -8,9 +8,11 @@ mod common;
 use std::time::Duration;
 
 use common::{advance, init, pending_frames};
-use gpui_design_system::ChoiceRow;
+use gpui_design_system::color::contrast;
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::seen::seen;
+use gpui_design_system::seen::{colour, seen};
+use gpui_design_system::theme::{Shade, set_palette};
+use gpui_design_system::{ChoiceRow, Palette};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -409,4 +411,27 @@ fn the_ring_jumps_with_reduced_motion(cx: &mut TestAppContext) {
     cx.update(|_, cx| cx.set_reduce_motion(true));
     press("tab", cx);
     assert_eq!(seen("first-focus-ring"), Some(1.0));
+}
+
+#[gpui_kit::test]
+fn the_ring_stands_out_on_a_card_in_both_themes(cx: &mut TestAppContext) {
+    let (_, cx) = rows(cx);
+    // The theme is there at once, no cross-fade.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    press("tab", cx);
+    for shade in [Shade::Light, Shade::Dark] {
+        let p = Palette::own(shade);
+        cx.update(|window, cx| {
+            set_palette(p, cx);
+            window.render_frame(cx);
+        });
+        let ring = colour("first-focus-ring").unwrap();
+        // What a mark that is no text needs to be seen (WCAG 1.4.11).
+        for under in [p.card, p.bg] {
+            assert!(
+                contrast(ring, under) >= 3.,
+                "{shade:?}: {ring:?} on {under:?}"
+            );
+        }
+    }
 }

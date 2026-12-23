@@ -18,6 +18,7 @@ use gpui_kit::{
 use crate::color::mix;
 use crate::ids::part;
 use crate::motion::{HOVER, Motion, PANEL, PRESS, PRESSED};
+use crate::theme::palette;
 
 /// The one place of a selectable text where the pointer is the I-beam: every paragraph, list and
 /// gap of a message sits inside it. A text view sets the I-beam over its own lines alone, so the
@@ -271,19 +272,23 @@ pub fn fade(
 }
 
 /// How far the focus ring of the element `id`, which `focus` is on, is in (0 to 1), moving over
-/// [`HOVER`]. It says where the keyboard is: a focus the pointer gave shows none. A test reads it
-/// in `seen` under `<id>-focus-ring`.
+/// [`HOVER`], and its colour. It says where the keyboard is: a focus the pointer gave shows none.
+/// Its colour is the ink's, the one that reads on a card whatever the theme: the palette's
+/// `focus_ring` is the glow around a field, a step from the card. A test reads both in `seen`
+/// under `<id>-focus-ring`.
 pub(crate) fn focus_ring(
     id: &ElementId,
     focus: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
-) -> f32 {
+) -> (f32, Hsla) {
     let on = focus.is_focused(window) && window.last_input_was_keyboard();
     let id = part(id, "focus-ring");
     let ring = fade(id.clone(), on, HOVER, window, cx);
+    let ink = palette(cx).text;
     crate::seen::note(&id, ring);
-    ring
+    crate::seen::note_colour(&id, ink);
+    (ring, ink)
 }
 
 /// The ink of a state (or any colour) that moves to `target` over `duration` when it changes:

@@ -155,7 +155,7 @@ impl RenderOnce for ChoiceRow {
             .gap(px(10.))
             .px(px(10.))
             .py(px(8.));
-        let (mut ring, mut kept) = (0., None);
+        let (mut ring, mut kept) = ((0., p.text), None);
         if let Some(on_click) = self.on_click.clone() {
             let focus = window
                 .use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle().tab_stop(true))
@@ -284,7 +284,7 @@ impl RenderOnce for ChoiceRow {
             d.surface(
                 Surface::new(px(8.))
                     .fill(mix(p.hover.opacity(hover), p.bg, on))
-                    .line(mix(p.line2.opacity(on), p.focus_ring, ring)),
+                    .line(mix(p.line2.opacity(on), ring.1, ring.0)),
             )
             .child(mark)
             .child(words)

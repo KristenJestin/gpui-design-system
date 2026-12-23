@@ -339,11 +339,9 @@ impl RenderOnce for Button {
                     .surface(shape.fill(background).line_some(border))
                     .test_support(),
             );
-        let focused = match &self.focus {
-            Some(focus) => focus_ring(&self.id, focus, window, cx),
-            None => 0.0,
-        };
-        if focused > 0.0 {
+        let focused = self.focus.as_ref();
+        let focused = focused.map(|focus| focus_ring(&self.id, focus, window, cx));
+        if let Some((focused, ink)) = focused.filter(|(focused, _)| *focused > 0.0) {
             let ring = if round {
                 Surface::full()
             } else {
@@ -353,7 +351,7 @@ impl RenderOnce for Button {
                 div()
                     .absolute()
                     .inset(px(-FOCUS_GAP))
-                    .surface(ring.line(p.focus_ring.opacity(focused))),
+                    .surface(ring.line(ink.opacity(focused))),
             );
         }
         button = match self.kind {

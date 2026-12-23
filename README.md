@@ -532,9 +532,9 @@ the badge's **shape**, so it never relies on the machine's colour.
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
 can be picked are stops of the Tab key; Space and Enter press them. The one the keyboard is on shows
-the focus ring (`focus_ring` of the palette): around a button, as the border of a row. It fades over
+the focus ring, in the ink of the text: around a button, as the border of a row. It fades over
 `HOVER`, and a focus the pointer gave shows none. A press on a `ChoiceRow` picks it and leaves the
-focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`.
+focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`, how far it is in and its colour.
 
 ## What an accessibility client is told
 
