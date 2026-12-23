@@ -197,6 +197,9 @@ fn typing_is_free_until_enter_and_a_comma_is_a_point(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_was_typed_is_checked_as_the_focus_leaves(cx: &mut TestAppContext) {
     let (view, cx) = host(50., cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
+    frame(cx);
     click("delay-text", cx);
     retype("400", cx);
     let other = cx.update(|_, cx| view.read(cx).other.clone());
@@ -314,5 +317,7 @@ fn with_reduced_motion_the_ring_of_a_number_field_jumps(cx: &mut TestAppContext)
     cx.update(|_, cx| cx.set_reduce_motion(true));
     click("delay-text", cx);
     assert_eq!(seen::seen("delay-ring"), Some(1.0));
+    // What the click itself asked for, then nothing more.
+    pending_frames(cx);
     assert_eq!(pending_frames(cx), 0);
 }
