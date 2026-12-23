@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{advance, init, pending_frames};
+use common::{advance, count_redraws, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, MODAL};
 use gpui_design_system::{Align, Dropdown, MenuItem, Modal, Select, SelectOption};
 use gpui_kit::base::input::{Input, InputState};
@@ -418,6 +418,12 @@ fn with_reduced_motion_a_modal_comes_and_goes_at_once(cx: &mut TestAppContext) {
     cx.update(|_, cx| cx.set_reduce_motion(true));
     start_opening(&dialog, cx);
     let first = panel_top(cx);
+    // The focused field tells the platform where its caret is on the next frame (gpui-base
+    // since 0.9.1): that one callback draws nothing again.
+    let redrawn = count_redraws(&dialog, cx);
+    assert_eq!(pending_frames(cx), 1);
+    cx.run_until_parked();
+    assert_eq!(redrawn.get(), 0);
     assert_eq!(pending_frames(cx), 0);
     advance(cx, MODAL * 2);
     assert_eq!(first, panel_top(cx), "it was in place at the first frame");
