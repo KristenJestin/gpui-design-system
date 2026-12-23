@@ -8,13 +8,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, Element, ElementId, Entity, Global, Hsla, InteractiveElement, IntoElement,
-    MouseButton, NavigationDirection, RenderOnce, Stateful, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div,
+    App, Context, Div, Element, ElementId, Entity, FocusHandle, Global, Hsla, InteractiveElement,
+    IntoElement, MouseButton, NavigationDirection, RenderOnce, Stateful,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div,
 };
 
 use crate::color::mix;
+use crate::ids::part;
 use crate::motion::{HOVER, Motion, PANEL, PRESS, PRESSED};
 
 /// The one place of a selectable text where the pointer is the I-beam: every paragraph, list and
@@ -128,6 +130,7 @@ pub fn hoverable(
         element,
         chosen: None,
         presses: false,
+        focus: None,
         paint: Box::new(move |element, hover, _| paint(element, hover)),
     }
 }
@@ -143,6 +146,7 @@ pub fn pressable(
         element,
         chosen: None,
         presses: true,
+        focus: None,
         paint: Box::new(paint),
     }
 }
@@ -159,6 +163,7 @@ pub fn selectable(
         element,
         chosen: Some(chosen),
         presses: false,
+        focus: None,
         paint: Box::new(paint),
     }
 }
@@ -168,7 +173,16 @@ pub struct Hoverable {
     element: Stateful<Div>,
     chosen: Option<bool>,
     presses: bool,
+    focus: Option<FocusHandle>,
     paint: Box<dyn FnOnce(Stateful<Div>, f32, f32) -> Stateful<Div>>,
+}
+
+impl Hoverable {
+    /// The element is what `focus` is on.
+    pub(crate) fn track_focus(mut self, focus: Option<FocusHandle>) -> Self {
+        self.focus = focus;
+        self
+    }
 }
 
 impl RenderOnce for Hoverable {
@@ -187,6 +201,8 @@ impl RenderOnce for Hoverable {
             self.presses,
         )
         .test_support()
+        // After `test_support`, which tells a test only of a focus given from there on.
+        .when_some(self.focus, |d, focus| d.track_focus(&focus))
     }
 }
 
@@ -252,6 +268,22 @@ pub fn fade(
         window.request_animation_frame();
     }
     motion.value(now)
+}
+
+/// How far the focus ring of the element `id`, which `focus` is on, is in (0 to 1), moving over
+/// [`HOVER`]. It says where the keyboard is: a focus the pointer gave shows none. A test reads it
+/// in `seen` under `<id>-focus-ring`.
+pub(crate) fn focus_ring(
+    id: &ElementId,
+    focus: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let on = focus.is_focused(window) && window.last_input_was_keyboard();
+    let id = part(id, "focus-ring");
+    let ring = fade(id.clone(), on, HOVER, window, cx);
+    crate::seen::note(&id, ring);
+    ring
 }
 
 /// The ink of a state (or any colour) that moves to `target` over `duration` when it changes:

@@ -1,6 +1,7 @@
 //! `ChoiceRow`'s field: a row that, once chosen, holds a field to the right of its label. The
 //! field unfolds and fades in inside the row, the label changes and sits on the field's first
-//! line, and the row's height follows over `PANEL`; un-chosen, all of it goes back.
+//! line, and the row's height follows over `PANEL`; un-chosen, all of it goes back. And its keys: a
+//! list of rows under the Tab key, Space and Enter.
 
 mod common;
 
@@ -10,10 +11,12 @@ use common::{advance, init, pending_frames};
 use gpui_design_system::ChoiceRow;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::seen::seen;
+use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Bounds, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render,
-    Styled, TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px, size,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement, Pixels, Render, Styled, TestAppContext, TestSupportExt as _, VisualTestContext,
+    Window, div, px, size,
 };
 
 struct Host {
@@ -279,4 +282,131 @@ fn the_field_jumps_with_reduced_motion(cx: &mut TestAppContext) {
     assert!(!present("typed", cx));
     assert_eq!(bounds("other", cx).size.height, px(38.));
     assert_eq!(pending_frames(cx), 0);
+}
+
+/// Three rows under gpui-kit's root, which moves the focus: two to pick and, between them, one
+/// that cannot be.
+struct Rows {
+    /// What has the focus before the first Tab.
+    before: FocusHandle,
+    picked: Vec<&'static str>,
+}
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |id: &'static str| {
+            let this = cx.entity().downgrade();
+            ChoiceRow::new(id, id)
+                .chosen(self.picked.contains(&id))
+                .on_click(move |_, cx| {
+                    this.update(cx, |rows, cx| {
+                        rows.picked.push(id);
+                        cx.notify();
+                    })
+                    .ok();
+                })
+        };
+        div()
+            .w(px(400.))
+            .child(div().track_focus(&self.before))
+            .child(row("first"))
+            .child(ChoiceRow::new("inert", "inert"))
+            .child(row("last"))
+    }
+}
+
+fn rows(cx: &mut TestAppContext) -> (Entity<Rows>, &mut VisualTestContext) {
+    init(cx);
+    let mut built = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let rows = cx.new(|cx| Rows {
+            before: cx.focus_handle(),
+            picked: Vec::new(),
+        });
+        window.focus(&rows.read(cx).before.clone(), cx);
+        built = Some(rows.clone());
+        Root::new(rows, window, cx)
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    (built.unwrap(), cx)
+}
+
+fn press(key: &str, cx: &mut VisualTestContext) {
+    let key = key.to_owned();
+    cx.update(|window, cx| window.press(&key, cx));
+    cx.run_until_parked();
+}
+
+fn focused(id: &str, cx: &mut VisualTestContext) -> bool {
+    let id = id.to_owned();
+    cx.update(|window, _| window.find(id).focused()) == Some(true)
+}
+
+#[gpui_kit::test]
+fn tab_goes_from_row_to_row_and_back(cx: &mut TestAppContext) {
+    let (_, cx) = rows(cx);
+    press("tab", cx);
+    assert!(focused("first", cx));
+    press("tab", cx);
+    assert!(
+        focused("last", cx),
+        "a row that cannot be picked is no stop"
+    );
+    press("shift-tab", cx);
+    assert!(focused("first", cx));
+}
+
+#[gpui_kit::test]
+fn space_and_enter_pick_the_row_that_has_the_focus(cx: &mut TestAppContext) {
+    let (rows, cx) = rows(cx);
+    press("tab", cx);
+    press("space", cx);
+    press("tab", cx);
+    press("enter", cx);
+    let picked = rows.read_with(cx, |rows, _| rows.picked.clone());
+    assert_eq!(picked, ["first", "last"]);
+    assert!(focused("last", cx), "it keeps the focus");
+}
+
+#[gpui_kit::test]
+fn the_row_that_has_the_focus_shows_its_ring(cx: &mut TestAppContext) {
+    let (_, cx) = rows(cx);
+    assert_eq!(seen("first-focus-ring"), Some(0.0));
+    press("tab", cx);
+    advance(cx, HOVER / 3);
+    let part = seen("first-focus-ring").unwrap();
+    assert!(0.0 < part && part < 1.0, "it fades in: {part}");
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("first-focus-ring"), Some(1.0));
+    press("tab", cx);
+    advance(cx, HOVER / 3);
+    let part = seen("first-focus-ring").unwrap();
+    assert!(0.0 < part && part < 1.0, "and out: {part}");
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("first-focus-ring"), Some(0.0));
+    assert_eq!(seen("last-focus-ring"), Some(1.0));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_press_picks_the_row_and_leaves_the_focus_where_it_was(cx: &mut TestAppContext) {
+    let (rows, cx) = rows(cx);
+    press("tab", cx);
+    click("last", cx);
+    assert_eq!(rows.read_with(cx, |rows, _| rows.picked.clone()), ["last"]);
+    assert!(focused("first", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(
+        seen("first-focus-ring"),
+        Some(0.0),
+        "the pointer has the hand"
+    );
+}
+
+#[gpui_kit::test]
+fn the_ring_jumps_with_reduced_motion(cx: &mut TestAppContext) {
+    let (_, cx) = rows(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    press("tab", cx);
+    assert_eq!(seen("first-focus-ring"), Some(1.0));
 }

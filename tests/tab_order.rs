@@ -1,9 +1,12 @@
 //! Tab and Shift+Tab over the text fields: each is one stop, left both ways. On GPUI's test
-//! platform, under gpui-kit's root, which moves the focus.
+//! platform, under gpui-kit's root, which moves the focus. And the ring of a button the Tab key
+//! reached.
 
 mod common;
 
-use common::init;
+use common::{advance, init, pending_frames};
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::seen::seen;
 use gpui_design_system::{Button, TokenField, text_input};
 use gpui_kit::base::Root;
 use gpui_kit::base::input::{Input, InputState};
@@ -77,4 +80,48 @@ fn each_text_field_is_one_stop_left_both_ways(cx: &mut TestAppContext) {
         cx.update(|window, cx| window.press("shift-tab", cx));
         assert_eq!(on(cx), Some(at), "Shift+Tab");
     }
+}
+
+struct Two(FocusHandle, FocusHandle);
+
+impl Render for Two {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size(px(400.))
+            .child(Button::primary("one", "One").track_focus(&self.0))
+            .child(Button::quiet("two", "Two").track_focus(&self.1))
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_the_keyboard_is_on_shows_its_ring(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let stop = |cx: &mut gpui_kit::App| cx.focus_handle().tab_stop(true);
+        let page = cx.new(|cx| Two(stop(cx), stop(cx)));
+        Root::new(page, window, cx)
+    });
+    cx.update(|window, cx| window.click("one", cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(
+        cx.update(|window, _| window.find("one").focused()),
+        Some(true)
+    );
+    assert_eq!(seen("one-focus-ring"), Some(0.0), "the pointer shows none");
+
+    cx.update(|window, cx| window.press("tab", cx));
+    advance(cx, HOVER / 3);
+    let part = seen("two-focus-ring").unwrap();
+    assert!(0.0 < part && part < 1.0, "it fades in: {part}");
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("two-focus-ring"), Some(1.0));
+
+    cx.update(|window, cx| window.press("shift-tab", cx));
+    advance(cx, HOVER / 3);
+    let part = seen("two-focus-ring").unwrap();
+    assert!(0.0 < part && part < 1.0, "and out: {part}");
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("one-focus-ring"), Some(1.0));
+    assert_eq!(seen("two-focus-ring"), Some(0.0));
+    assert_eq!(pending_frames(cx), 0);
 }

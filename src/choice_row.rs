@@ -4,6 +4,10 @@
 //! [`HOVER`](crate::motion::HOVER); when it is chosen its fill and border fade in and its mark
 //! fills, its dot scaling in or its tick growing, over [`PANEL`](crate::motion::PANEL).
 //!
+//! A row that can be picked is a stop of the Tab key; Space and Enter pick it. While the keyboard
+//! is on it, its border is the focus ring, which fades over [`HOVER`](crate::motion::HOVER). A
+//! press of the pointer picks the row and leaves the focus where it was.
+//!
 //! A row may hold a field ([`ChoiceRow::field`]): once chosen, the field unfolds and fades in to
 //! the right of the label, which wraps rather than squeeze it away; the label drops onto the
 //! field's first line with the mark and the row's height follows, over
@@ -23,7 +27,7 @@ use gpui_kit::{
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
-use crate::interact::selectable;
+use crate::interact::{focus_ring, selectable};
 use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::Motion;
 use crate::reveal::{Around, Shown, changing, drive, shown_frame};
@@ -151,9 +155,18 @@ impl RenderOnce for ChoiceRow {
             .gap(px(10.))
             .px(px(10.))
             .py(px(8.));
+        let (mut ring, mut kept) = (0., None);
         if let Some(on_click) = self.on_click.clone() {
+            let focus = window
+                .use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle().tab_stop(true))
+                .read(cx)
+                .clone();
+            ring = focus_ring(&self.id, &focus, window, cx);
+            kept = Some(focus);
             row = row
                 .cursor_pointer()
+                // A row half hidden by a scroll that follows the focus would move under the press.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .clicked(window, move |_, window, cx| on_click(window, cx));
         } else {
             row = row.idle(false);
@@ -271,11 +284,12 @@ impl RenderOnce for ChoiceRow {
             d.surface(
                 Surface::new(px(8.))
                     .fill(mix(p.hover.opacity(hover), p.bg, on))
-                    .line(p.line2.opacity(on)),
+                    .line(mix(p.line2.opacity(on), p.focus_ring, ring)),
             )
             .child(mark)
             .child(words)
         })
+        .track_focus(kept)
     }
 }
 
