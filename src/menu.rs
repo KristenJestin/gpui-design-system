@@ -105,6 +105,7 @@ where
         move |_, window, cx| client.update(cx, |menu, cx| menu.open_at(None, window, cx)),
     );
     row.relative()
+        .children(crate::follow::stop(focus.is_focused(window)))
         .track_focus(&focus)
         .aria_description(MENU_HINT)
         // A press does not take the focus: the Tab key does, and what the click opens may.

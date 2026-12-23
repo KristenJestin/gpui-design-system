@@ -249,12 +249,13 @@ fn a_dialog_that_closes_gives_the_focus_back(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_confirmation_with_no_stop_keeps_the_focus(cx: &mut TestAppContext) {
+fn a_confirmation_keeps_the_keys_on_its_buttons(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     change(&page, |page| page.confirm = true, cx);
-    for key in ["tab", "tab", "shift-tab", "space", "enter"] {
+    for key in ["tab", "tab", "tab", "shift-tab", "shift-tab"] {
         press(key, cx);
-        assert!(within("remove", cx), "{key}");
+        let on = within("remove-cancel", cx) || within("remove-action", cx);
+        assert!(on, "{key}");
     }
     assert!(pressed(&page, cx).is_empty());
 }
@@ -267,7 +268,7 @@ fn a_dialog_over_a_dialog_keeps_its_own_stops(cx: &mut TestAppContext) {
     change(&page, |page| page.over = true, cx);
     for key in ["tab", "tab", "shift-tab"] {
         press(key, cx);
-        assert_eq!(on(&page, cx), Some("over-a"), "{key}");
+        assert!(within("over", cx), "{key}");
     }
     press("escape", cx);
     advance(cx, MODAL * 2);

@@ -588,6 +588,7 @@ impl RenderOnce for Select {
             .id(root_id)
             .role(Role::Group)
             .when(!self.disabled, |d| d.track_focus(&focus))
+            .children(crate::follow::stop(focus.is_focused(window)))
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" if open => close(false, window, cx),

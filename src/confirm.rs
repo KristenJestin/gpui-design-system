@@ -1,7 +1,8 @@
 //! `Confirm`: the one way the window asks before it removes, ends or forgets something. A modal
 //! dialog whose title is the question with the object's name ("Remove the task test?"), one
 //! sentence of what is lost and what stays, then Cancel and the danger button. Escape, Cancel
-//! and the scrim cancel. When the action cannot be done, the dialog says why and its button does
+//! and the scrim cancel. Tab goes to Cancel, then to the danger button, which never has the focus as
+//! the dialog opens. When the action cannot be done, the dialog says why and its button does
 //! nothing.
 //!
 //! There is no other confirmation: never a button that turns into other buttons in place (a scan

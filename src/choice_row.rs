@@ -162,6 +162,7 @@ impl RenderOnce for ChoiceRow {
                 .read(cx)
                 .clone();
             ring = focus_ring(&self.id, &focus, window, cx);
+            row = row.children(crate::follow::stop(focus.is_focused(window)));
             kept = Some(focus);
             row = row
                 .cursor_pointer()

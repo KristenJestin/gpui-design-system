@@ -544,6 +544,16 @@ presses nothing there. A dialog over a dialog has its own stops, and gives the f
 below; the panel of a `Popover` has its own too. For the focus to be given back, draw the dialog all the
 time and say whether it is open, as its animation asks.
 
+Cancel, the actions given to a `Modal` and the danger button of a `Confirm` are stops, after the fields (a
+large one's, and its close button, before its body, as they are drawn), with nothing for the owner to do:
+each `Button` there has a focus of its own, or the one `.track_focus(..)` gave it. A disabled one is
+skipped. None has the focus as the dialog opens unless its owner gives it, and a press leaves the focus in
+the field that has it. Enter in a text field stays the field's own.
+
+The body of a dialog scrolls to the stop that has the focus when it is out of sight, over `PANEL`; a scroll
+of the user's stops it. A large dialog, whose body scrolls by itself, is wrapped in a
+`FollowFocus::new(id, &scroll, column)` for the same.
+
 ## What an accessibility client is told
 
 A screen reader, or a program that drives the window through the system's accessibility bus, finds

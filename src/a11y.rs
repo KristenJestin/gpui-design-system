@@ -301,7 +301,9 @@ pub fn text_input<E: StatefulInteractiveElement + ParentElement, M: InputModeKin
         (_, true) => Role::PasswordInput,
         _ => Role::TextInput,
     };
-    let element = element.named(role, label);
+    let element = element.named(role, label).children(crate::follow::stop(
+        state.focus_handle(cx).is_focused(window),
+    ));
     if !window.is_a11y_active() {
         return element;
     }
