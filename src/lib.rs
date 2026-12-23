@@ -30,6 +30,7 @@ pub mod filter_chips;
 pub mod floating;
 pub mod fuzzy;
 pub mod group;
+mod held;
 pub mod icons;
 pub mod identity;
 mod ids;
@@ -188,4 +189,5 @@ pub fn init_with_typeset(identity: Identity, look: Look, typeset: Typeset, cx: &
     typography::register(cx);
     look::install(&look, &typeset);
     appearance::install(cx);
+    held::install(cx);
 }
