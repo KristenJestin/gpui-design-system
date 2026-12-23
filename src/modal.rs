@@ -484,7 +484,16 @@ impl RenderOnce for Modal {
             .children(body)
             .child(kept)
             .children(footer);
+        let held = focus.clone();
         let panel = panel.test_support().focus_trap(self.id, &focus);
+        // A press on a button or between two fields leaves the focus in the field that has it.
+        let panel = panel.when(!self.takes_focus, |panel| {
+            panel.on_any_mouse_down(move |_, window, cx| {
+                if held.contains_focused(window, cx) {
+                    window.prevent_default();
+                }
+            })
+        });
         let panel = dismiss_on_navigate(panel, close);
         let layer = deferred(
             anchored().position(point(px(0.), px(0.))).child(

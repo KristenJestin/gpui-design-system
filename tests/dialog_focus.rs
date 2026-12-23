@@ -322,3 +322,12 @@ fn a_key_never_presses_what_is_behind_a_dialog(cx: &mut TestAppContext) {
     press("space", cx);
     assert_eq!(pressed(&page, cx), ["page-a"]);
 }
+
+#[gpui_kit::test]
+fn a_press_in_a_dialog_leaves_the_focus_in_its_field(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    change(&page, |page| page.form = true, cx);
+    focus(&page, "form-b", cx);
+    cx.update(|window, cx| window.click("form-title", cx));
+    assert_eq!(on(&page, cx), Some("form-b"));
+}
