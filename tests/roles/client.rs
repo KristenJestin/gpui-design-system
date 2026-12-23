@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::FutureExt as _;
 use futures::channel::oneshot;
 use gpui_kit::accesskit::{Action as Asked, ActionData, ActionRequest, Node, NodeId, TreeId};
 use gpui_kit::accesskit::{Role, TreeUpdate};
@@ -65,7 +66,7 @@ pub struct Found {
 impl Client {
     /// The kit's window drawing `build`, with a client attached.
     pub fn attached<V: Render + 'static>(
-        build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+        build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
     ) -> (Self, Entity<V>) {
         let (client, view) = Self::absent(build);
         client.attach();
@@ -74,28 +75,32 @@ impl Client {
 
     /// The same window while no client is attached.
     pub fn absent<V: Render + 'static>(
-        build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+        build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
     ) -> (Self, Entity<V>) {
         let wire = Rc::<Wire>::default();
         let clock = TestDispatcher::new(0);
+        let foreground = ForegroundExecutor::new(Arc::new(clock.clone()));
         let platform = Quiet {
-            background: BackgroundExecutor::new(Arc::new(clock.clone())),
-            foreground: ForegroundExecutor::new(Arc::new(clock.clone())),
+            background: foreground.background_executor(),
+            foreground,
             wire: wire.clone(),
         };
         let app = Application::with_platform(Rc::new(platform)).run_embedded(|_| {});
-        let (window, view) = app.update(|cx| {
+        let view = Rc::new(RefCell::new(None));
+        let made = view.clone();
+        let opening = app.update(|cx| {
             gpui_design_system::init(gpui_design_system::Identity::new("Kit"), cx);
-            let mut view = None;
-            let window = cx
-                .open_window(WindowOptions::default(), |window, cx| {
-                    let made = cx.new(|cx| build(window, cx));
-                    view = Some(made.clone());
-                    made
-                })
-                .expect("a window");
-            (window.into(), view.expect("the window's view"))
+            cx.open_window(WindowOptions::default(), move |window, cx| {
+                let root = cx.new(|cx| build(window, cx));
+                *made.borrow_mut() = Some(root.clone());
+                root
+            })
         });
+        // A window opens in a task of the app's thread.
+        clock.run_until_parked();
+        let window = opening.now_or_never().expect("opened").expect("a window");
+        let window = window.into();
+        let view = view.take().expect("the window's view");
         let client = Self {
             app,
             window,

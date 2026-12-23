@@ -29,7 +29,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
     InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString, Styled,
-    Window, WindowBounds, WindowOptions, div, hsla, px, size,
+    TaskExt as _, Window, WindowBounds, WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -68,10 +68,10 @@ fn main() {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
         })
-        .expect("a window");
+        .detach_and_log_err(cx);
     });
 }
 

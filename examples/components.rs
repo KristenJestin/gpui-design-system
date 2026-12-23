@@ -18,8 +18,8 @@ use gpui_design_system::{
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Window, WindowBounds, WindowOptions,
-    div, px, size,
+    IntoElement, ParentElement, Render, SharedString, Styled, TaskExt as _, Window, WindowBounds,
+    WindowOptions, div, px, size,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,10 +63,10 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| Components::new(shown, window, cx))
         })
-        .expect("a window");
+        .detach_and_log_err(cx);
     });
 }
 
