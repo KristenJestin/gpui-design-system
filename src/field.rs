@@ -17,6 +17,7 @@ use gpui_kit::{
 
 use crate::a11y::Says as _;
 use crate::cut::tipped_when_cut;
+use crate::follow::holds_stop;
 use crate::look::fit;
 use crate::reveal::presence_of;
 use crate::space;
@@ -227,6 +228,8 @@ impl RenderOnce for Field {
             },
         )
         .space(px(6.));
+        let holds = part(&self.id, "holds-stop");
+        let control = holds_stop(div().flex().flex_col(), holds, window, cx).child(self.control);
         // The label, the control and the hint gap 6 px; the error and the warning bring their own.
         div()
             .id(self.id)
@@ -239,7 +242,7 @@ impl RenderOnce for Field {
                     .flex_col()
                     .gap(px(6.))
                     .child(label)
-                    .child(self.control)
+                    .child(control)
                     .children(hint),
             )
             .child(error)

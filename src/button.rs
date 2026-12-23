@@ -5,9 +5,13 @@
 //! button is a 28 px square with a tooltip. There is no way to ask for another size: the look
 //! gives them all ([`Sizes`](crate::look::Sizes)).
 //!
+//! The buttons of a dialog are stops of the Tab key ([`Modal`](crate::Modal)); one elsewhere is
+//! given a focus to be one ([`Button::track_focus`]).
+//!
 //! Pressed, a button shrinks a little over [`PRESS`](crate::motion::PRESS); in a look with a hard
 //! shadow, it moves onto its shadow instead.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -28,6 +32,7 @@ use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
 use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
+use crate::through::Through;
 use crate::typography::{FontRole, Type, drawn_line, lowered};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +59,26 @@ pub enum ButtonKind {
 /// How far outside the button its focus ring stands: a ring on the edge of a filled button would
 /// be lost in its fill.
 const FOCUS_GAP: f32 = 3.;
+
+thread_local! {
+    static IN_DIALOG: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether what is built now is a dialog's own buttons.
+fn in_dialog() -> bool {
+    IN_DIALOG.get()
+}
+
+/// Cancel and the actions of a dialog: each button in it, whatever it is wrapped in, is a stop of
+/// the Tab key.
+pub(crate) fn dialog_buttons(buttons: impl IntoElement) -> impl IntoElement {
+    Through::new(buttons).layout(|buttons, window, cx| {
+        let around = IN_DIALOG.replace(true);
+        let layout = buttons.request_layout(window, cx);
+        IN_DIALOG.set(around);
+        layout
+    })
+}
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -339,7 +364,23 @@ impl RenderOnce for Button {
                     .surface(shape.fill(background).line_some(border))
                     .test_support(),
             );
-        let focused = self.focus.as_ref();
+        let stop = in_dialog();
+        let focus = match self.focus {
+            None if stop => {
+                let kept = window.use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle());
+                Some(kept.read(cx).clone())
+            }
+            focus => focus,
+        };
+        // Disabled while it has the focus (what it does is under way), it keeps it.
+        let focus = match stop {
+            true => focus.map(|focus| focus.tab_stop(!self.disabled)),
+            false => focus,
+        };
+        if let Some(focus) = &focus {
+            button = button.children(crate::follow::stop(focus.is_focused(window)));
+        }
+        let focused = focus.as_ref();
         let focused = focused.map(|focus| focus_ring(&self.id, focus, window, cx));
         if let Some((focused, ink)) = focused.filter(|(focused, _)| *focused > 0.0) {
             let ring = if round {
@@ -430,7 +471,11 @@ impl RenderOnce for Button {
             button = button.child(tooltip_overlay(&self.id, text, height, shown, p));
         }
         let down = tip.clone();
-        button = button.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+        button = button.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            // In a dialog, a press leaves the focus in the field that has it.
+            if stop {
+                window.prevent_default();
+            }
             down.update(cx, |tip, cx| tip.rest(false, cx));
         });
         // Enabled or not is a state: it fades over HOVER instead of switching.
@@ -457,7 +502,7 @@ impl RenderOnce for Button {
         })
         .test_support()
         // After `test_support`, which tells a test only of a focus given from there on.
-        .when_some(self.focus, |d, focus| d.track_focus(&focus))
+        .when_some(focus, |d, focus| d.track_focus(&focus))
     }
 }
 

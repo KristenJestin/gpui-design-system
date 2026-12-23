@@ -9,8 +9,10 @@
 //! ([`layer`](crate::layer)).
 //!
 //! The keys are its own while it is open: Tab and Shift+Tab go round its stops, never to the page
-//! behind. The owner gives the focus to its first field when it opens it, the dialog takes it
-//! otherwise, and once it closes the focus goes back where it was.
+//! behind. Cancel and the actions are stops, after the fields. The owner gives the focus to its
+//! first field when it opens it, the dialog takes it otherwise, never a button of its own, and once
+//! it closes the focus goes back where it was. The body scrolls to the stop that has the focus
+//! ([`FollowFocus`]).
 //!
 //! The owner draws it all the time and says whether it is [`open`](Modal::open): the scrim fades
 //! and the dialog fades and rises when it opens, and the other way when it closes. Once the close
@@ -41,7 +43,8 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
-use crate::button::Button;
+use crate::button::{Button, dialog_buttons};
+use crate::follow::FollowFocus;
 use crate::icons::Icon;
 use crate::interact::{dismiss_on_navigate, open_holding_overlay};
 use crate::layer;
@@ -60,6 +63,8 @@ struct Shown {
     before: Option<FocusHandle>,
     /// Alive for as long as the dialog is drawn: what is behind an open one is out of reach.
     drawn: Rc<()>,
+    /// Where the body is scrolled, when the owner does not keep it.
+    scroll: ScrollHandle,
 }
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -241,6 +246,7 @@ impl RenderOnce for Modal {
             focus: cx.focus_handle(),
             before: None,
             drawn: Rc::new(()),
+            scroll: ScrollHandle::new(),
         });
         let drawn = state.read(cx).drawn.clone();
         crate::a11y::dialog(&self.id, self.open, &drawn, window, cx);
@@ -255,7 +261,10 @@ impl RenderOnce for Modal {
                 shown.motion.animate(target, MODAL, now, reduce);
             }
         });
+        let own_scroll = state.read(cx).scroll.clone();
         if changed && self.open {
+            // Opened again, it is at its top.
+            own_scroll.set_offset(point(px(0.), px(0.)));
             let (focus, before) = (focus.clone(), state.read(cx).before.clone());
             let (takes, drawn) = (self.takes_focus, drawn.clone());
             window.defer(cx, move |window, cx| {
@@ -356,11 +365,11 @@ impl RenderOnce for Modal {
                     .items_start()
                     .gap(space::MD)
                     .child(titles.flex_1().min_w_0().flex())
-                    .children(header_actions)
-                    .child(
+                    .children(header_actions.into_iter().map(dialog_buttons))
+                    .child(dialog_buttons(
                         Button::icon(part(&self.id, "close"), Icon::Close, "Close (Esc)")
                             .on_click(move |_, window, cx| on_close_button(window, cx)),
-                    )
+                    ))
             } else {
                 header.flex_col().child(titles.flex())
             }
@@ -374,21 +383,26 @@ impl RenderOnce for Modal {
         });
         // It scrolls inside a column of its own, so that the rows keep their heights while it
         // is shorter than they are; the title above and the buttons below stay where they are.
-        let scroll = self.scroll;
+        let scroll = self.scroll.unwrap_or(own_scroll);
         let body = (!self.body.is_empty()).then(|| {
             let scrolled = div()
                 .id(part(&self.id, "body"))
                 .min_h_0()
                 .overflow_y_scroll()
-                .when_some(scroll, |d, scroll| d.track_scroll(&scroll));
+                .track_scroll(&scroll);
             if search {
                 // The results are the scrolled element's own children, so that the owner scrolls
                 // to one by its place; each keeps its height while the list is shorter.
-                scrolled.p(space::SM).flex().flex_col().children(
-                    self.body
-                        .into_iter()
-                        .map(|child| div().flex_none().child(child)),
-                )
+                scrolled
+                    .p(space::SM)
+                    .flex()
+                    .flex_col()
+                    .children(
+                        self.body
+                            .into_iter()
+                            .map(|child| div().flex_none().child(child)),
+                    )
+                    .into_any_element()
             } else if large {
                 // The owner's body takes the height and scrolls what it holds itself.
                 div()
@@ -403,16 +417,17 @@ impl RenderOnce for Modal {
                     .flex_col()
                     .gap(px(16.))
                     .children(self.body)
+                    .into_any_element()
             } else {
-                scrolled.child(
-                    div()
-                        .py(px(20.))
-                        .px(px(24.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(16.))
-                        .children(self.body),
-                )
+                let content = div()
+                    .py(px(20.))
+                    .px(px(24.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .children(self.body);
+                FollowFocus::new(part(&self.id, "body"), &scroll, scrolled.child(content))
+                    .into_any_element()
             }
         });
         let kept = div()
@@ -431,11 +446,11 @@ impl RenderOnce for Modal {
                 .justify_end()
                 .items_center()
                 .gap(px(8.))
-                .child(
+                .child(dialog_buttons(
                     Button::quiet(part(&self.id, "cancel"), self.cancel)
                         .on_click(move |_, window, cx| on_cancel(window, cx)),
-                )
-                .children(footer_actions)
+                ))
+                .children(footer_actions.into_iter().map(dialog_buttons))
         });
         let on_other_key = self.on_key;
         let panel = div()

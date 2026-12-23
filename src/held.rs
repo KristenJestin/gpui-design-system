@@ -35,6 +35,11 @@ fn top(window: &Window, cx: &App) -> Option<FocusHandle> {
         .map(|held| held.focus.clone())
 }
 
+/// Whether a dialog is open in `window`.
+pub(crate) fn any(window: &Window, cx: &App) -> bool {
+    top(window, cx).is_some()
+}
+
 /// The dialog `focus` is on opened, and was drawn. The focus comes in it unless its owner gave it
 /// to something inside, or anyway when the dialog `takes` it. `before` is what had it before the
 /// owner did.
