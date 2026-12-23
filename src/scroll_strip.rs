@@ -14,15 +14,15 @@
 //! renders and while the strip is not drawn. Its parts, for a test: the strip `<id>`, the scrolling row `<id>-scroll`, the bar `<id>-scrollbar` (how far it
 //! is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, point, px,
+    AnyElement, App, DispatchPhase, ElementId, InteractiveElement, IntoElement, ParentElement,
+    Pixels, RenderOnce, Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, Window, canvas, div, point, px,
 };
 
 use crate::ids::part;
@@ -189,17 +189,30 @@ impl RenderOnce for ScrollStrip {
                 .surface(Surface::full().fill(p.faint.opacity(0.5 * shown)))
                 .test_support()
         });
-        // GPUI has moved the strip by then, past its end too, and lets what is behind move with it.
+        // GPUI has moved the strip by then, never past its ends, and lets what is behind move
+        // with it: where it was is read on the way down, before GPUI moves it.
         let line_height = window.line_height();
+        let was = Rc::new(Cell::new(px(0.)));
+        let watch = {
+            let (was, scroll) = (was.clone(), scroll.clone());
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |_: &ScrollEvent, phase, _, _| {
+                        if phase == DispatchPhase::Capture {
+                            was.set(scroll.offset().x);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        };
         let wheeled = scroll.clone();
         let on_wheel = move |event: &ScrollEvent, _: &mut Window, cx: &mut App| {
             let delta = event.delta.pixel_delta(line_height);
-            let by = if delta.x == px(0.) { delta.y } else { delta.x };
-            let asked = wheeled.offset();
             let max = wheeled.max_offset().x.max(px(0.));
-            let x = asked.x.clamp(-max, px(0.));
-            wheeled.set_offset(point(x, asked.y));
-            let moved = (x - (asked.x - by)).abs() > px(0.5);
+            let moved = (wheeled.offset().x - was.get()).abs() > px(0.5);
             // A sideways push at the end would move what is behind up or down.
             let sideways = delta.x.abs() > delta.y.abs() && max > px(0.);
             if moved || sideways {
@@ -223,6 +236,7 @@ impl RenderOnce for ScrollStrip {
                     .children(self.tiles)
                     .test_support(),
             )
+            .child(watch)
             .children(bar)
             .test_support()
     }

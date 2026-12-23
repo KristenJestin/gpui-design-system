@@ -39,7 +39,8 @@ An application moving its tag from a kit on 0.8 moves its own `gpui-kit` to `=1.
 - reads gpui-kit's release notes from 0.8.1 to 1.1.0 for what it calls itself. `open_window` is
   asynchronous, `Path` takes no type parameter, an element no longer writes its own
   `impl IntoElement`, and `ScrollWheelEvent` and `on_scroll_wheel` are `ScrollEvent` and
-  `on_scroll`;
+  `on_scroll`. GPUI now keeps a scroll within its ends by itself: a listener of the
+  application's own that read how far the wheel had overshot no longer sees it;
 - checks what changed with no new signature: pasting several lines into a single-line input
   puts a space between them, a read-only or disabled input clears its undo history, and views
   that were not notified keep their last frame.
