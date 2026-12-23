@@ -1,4 +1,4 @@
-//! The ring around an icon button that fills with a share: it eases to each new share over
+//! `ProgressRing`, around an icon button and alone. Around one it eases to each new share over
 //! `PANEL`, never goes back, folds away once it is full, and draws no frame at rest.
 
 mod common;
@@ -135,4 +135,68 @@ fn with_reduced_motion_a_progress_ring_jumps(cx: &mut TestAppContext) {
         "and the ring is gone at once"
     );
     assert_eq!(pending_frames(cx), 0);
+}
+
+/// Rings alone: one of a known share, one of none.
+struct Alone {
+    share: f32,
+}
+
+impl Render for Alone {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .child(ProgressRing::new("known", self.share))
+            .child(ProgressRing::unknown("unknown").size(px(32.)))
+    }
+}
+
+fn alone(share: f32, reduce: bool, cx: &mut TestAppContext) -> &mut VisualTestContext {
+    init(cx);
+    cx.update(|cx| cx.set_reduce_motion(reduce));
+    let (_, cx) = cx.add_window_view(move |_, _| Alone { share });
+    cx.update(|window, cx| window.render_frame(cx));
+    cx
+}
+
+fn noted(id: &'static str) -> f32 {
+    seen::seen(id).expect("a ring was drawn")
+}
+
+#[gpui_kit::test]
+fn a_ring_alone_is_the_size_of_a_line_or_the_size_given(cx: &mut TestAppContext) {
+    let cx = alone(0.5, false, cx);
+    assert_eq!(bounds("known", cx).unwrap().size.width, px(14.));
+    assert_eq!(bounds("unknown", cx).unwrap().size.width, px(32.));
+}
+
+#[gpui_kit::test]
+fn a_full_ring_alone_stays(cx: &mut TestAppContext) {
+    let cx = alone(1.0, false, cx);
+    advance(cx, PANEL * 4);
+    assert!(bounds("known", cx).is_some());
+    assert_eq!(noted("known-fold"), 1.0);
+}
+
+#[gpui_kit::test]
+fn a_ring_of_no_known_share_turns(cx: &mut TestAppContext) {
+    let cx = alone(0.5, false, cx);
+    let start = noted("unknown-turn");
+    advance(cx, PANEL);
+    assert!(noted("unknown-turn") != start, "it turns");
+    assert!(pending_frames(cx) > 0);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_ring_stands_still_and_beats(cx: &mut TestAppContext) {
+    let cx = alone(0.5, true, cx);
+    assert_eq!(noted("unknown-lit"), 1.0);
+    assert_eq!(pending_frames(cx), 0, "no frame is asked for");
+    advance(cx, std::time::Duration::from_millis(900));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(noted("unknown-lit"), 0.0, "dimmed");
+    assert_eq!(noted("unknown-turn"), 0.0, "and still");
+    advance(cx, std::time::Duration::from_millis(800));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(noted("unknown-lit"), 1.0, "lit again");
 }
