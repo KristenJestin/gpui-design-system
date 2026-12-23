@@ -99,6 +99,7 @@ pub struct Button {
     expanded: Option<bool>,
     ghost: bool,
     icon_only: bool,
+    no_stop: bool,
     on_click: Option<OnClick>,
 }
 
@@ -120,6 +121,7 @@ impl Button {
             expanded: None,
             ghost: false,
             icon_only: false,
+            no_stop: false,
             on_click: None,
         }
     }
@@ -244,6 +246,13 @@ impl Button {
         self
     }
 
+    /// Not a stop of the Tab key of its own, even in a dialog: it is a part of a control that is
+    /// one stop.
+    pub(crate) fn no_stop(mut self) -> Self {
+        self.no_stop = true;
+        self
+    }
+
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
         self
@@ -364,7 +373,7 @@ impl RenderOnce for Button {
                     .surface(shape.fill(background).line_some(border))
                     .test_support(),
             );
-        let stop = in_dialog();
+        let stop = in_dialog() && !self.no_stop;
         let focus = match self.focus {
             None if stop => {
                 let kept = window.use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle());

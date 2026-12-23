@@ -1,5 +1,5 @@
 //! What a page is made of: its header ([`PageHeader`]), its sections ([`Section`]) and the line
-//! an empty list is ([`EmptyLine`]).
+//! an empty list is ([`EmptyLine`]) and what a page with nothing to show is ([`EmptyState`]).
 //!
 //! A page's column is [`space::COLUMN`](crate::space::COLUMN) wide at most, with
 //! [`space::XXL`](crate::space::XXL) around it and between its sections.
@@ -18,8 +18,10 @@ use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
+use crate::ids::part;
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
+use crate::reveal::enter;
 use crate::tag::Tag;
 use crate::theme::palette;
 use crate::typography::{FontRole, Type};
@@ -408,6 +410,138 @@ impl RenderOnce for EmptyLine {
             .child(icon(self.glyph).text_color(p.faint))
             .child(div().flex_1().min_w_0().child(self.text))
             .children(self.action)
+            .test_support()
+    }
+}
+
+/// What a page or a panel with nothing to show is: an icon, a title, up to two lines and up to two
+/// buttons, in the middle of the room it is given. In a room too small for it, it starts at the
+/// top and scrolls. Its parts arrive one after another; [`EmptyLine`] is the one line of an empty
+/// list inside a page.
+///
+/// Its parts, for a test: `<id>` (the room), `<id>-icon`, `<id>-title`, `<id>-line-<n>` from 0 and
+/// `<id>-actions`.
+#[derive(IntoElement)]
+pub struct EmptyState {
+    id: ElementId,
+    glyph: Icon,
+    title: SharedString,
+    lines: Vec<SharedString>,
+    actions: Vec<AnyElement>,
+}
+
+impl EmptyState {
+    pub fn new(id: impl Into<ElementId>, glyph: Icon, title: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            glyph,
+            title: title.into(),
+            lines: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+
+    /// A line of text under the title, one or two; a third is a defect: it panics.
+    pub fn line(mut self, text: impl Into<SharedString>) -> Self {
+        assert!(
+            self.lines.len() < 2,
+            "an empty state says at most two lines"
+        );
+        self.lines.push(text.into());
+        self
+    }
+
+    /// A button under the text, one or two; a third is a defect: it panics.
+    pub fn action(mut self, button: Button) -> Self {
+        assert!(
+            self.actions.len() < 2,
+            "an empty state offers at most two actions"
+        );
+        self.actions.push(button.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for EmptyState {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = palette(cx);
+        let part = |name: &str| part(&self.id, name);
+        let glyph = div()
+            .id(part("icon"))
+            .flex()
+            .justify_center()
+            .child(icon(self.glyph).size(px(32.)).text_color(p.faint))
+            .test_support();
+        let title = div()
+            .id(part("title"))
+            .says_again(self.title.clone())
+            .text_in(FontRole::Title, 15.)
+            .font_weight(FontWeight::MEDIUM)
+            .child(self.title.clone())
+            .test_support();
+        let lines: Vec<_> = self
+            .lines
+            .into_iter()
+            .enumerate()
+            .map(|(n, line)| {
+                div()
+                    .id(part(&format!("line-{n}")))
+                    .says(line.clone())
+                    .child(line)
+                    .test_support()
+            })
+            .collect();
+        let actions = (!self.actions.is_empty()).then(|| {
+            div()
+                .id(part("actions"))
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(8.))
+                .pt(px(6.))
+                .children(self.actions)
+                .test_support()
+        });
+        // The margins centre it while there is room and give way when there is none: centring
+        // by the parent would cut its top off.
+        let column = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .my_auto()
+            .mx_auto()
+            .w_full()
+            .max_w(px(420.))
+            .p(px(24.))
+            .gap(px(8.))
+            .text_center()
+            .child(enter(part("enter-icon"), 0, glyph))
+            .child(enter(part("enter-title"), 1, title))
+            .when(!lines.is_empty(), |d| {
+                d.child(enter(
+                    part("enter-lines"),
+                    2,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .text_color(p.mute)
+                        .text_in(FontRole::Ui, 13.)
+                        .children(lines),
+                ))
+            })
+            .children(actions.map(|actions| enter(part("enter-actions"), 3, actions)));
+        div()
+            .id(self.id.clone())
+            .named(Role::Group, self.title)
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .text_color(p.text)
+            .ui_text()
+            .child(column)
             .test_support()
     }
 }
