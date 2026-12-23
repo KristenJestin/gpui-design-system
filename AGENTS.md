@@ -73,7 +73,7 @@ git config core.hooksPath .githooks     # once per clone: the commit-msg and pre
 - Rust 2024, `cargo fmt`, `cargo clippy -- -D warnings` clean, with and without the default
   features.
 - Code, identifiers, comments, docs, issues and commits are in English.
-- Building blocks: `gpui-kit` (pinned `=0.8.0`) on GPUI Fast. Adding another dependency of
+- Building blocks: `gpui-kit` (pinned `=1.1.0`) on GPUI Fast. Adding another dependency of
   weight is said in the pull request.
 - A comment says why, not what.
 - Scripts are bash (`set -euo pipefail`), tested on throwaway git repositories (`tests/releases.rs`).

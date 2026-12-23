@@ -11,7 +11,7 @@ use gpui_design_system::{Item, Listing, ScrollArea};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement, Render,
-    ScrollDelta, ScrollHandle, ScrollWheelEvent, Styled, TestAppContext, TestSupportExt as _,
+    ScrollDelta, ScrollEvent, ScrollHandle, Styled, TestAppContext, TestSupportExt as _,
     TouchPhase, VisualTestContext, Window, div, point, px,
 };
 
@@ -220,11 +220,12 @@ fn an_area_that_opens_overflowing_fades_its_bar_in(cx: &mut TestAppContext) {
 fn the_wheel_scrolls_the_area_and_the_bar_follows(cx: &mut TestAppContext) {
     let (view, cx) = host(8, cx);
     let at = cx.update(|window, _| window.find("area").bounds().center());
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.), px(-2. * ROW))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        source: Default::default(),
     });
     advance(cx, HOVER);
     assert_eq!(

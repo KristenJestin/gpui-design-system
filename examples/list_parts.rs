@@ -17,7 +17,7 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AppContext as _, Bounds, Context, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, WindowBounds, WindowOptions, div, px, size,
+    TaskExt as _, Window, WindowBounds, WindowOptions, div, px, size,
 };
 
 const GROUPS: [(&str, &str, &str); 3] = [
@@ -56,7 +56,7 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Page::new())).expect("a window");
+        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Page::new())).detach_and_log_err(cx);
     });
 }
 

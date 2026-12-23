@@ -278,8 +278,8 @@ fn told<M: InputModeKind>(state: &InputBaseState<M>) -> Option<SharedString> {
     (!state.presentation().is_masked()).then(|| state.value())
 }
 
-/// Says that `element` is a text field named `label`: gpui-kit's `Input` and `Textarea` say
-/// nothing of themselves. `element` has an id and is drawn tight around the input of `state`:
+/// Says that `element` is a text field named `label`: the `Input` and `Textarea` of
+/// `gpui_kit::base::input` say nothing of themselves. `element` has an id and is drawn tight around the input of `state`:
 ///
 /// ```ignore
 /// text_input(div().id("title-text").flex_1(), &self.title, "Title", window, cx)

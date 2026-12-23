@@ -6,9 +6,10 @@
 //! for each. A component sets every text through [`Type`], which reads them, never by itself.
 
 use std::borrow::Cow;
-use std::sync::Arc;
 
-use gpui_kit::{App, Font, FontFeatures, FontWeight, Pixels, SharedString, Styled, font, px};
+use gpui_kit::{
+    App, Font, FontFeatureTag, FontFeatures, FontWeight, Pixels, SharedString, Styled, font, px,
+};
 
 use crate::look::{fit, given_mono, look, on_font_grid};
 
@@ -47,7 +48,7 @@ pub fn add_fonts(files: impl IntoIterator<Item = Cow<'static, [u8]>>, cx: &mut A
 }
 
 fn tabular() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
+    FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)])
 }
 
 /// The four faces of the look, by what they are for: a size is given with the face it is set in,

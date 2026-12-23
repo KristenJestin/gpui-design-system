@@ -1102,6 +1102,10 @@ fn with_reduced_motion_the_remove_button_takes_the_chip_at_once(cx: &mut TestApp
     cx.update(|window, cx| window.click("draft-quote-1-remove", cx));
     cx.update(|window, cx| window.render_frame(cx));
     assert_eq!(raw(&view, cx), "see ", "its text went at once");
+    // The focused field tells the platform where its caret is each time it moved (gpui-base
+    // since 0.9.1). Once those ran and the page is drawn again, nothing that moves asks for more.
+    pending_frames(cx);
+    cx.update(|window, cx| window.render_frame(cx));
     assert_eq!(pending_frames(cx), 0);
 }
 

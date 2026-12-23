@@ -43,14 +43,6 @@ impl Through {
     }
 }
 
-impl IntoElement for Through {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Through {
     type RequestLayoutState = ();
     type PrepaintState = ();

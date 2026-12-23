@@ -19,7 +19,7 @@ A git dependency, pinned to a tag:
 ```toml
 [dependencies]
 gpui-design-system = { git = "https://github.com/KristenJestin/gpui-design-system", tag = "v0.1.0" }
-gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "gpui-fast"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["assets", "gpui-fast"] }
 ```
 
 Every version is a tag that never moves, with a release and its changelog: `vX.Y.Z` for a stable
@@ -27,8 +27,23 @@ release, `vX.Y.Z-beta.N` for each commit of `main`, `vX.Y.Z-alpha.<branch>.N` fo
 feature branch (deleted with the branch). Pin a stable tag; take a beta or an alpha only while
 trying something. See [`docs/releases.md`](docs/releases.md).
 
-The kit is built on `gpui-kit =0.8.0` with GPUI Fast. Keep `gpui-fast` at 0.1.10 in your
-`Cargo.lock` (`cargo update -p gpui-fast --precise 0.1.10`): 0.1.11 breaks `gpui-base` 0.8.
+The kit is built on `gpui-kit =1.1.0` with GPUI Fast, tested with `gpui-fast` 0.1.24, and needs
+Rust 1.100 or newer. It turns gpui-kit's `x11` feature on: an application that turns the default
+features off runs on X11 as before.
+
+### From gpui-kit 0.8
+
+An application moving its tag from a kit on 0.8 moves its own `gpui-kit` to `=1.1.0` too, and:
+
+- drops any `gpui-fast` held back in its `Cargo.lock` (`cargo update -p gpui-kit`);
+- reads gpui-kit's release notes from 0.8.1 to 1.1.0 for what it calls itself. `open_window` is
+  asynchronous, `Path` takes no type parameter, an element no longer writes its own
+  `impl IntoElement`, and `ScrollWheelEvent` and `on_scroll_wheel` are `ScrollEvent` and
+  `on_scroll`. GPUI now keeps a scroll within its ends by itself: a listener of the
+  application's own that read how far the wheel had overshot no longer sees it;
+- checks what changed with no new signature: pasting several lines into a single-line input
+  puts a space between them, a read-only or disabled input clears its undo history, and views
+  that were not notified keep their last frame.
 
 ### Features
 
@@ -593,8 +608,9 @@ focus handle, which the field's node shares with its input); Tab goes on from it
 
 What the application still says itself:
 
-- **A text field.** gpui-kit's `Input` and `Textarea` say nothing of themselves: give the element
-  drawn tight around one to `text_input`. `TokenField::label(..)` names a token field (its
+- **A text field.** The `Input` and `Textarea` of `gpui_kit::base::input` say nothing of
+  themselves: give the element drawn tight around one to `text_input` (gpui-component's say their
+  own, and are not given to it). `TokenField::label(..)` names a token field (its
   placeholder does otherwise).
 
   ```rust

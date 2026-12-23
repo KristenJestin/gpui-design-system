@@ -144,7 +144,7 @@ fn paint(
 }
 
 /// The stroke of `turn` of a circle (0 to 1), from the top, clockwise.
-fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path<Pixels>> {
+fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path> {
     let at = |turn: f32| -> Point<Pixels> {
         let angle = -FRAC_PI_2 + TAU * turn;
         point(
@@ -171,15 +171,39 @@ fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path<Pixels>> {
 mod tests {
     use super::*;
 
+    /// Points along the outline of the stroke, three on each of its curves. GPUI keeps a path's
+    /// curves to itself: its `Debug` is what says them, each `p0 + b t + a t²` (`p0, p1, a, b`).
+    fn outline(path: &Path) -> Vec<(f32, f32)> {
+        let said = format!("{path:?}");
+        let points: Vec<(f32, f32)> = said
+            .split("Point { x: ")
+            .skip(1)
+            .map(|rest| {
+                let (x, rest) = rest.split_once(", y: ").unwrap();
+                let (y, _) = rest.split_once(" }").unwrap();
+                (x.parse().unwrap(), y.parse().unwrap())
+            })
+            .collect();
+        assert!(
+            !points.is_empty() && points.len().is_multiple_of(4),
+            "{said}"
+        );
+        points
+            .chunks(4)
+            .flat_map(|curve| {
+                let (p0, a, b) = (curve[0], curve[2], curve[3]);
+                [0.0, 0.5, 1.0]
+                    .map(|t| (p0.0 + b.0 * t + a.0 * t * t, p0.1 + b.1 * t + a.1 * t * t))
+            })
+            .collect()
+    }
+
     /// How far from the circle the farthest point of the stroke is.
-    fn off_the_circle(path: &Path<Pixels>, centre: Point<Pixels>, radius: f32) -> f32 {
-        path.vertices
-            .iter()
-            .map(|vertex| {
-                let (dx, dy) = (
-                    f32::from(vertex.xy_position.x - centre.x),
-                    f32::from(vertex.xy_position.y - centre.y),
-                );
+    fn off_the_circle(path: &Path, centre: Point<Pixels>, radius: f32) -> f32 {
+        outline(path)
+            .into_iter()
+            .map(|(x, y)| {
+                let (dx, dy) = (x - f32::from(centre.x), y - f32::from(centre.y));
                 (dx.hypot(dy) - radius).abs()
             })
             .fold(0.0, f32::max)
@@ -195,10 +219,17 @@ mod tests {
             assert!(off <= STROKE, "{turn} of a turn is {off} off the circle");
         }
         // A quarter turn runs from the top to the right: nothing left of the centre nor below.
-        let quarter = arc(centre, 10., 0.25).unwrap().bounds;
-        let slack = px(STROKE);
-        assert!(quarter.left() >= px(50.) - slack, "{quarter:?}");
-        assert!(quarter.bottom() <= px(50.) + slack, "{quarter:?}");
-        assert!(quarter.right() >= px(60.) - slack && quarter.top() <= px(40.) + slack);
+        let quarter = outline(&arc(centre, 10., 0.25).unwrap());
+        let (xs, ys): (Vec<f32>, Vec<f32>) = quarter.into_iter().unzip();
+        let left = xs.iter().copied().fold(f32::MAX, f32::min);
+        let right = xs.iter().copied().fold(f32::MIN, f32::max);
+        let top = ys.iter().copied().fold(f32::MAX, f32::min);
+        let bottom = ys.iter().copied().fold(f32::MIN, f32::max);
+        assert!(left >= 50. - STROKE, "{left}");
+        assert!(bottom <= 50. + STROKE, "{bottom}");
+        assert!(
+            right >= 60. - STROKE && top <= 40. + STROKE,
+            "{right} {top}"
+        );
     }
 }
