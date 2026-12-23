@@ -14,6 +14,9 @@ struct Held {
     focus: FocusHandle,
     /// What had the focus when it opened.
     before: Option<FocusHandle>,
+    /// What its owner may have given the focus to and that is not drawn yet (a field of its second
+    /// step), with what had the focus before that.
+    wanted: Option<(FocusHandle, Option<FocusHandle>)>,
     /// Dropped with the dialog's own state: one that is no longer drawn holds nothing.
     drawn: Weak<()>,
 }
@@ -51,12 +54,45 @@ pub(crate) fn opened(
     dialogs.push(Held {
         window: window.window_handle().window_id(),
         focus: focus.clone(),
-        before: now.or(before),
+        before: now.clone().or(before.clone()),
+        wanted: now
+            .filter(|now| before.as_ref() != Some(now))
+            .map(|now| (now, before)),
         drawn: Rc::downgrade(drawn),
     });
     if outside || takes {
         window.focus(focus, cx);
     }
+}
+
+/// The dialog `focus` is on is drawn again: what its owner gave the focus to has it once it is
+/// there, if nothing else in the dialog took it.
+pub(crate) fn drawn(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    let waits = |dialogs: &Dialogs| {
+        let mut dialogs = dialogs.0.iter();
+        dialogs.position(|held| held.focus == *focus && held.wanted.is_some())
+    };
+    if cx.try_global::<Dialogs>().and_then(waits).is_none() {
+        return;
+    }
+    let focus = focus.clone();
+    window.defer(cx, move |window, cx| {
+        let mut dialogs = cx.global::<Dialogs>().0.iter();
+        let Some(at) = dialogs.position(|held| {
+            let wanted = held.wanted.as_ref();
+            held.focus == focus && wanted.is_some_and(|(wanted, _)| focus.contains(wanted, window))
+        }) else {
+            return;
+        };
+        let held = &mut cx.global_mut::<Dialogs>().0[at];
+        let Some((wanted, before)) = held.wanted.take() else {
+            return;
+        };
+        held.before = before;
+        if focus.is_focused(window) {
+            window.focus(&wanted, cx);
+        }
+    });
 }
 
 /// The dialog `focus` is on closes, its closing frame being built: what had the focus has it back

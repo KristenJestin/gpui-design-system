@@ -263,7 +263,9 @@ impl RenderOnce for Modal {
             });
         } else if changed {
             crate::held::closed(&focus, window, cx);
-        } else if !self.open && !focus.contains_focused(window, cx) {
+        } else if self.open {
+            crate::held::drawn(&focus, window, cx);
+        } else if !focus.contains_focused(window, cx) {
             let before = window.focused(cx);
             state.update(cx, |shown, _| shown.before = before);
         }

@@ -25,6 +25,8 @@ struct Page {
     form: bool,
     over: bool,
     confirm: bool,
+    /// The form is on its first step, which has no `form-b`.
+    first: bool,
     pressed: Vec<&'static str>,
 }
 
@@ -58,7 +60,7 @@ impl Render for Page {
                     .on_close(close(|page| page.form = false))
                     .child(button(2))
                     .child(self.popover.clone())
-                    .child(button(3)),
+                    .children((!self.first).then(|| button(3))),
             )
             .child(
                 Modal::new("over", "Over")
@@ -114,6 +116,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
                 form: false,
                 over: false,
                 confirm: false,
+                first: false,
                 pressed: Vec::new(),
             }
         });
@@ -330,4 +333,24 @@ fn a_press_in_a_dialog_leaves_the_focus_in_its_field(cx: &mut TestAppContext) {
     focus(&page, "form-b", cx);
     cx.update(|window, cx| window.click("form-title", cx));
     assert_eq!(on(&page, cx), Some("form-b"));
+}
+
+#[gpui_kit::test]
+fn a_field_its_owner_gave_the_focus_to_has_it_once_it_is_drawn(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let field = page.read_with(cx, |page, _| page.stops[3].clone());
+    cx.update(|window, cx| {
+        window.focus(&field, cx);
+        page.update(cx, |page, cx| {
+            (page.first, page.form) = (true, true);
+            cx.notify();
+        });
+    });
+    advance(cx, MODAL * 2);
+    assert!(within("form", cx), "the dialog has it meanwhile");
+    change(&page, |page| page.first = false, cx);
+    assert_eq!(on(&page, cx), Some("form-b"));
+    press("escape", cx);
+    advance(cx, MODAL * 2);
+    assert_eq!(on(&page, cx), Some("page-b"), "back where it was");
 }
