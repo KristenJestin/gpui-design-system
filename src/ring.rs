@@ -184,7 +184,10 @@ mod tests {
                 (x.parse().unwrap(), y.parse().unwrap())
             })
             .collect();
-        assert!(!points.is_empty() && points.len() % 4 == 0, "{said}");
+        assert!(
+            !points.is_empty() && points.len().is_multiple_of(4),
+            "{said}"
+        );
         points
             .chunks(4)
             .flat_map(|curve| {
