@@ -38,7 +38,7 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/button.rs",
-        "button = button.on_mouse_down(MouseButton::Left, move |_, _, cx| {",
+        "button = button.on_mouse_down(MouseButton::Left, move |_, window, cx| {",
         "hides the tooltip of a `Button` on press: the button sets its own hand",
     ),
     (
