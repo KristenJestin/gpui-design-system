@@ -16,9 +16,9 @@ use gpui_design_system::{
 };
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, FontFeatures, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, SharedString, StyleRefinement, Styled, TestAppContext,
-    TestSupportExt, VisualTestContext, Window, div, px, size,
+    AnyElement, App, Bounds, Context, Div, FontFeatureTag, FontFeatures, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, SharedString, StyleRefinement, Styled,
+    TestAppContext, TestSupportExt, VisualTestContext, Window, div, px, size,
 };
 
 type Draw = Box<dyn Fn(&mut Window, &mut Context<Host>) -> AnyElement>;
@@ -170,7 +170,7 @@ fn with_no_look_set_every_text_size_and_font_is_the_same_as_before(cx: &mut Test
                 "{role:?} at {text}: its size and its line"
             );
         }
-        let tabular = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
+        let tabular = FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]);
         assert_eq!(
             style(div().mono(text)),
             style(

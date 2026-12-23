@@ -17,13 +17,15 @@ omarchy = ["dep:toml"]
 chart = ["gpui-kit/component"]
 
 [dependencies]
-gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "gpui-fast"] }
+# `x11`: a feature since gpui-kit 0.11, always built before. An application that turns gpui-kit's
+# default features off keeps it through the kit.
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["assets", "gpui-fast", "x11"] }
 qrcodegen = "1.8.0"
 toml = { version = "1.1.8", optional = true }
 unicode-normalization = "0.1.26"
 
 [dev-dependencies]
-gpui-kit = { version = "=0.8.0", default-features = false, features = ["assets", "gpui-fast", "test-support"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["assets", "gpui-fast", "x11", "test-support"] }
 tempfile = "3.27.0"
 # What GPUI's platform traits name: `tests/roles` is a platform with an accessibility client.
 futures = "0.3"

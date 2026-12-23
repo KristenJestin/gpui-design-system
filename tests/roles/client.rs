@@ -17,13 +17,14 @@ use gpui_kit::accesskit::{Action as Asked, ActionData, ActionRequest, Node, Node
 use gpui_kit::accesskit::{Role, TreeUpdate};
 use gpui_kit::{
     A11yCallbacks, Action, ActivityGuard, AnyWindowHandle, App, AppContext as _, Application,
-    ApplicationHandle, AtlasKey, AtlasTile, BackgroundExecutor, Bounds, Capslock, ClipboardItem,
-    Context, CursorStyle, DevicePixels, DispatchEventResult, DummyKeyboardMapper, Entity,
-    ForegroundExecutor, GpuSpecs, Keymap, Menu, MenuItem, Modifiers, NoopTextSystem,
-    PathPromptOptions, Pixels, Platform, PlatformAtlas, PlatformDisplay, PlatformInput,
-    PlatformInputHandler, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
-    PlatformWindow, Point, PromptButton, PromptLevel, Render, RequestFrameOptions, Result, Scene,
-    Size, Task, TestDispatcher, ThermalState, Window, WindowAppearance, WindowBackgroundAppearance,
+    ApplicationHandle, AtlasKey, AtlasTextureId, AtlasTile, BackgroundExecutor, Bounds, Capslock,
+    ClipboardItem, Context, CursorStyle, DevicePixels, DispatchEventResult, DummyKeyboardMapper,
+    Entity, ForegroundExecutor, GpuSpecs, Keymap, Menu, MenuItem, Modifiers, NoopTextSystem,
+    OperatingSystem, PathPromptOptions, Pixels, Platform, PlatformAtlas, PlatformDisplay,
+    PlatformInfo, PlatformInput, PlatformInputHandler, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem, PlatformWindow, Point,
+    PromptButton, PromptLevel, Render, RequestFrameOptions, Result, Scene, Size, Task,
+    TestDispatcher, ThermalState, Window, WindowAppearance, WindowBackgroundAppearance,
     WindowBounds, WindowControlArea, WindowOptions, WindowParams, WindowVisibility, point, px,
     size,
 };
@@ -279,6 +280,12 @@ impl Platform for Quiet {
     fn foreground_executor(&self) -> ForegroundExecutor {
         self.foreground.clone()
     }
+    fn platform_info(&self) -> PlatformInfo {
+        PlatformInfo {
+            os: OperatingSystem::Linux,
+            target: PlatformTarget::Native,
+        }
+    }
     fn text_system(&self) -> Arc<dyn PlatformTextSystem> {
         Arc::new(NoopTextSystem::new())
     }
@@ -400,6 +407,13 @@ impl PlatformAtlas for NoAtlas {
         Ok(None)
     }
     fn remove(&self, _: &AtlasKey) {}
+    fn remove_where(&self, _: &mut dyn FnMut(&AtlasKey) -> bool) {}
+    fn texture_bytes(&self, _: AtlasTextureId) -> usize {
+        0
+    }
+    fn take_glyphs_invalidated(&self) -> bool {
+        false
+    }
 }
 
 /// The window: 1200 by 900, active, its frames asked for by the client's clock.

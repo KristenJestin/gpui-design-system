@@ -21,7 +21,7 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Role, ScrollHandle, ScrollWheelEvent, SharedString, StatefulInteractiveElement, Styled,
+    Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, div, point, px,
 };
 
@@ -192,7 +192,7 @@ impl RenderOnce for ScrollStrip {
         // GPUI has moved the strip by then, past its end too, and lets what is behind move with it.
         let line_height = window.line_height();
         let wheeled = scroll.clone();
-        let on_wheel = move |event: &ScrollWheelEvent, _: &mut Window, cx: &mut App| {
+        let on_wheel = move |event: &ScrollEvent, _: &mut Window, cx: &mut App| {
             let delta = event.delta.pixel_delta(line_height);
             let by = if delta.x == px(0.) { delta.y } else { delta.x };
             let asked = wheeled.offset();
@@ -219,7 +219,7 @@ impl RenderOnce for ScrollStrip {
                     .w_full()
                     .overflow_x_scroll()
                     .track_scroll(&scroll)
-                    .on_scroll_wheel(on_wheel)
+                    .on_scroll(on_wheel)
                     .children(self.tiles)
                     .test_support(),
             )

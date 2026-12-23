@@ -144,7 +144,7 @@ fn paint(
 }
 
 /// The stroke of `turn` of a circle (0 to 1), from the top, clockwise.
-fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path<Pixels>> {
+fn arc(centre: Point<Pixels>, radius: f32, turn: f32) -> Option<Path> {
     let at = |turn: f32| -> Point<Pixels> {
         let angle = -FRAC_PI_2 + TAU * turn;
         point(
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     /// How far from the circle the farthest point of the stroke is.
-    fn off_the_circle(path: &Path<Pixels>, centre: Point<Pixels>, radius: f32) -> f32 {
+    fn off_the_circle(path: &Path, centre: Point<Pixels>, radius: f32) -> f32 {
         path.vertices
             .iter()
             .map(|vertex| {
