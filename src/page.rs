@@ -18,7 +18,7 @@ use crate::a11y::Says as _;
 use crate::button::Button;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
-use crate::ids::part;
+use crate::ids::part as part_of;
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::reveal::enter;
@@ -465,7 +465,7 @@ impl EmptyState {
 impl RenderOnce for EmptyState {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
-        let part = |name: &str| part(&self.id, name);
+        let part = |name: &str| part_of(&self.id, name);
         let glyph = div()
             .id(part("icon"))
             .flex()
