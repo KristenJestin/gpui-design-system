@@ -111,7 +111,7 @@ macro_rules! tell {
 }
 
 fn page(draw: Draw) -> (Client, Entity<Page>) {
-    Client::attached(|window, cx| Page::new(draw, window, cx))
+    Client::attached(move |window, cx| Page::new(draw, window, cx))
 }
 
 fn told(client: &Client, page: &Entity<Page>) -> Told {
