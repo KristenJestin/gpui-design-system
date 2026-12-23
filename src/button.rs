@@ -21,7 +21,7 @@ use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::dot::DotKind;
 use crate::icons::{Icon, icon};
-use crate::interact::{choose, fade, feel, wire_with};
+use crate::interact::{choose, fade, feel, focus_ring, wire_with};
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
@@ -50,6 +50,10 @@ pub enum ButtonKind {
     /// a page (back to the end of a conversation).
     Float,
 }
+
+/// How far outside the button its focus ring stands: a ring on the edge of a filled button would
+/// be lost in its fill.
+const FOCUS_GAP: f32 = 3.;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -208,7 +212,8 @@ impl Button {
     }
 
     /// The button is what `focus` is on: it takes the focus by a click or the Tab key, and Enter
-    /// and Space press it.
+    /// and Space press it. While the keyboard is on it, a ring stands around it, fading over
+    /// [`HOVER`](crate::motion::HOVER).
     pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
         self.focus = Some(focus.clone());
         self
@@ -309,7 +314,6 @@ impl RenderOnce for Button {
             .text_in(FontRole::Control, 13.)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
-            .when_some(self.focus.as_ref(), |d, focus| d.track_focus(focus))
             .when_some(shadow, |d, shadow| {
                 d.child(
                     div()
@@ -335,6 +339,23 @@ impl RenderOnce for Button {
                     .surface(shape.fill(background).line_some(border))
                     .test_support(),
             );
+        let focused = match &self.focus {
+            Some(focus) => focus_ring(&self.id, focus, window, cx),
+            None => 0.0,
+        };
+        if focused > 0.0 {
+            let ring = if round {
+                Surface::full()
+            } else {
+                Surface::new(radius::BUTTON + px(FOCUS_GAP))
+            };
+            button = button.child(
+                div()
+                    .absolute()
+                    .inset(px(-FOCUS_GAP))
+                    .surface(ring.line(p.focus_ring.opacity(focused))),
+            );
+        }
         button = match self.kind {
             ButtonKind::Icon => button.w(sizes.icon_button),
             ButtonKind::Round => button.w(sizes.button),
@@ -437,6 +458,8 @@ impl RenderOnce for Button {
             on_hover.update(cx, |tip, cx| tip.rest(hovered, cx));
         })
         .test_support()
+        // After `test_support`, which tells a test only of a focus given from there on.
+        .when_some(self.focus, |d, focus| d.track_focus(&focus))
     }
 }
 

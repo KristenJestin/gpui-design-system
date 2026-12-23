@@ -528,6 +528,14 @@ the badge's **shape**, so it never relies on the machine's colour.
 - A test finds the mark as `<id>`, its icon `<id>-icon`, its badge `<id>-badge`, the cut-out
   `<id>-cutout` and the shape drawn `<id>-here`, `-online`, `-offline`, `-update` or `-unknown`.
 
+## The Tab key
+
+A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
+can be picked are stops of the Tab key; Space and Enter press them. The one the keyboard is on shows
+the focus ring (`focus_ring` of the palette): around a button, as the border of a row. It fades over
+`HOVER`, and a focus the pointer gave shows none. A press on a `ChoiceRow` picks it and leaves the
+focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`.
+
 ## What an accessibility client is told
 
 A screen reader, or a program that drives the window through the system's accessibility bus, finds
