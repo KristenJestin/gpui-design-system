@@ -12,11 +12,11 @@ use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, Field, FilterChip,
     FilterChips, FlatRow, FooterAction, Group, Icon, LabelledLine, ListCard, ListRow, MachineMark,
-    MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, Piece, Popover,
-    Progress, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
-    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
-    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, text_input,
+    MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece,
+    Popover, Progress, ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
+    ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
+    SetHere, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
+    Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1405,4 +1405,55 @@ fn a_name_that_changes_is_told() {
     client.find(Role::TreeItem, "Row 0");
     show(&client, &view, 4);
     client.find(Role::TreeItem, "Row 4");
+}
+
+// ── A number, a wider choice, a ring ───────────────────────────────────────────────────────────
+
+fn settings(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        NumberField::new("delay", "Delay", page.at as f64)
+            .min(0.)
+            .max(10.)
+            .unit("s")
+            .on_change(tell!(cx, |page, change| {
+                page.at = change.value() as usize;
+                format!("{change:?}")
+            }))
+            .into_any_element(),
+        Segmented::optional("span", "Span", [("day", "Day"), ("week", "Week")], None)
+            .into_any_element(),
+        ProgressRing::new("copy", 0.25)
+            .label("Copying")
+            .into_any_element(),
+        ProgressRing::unknown("wait")
+            .label("Waiting")
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_number_field_is_a_spin_button_that_says_its_unit_and_steps() {
+    let (client, page) = page(settings);
+    let found = client.find(Role::SpinButton, "Delay (s)");
+    assert_eq!(found.node.numeric_value(), Some(0.));
+    assert_eq!(found.node.min_numeric_value(), Some(0.));
+    assert_eq!(found.node.max_numeric_value(), Some(10.));
+    client.find(Role::TextInput, "Delay");
+    client.ask(&found, Asked::Increment, None);
+    assert_eq!(told(&client, &page), ["Changing(1.0)", "Done(1.0)"]);
+    client.click(Role::Button, "Increase Delay");
+    let found = client.find(Role::SpinButton, "Delay (s)");
+    assert_eq!(found.node.numeric_value(), Some(2.));
+}
+
+#[test]
+fn a_choice_with_none_chosen_says_so_and_a_ring_says_its_share() {
+    let (client, _) = page(settings);
+    client.find(Role::RadioGroup, "Span");
+    let day = client.find(Role::RadioButton, "Day");
+    assert_eq!(day.node.toggled(), Some(Toggled::False));
+    let copy = client.find(Role::ProgressIndicator, "Copying");
+    assert_eq!(copy.node.numeric_value(), Some(25.));
+    let wait = client.find(Role::ProgressIndicator, "Waiting");
+    assert_eq!(wait.node.numeric_value(), None);
 }

@@ -45,6 +45,7 @@ pub mod menu;
 pub mod modal;
 pub mod model_choice;
 pub mod motion;
+pub mod number_field;
 #[cfg(feature = "omarchy")]
 pub mod omarchy;
 pub mod page;
@@ -122,6 +123,7 @@ pub use machine_mark::{MachineMark, MachineState, MarkSize};
 pub use menu::{MENU_HINT, Menu, with_menu};
 pub use modal::Modal;
 pub use model_choice::{Chosen, ModelChoice, ModelEntry, ModelPicker};
+pub use number_field::{NumberChange, NumberField};
 pub use page::{EmptyLine, PageHeader, Section};
 pub use pager::{Dots, Sliding, sliding};
 pub use path::path_line;
