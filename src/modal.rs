@@ -267,7 +267,10 @@ impl RenderOnce for Modal {
             crate::held::drawn(&focus, window, cx);
         } else if !focus.contains_focused(window, cx) {
             let before = window.focused(cx);
-            state.update(cx, |shown, _| shown.before = before);
+            // Written on a change alone: a state written as it is drawn may be drawn again.
+            if state.read(cx).before != before {
+                state.update(cx, |shown, _| shown.before = before);
+            }
         }
         let motion = state.read(cx).motion;
         if motion.is_running(now) {
