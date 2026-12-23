@@ -68,12 +68,12 @@ impl Render for Host {
 
 const THREE: [(&str, &str); 3] = [("home", "Home"), ("letter", "Letter"), ("notes", "Notes")];
 
-fn host(
+fn host<'a>(
     open: Vec<(&'static str, &'static str)>,
     chosen: usize,
     width: f32,
-    cx: &mut TestAppContext,
-) -> (Entity<Host>, &mut VisualTestContext) {
+    cx: &'a mut TestAppContext,
+) -> (Entity<Host>, &'a mut VisualTestContext) {
     init(cx);
     let mut built = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
