@@ -354,3 +354,19 @@ fn a_field_its_owner_gave_the_focus_to_has_it_once_it_is_drawn(cx: &mut TestAppC
     advance(cx, MODAL * 2);
     assert_eq!(on(&page, cx), Some("page-b"), "back where it was");
 }
+
+#[gpui_kit::test]
+fn the_keys_reach_a_dialog_whose_focused_stop_is_gone(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    for key in ["tab", "escape"] {
+        change(&page, |page| page.form = true, cx);
+        focus(&page, "form-b", cx);
+        change(&page, |page| page.first = true, cx);
+        press(key, cx);
+        match key {
+            "tab" => assert_eq!(on(&page, cx), Some("form-a")),
+            _ => assert!(!page.read_with(cx, |page, _| page.form), "closed at once"),
+        }
+        change(&page, |page| (page.first, page.form) = (false, false), cx);
+    }
+}

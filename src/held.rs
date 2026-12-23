@@ -126,8 +126,9 @@ pub(crate) fn closed(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// A key pressed while the focus is behind the open dialog (its owner moved it, what had it is no
-/// longer drawn): the focus comes in the dialog first, and Space or Enter presses nothing behind.
+/// A key pressed while the focus is not in the open dialog (its owner moved it, what had it is no
+/// longer drawn): the focus comes in the dialog, which has the key then. Space and Enter press
+/// nothing: they were meant for what is behind, or for what is gone.
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
         let Some(top) = top(window, cx) else {
@@ -137,8 +138,13 @@ pub(crate) fn install(cx: &mut App) {
             return;
         }
         window.focus(&top, cx);
-        if matches!(event.keystroke.key.as_str(), "space" | "enter") {
-            cx.stop_propagation();
+        // Where the key goes was settled before this: it is pressed again, from the dialog.
+        cx.stop_propagation();
+        if !matches!(event.keystroke.key.as_str(), "space" | "enter") {
+            let keystroke = event.keystroke.clone();
+            window.defer(cx, move |window, cx| {
+                window.dispatch_keystroke(keystroke, cx);
+            });
         }
     })
     .detach();
