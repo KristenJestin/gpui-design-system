@@ -543,6 +543,40 @@ the badge's **shape**, so it never relies on the machine's colour.
 - A test finds the mark as `<id>`, its icon `<id>-icon`, its badge `<id>-badge`, the cut-out
   `<id>-cutout` and the shape drawn `<id>-here`, `-online`, `-offline`, `-update` or `-unknown`.
 
+## A choice that may have none
+
+`Segmented::optional(id, label, options, chosen)` is a choice among any number of words where none
+may be chosen (`None`): named views, none of which is the one once the view is turned by hand.
+`options` are `(key, words)` as `Segmented::new`'s, `.on_choose(f)` is told the index clicked or
+reached by a key, and only the application unchooses. The mark slides from one to another, fades
+out when there is none and comes back where the next one is (`<id>-mark`). Without the room for
+its words it keeps to one line and scrolls sideways inside its frame (`<id>-scroll`), the chosen
+one brought into sight.
+
+Every `Segmented` is one stop of the Tab key: the arrows choose the one before or after, round the
+ends, Home and End the first and the last. A press leaves the focus where it was.
+
+## A number and its unit
+
+`NumberField::new(id, label, value).min(0.).max(100.).step(5.).decimals(1).unit("ms")` is a number
+between two buttons (`<id>-decrease`, `<id>-increase`, repeating while held), its unit beside it.
+Put it in a `Field`, which draws its label. The up and down arrows step (Shift: ten steps), and so
+does the wheel once the field has the focus or the pointer has rested on it, the page behind
+staying put. A number typed is checked on Enter or as the focus leaves (a comma is a point, held
+within the limits, rounded), and Escape gives back the value.
+
+The value is the application's: `.on_change(f)` is told `NumberChange::Changing(v)` while a button,
+an arrow or the wheel is at it, then one `NumberChange::Done(v)`, which is what to keep. A number
+typed is only `Done`.
+
+## A ring of progress
+
+`ProgressRing::new(id, share)` and `ProgressRing::unknown(id)` are drawn alone, 14 px (a line of
+text) or `.size(px(32.))`, `.label("Copying")` naming them. A known share eases to each new one and
+never goes back; an unknown one turns. With reduced motion the arc jumps, and an unknown one stands
+still, lit and dimmed in turn. Given to `Button::ring`, it goes round the button and folds away
+once full.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
@@ -584,6 +618,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `TokenField`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
+| `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab | selected |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |

@@ -19,10 +19,10 @@ use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
     Field, Fold, FontRole, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState,
-    MarkSize, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
-    ScrollArea, ScrollStrip, SetHere, Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tag,
-    Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon,
-    meta, palette, section_label, text_input, tree_children, typography,
+    MarkSize, NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode,
+    RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere, Shadow, Side, Sizes, StripHandle,
+    Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter,
+    follow_theme, icon, meta, palette, section_label, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -152,6 +152,9 @@ struct Gallery {
     /// Where the list of the scroll area is scrolled.
     scroll: ScrollHandle,
     strip: StripHandle,
+    /// The span chosen, if any, and the delay of the number field.
+    span: Option<usize>,
+    delay: f64,
 }
 
 /// What the chip picker offers: a key, a label and the line under it.
@@ -392,6 +395,8 @@ impl Gallery {
             tint: hsla(0.55, 0.6, 0.45, 1.0),
             scroll: ScrollHandle::new(),
             strip: StripHandle::default(),
+            span: None,
+            delay: 200.,
             thinking,
             open_fold,
             shut_fold,
@@ -583,6 +588,82 @@ impl Render for Gallery {
                         .trailing(icon(Icon::Bell).text_color(p.wait)),
                 ),
         );
+
+        // A choice that may have none, a number with its unit, and rings alone.
+        let this = cx.entity().downgrade();
+        let span = Segmented::optional(
+            "g-span",
+            "Span",
+            [
+                ("day", "Day"),
+                ("week", "Week"),
+                ("month", "Month"),
+                ("quarter", "Quarter"),
+                ("year", "Year"),
+                ("decade", "Decade"),
+            ],
+            self.span,
+        )
+        .on_choose(move |index, _, cx| {
+            this.update(cx, |gallery, cx| {
+                gallery.span = Some(index);
+                cx.notify();
+            })
+            .ok();
+        });
+        let this = cx.entity().downgrade();
+        let clear = Button::quiet("g-span-none", "None").on_click(move |_, _, cx| {
+            this.update(cx, |gallery, cx| {
+                gallery.span = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        let this = cx.entity().downgrade();
+        let delay = NumberField::new("g-delay", "Delay", self.delay)
+            .min(0.)
+            .max(5000.)
+            .step(50.)
+            .unit("ms")
+            .on_change(move |change, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.delay = change.value();
+                    cx.notify();
+                })
+                .ok();
+            });
+        let choices = panel("Choice, number, ring", cx)
+            .child(div().flex().gap(px(8.)).child(span).child(clear))
+            // The same in less room than its words need.
+            .child(div().w(px(200.)).child(Segmented::optional(
+                "g-span-narrow",
+                "Span",
+                [
+                    ("day", "Day"),
+                    ("week", "Week"),
+                    ("month", "Month"),
+                    ("year", "Year"),
+                ],
+                self.span.map(|span| span.min(3)),
+            )))
+            .child(
+                div()
+                    .w(px(160.))
+                    .child(Field::new("g-delay-field", "Delay", delay)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(ProgressRing::new("g-ring-known", 0.6).label("Copying"))
+                    .child(ProgressRing::unknown("g-ring-unknown").label("Waiting"))
+                    .child(
+                        ProgressRing::unknown("g-ring-large")
+                            .size(px(32.))
+                            .label("Waiting"),
+                    ),
+            );
 
         // Nothing done, a part, and all of it.
         let progress = panel("Progress", cx).children([0u8, 41, 100].map(|percent| {
@@ -1010,6 +1091,7 @@ impl Render for Gallery {
                             .gap(px(18.))
                             .child(tree)
                             .child(progress)
+                            .child(choices)
                             .child(buttons),
                     )
                     .child(

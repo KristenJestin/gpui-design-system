@@ -6,27 +6,40 @@
 //! must never be taken by mistake (Full) is an alarm: the highlight fades to the alarm colour as it
 //! slides onto it.
 //!
+//! [`Segmented::optional`] is the wider one: any number of words, and none may be chosen (a set of
+//! named views, none of which is the one once the view is turned by hand). The highlight fades
+//! away when there is none and comes back where the next one is, without sliding from the old.
+//! Without the room for its words it keeps to one line and scrolls sideways inside its frame, the
+//! chosen one brought into sight.
+//!
+//! It is one stop of the Tab key: the arrows choose the one before or after (round the ends),
+//! Home and End the first and the last. A press of the pointer leaves the focus where it was.
+//!
 //! [`RadioChoices`]: crate::RadioChoices
 //! [`Select`]: crate::Select
 
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun,
+    Window, canvas, div, px,
 };
 
 use crate::a11y::Says as _;
+use crate::button::FOCUS_GAP;
 use crate::color::mix;
-use crate::interact::{fade, hoverable};
+use crate::ids::part;
+use crate::interact::{fade, focus_ring, hoverable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
+use crate::scroll_strip::keeps_wheel;
 use crate::theme::{Palette, palette};
 use crate::typography::{FontRole, Type as _, control_font, drawn};
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
-/// The most choices it takes: more is a select's.
+/// The most choices [`Segmented::new`] takes: more is a select's, or [`Segmented::optional`]'s.
 pub const MAX_CHOICES: usize = 4;
 const INSET: f32 = 2.;
 pub(crate) const TEXT: f32 = 12.;
@@ -38,7 +51,9 @@ pub struct Segmented {
     id: ElementId,
     label: SharedString,
     options: Vec<(SharedString, SharedString)>,
-    chosen: usize,
+    chosen: Option<usize>,
+    /// Gives way to what is beside it, scrolling, instead of keeping its width.
+    shrinks: bool,
     disabled: bool,
     unavailable: Option<usize>,
     alarm: Option<usize>,
@@ -55,6 +70,15 @@ pub fn highlight(p: &Palette, alarm: Option<usize>, at: f32) -> (gpui_kit::Hsla,
         mix(p.acc, p.fail, on_alarm),
         mix(p.on_acc, p.on_fail, on_alarm),
     )
+}
+
+/// What the control remembers: where its highlight is and how far it is in, which choice it last
+/// brought into sight, and its scroll.
+struct Mark {
+    slide: Motion,
+    shown: Motion,
+    revealed: Option<usize>,
+    scroll: ScrollHandle,
 }
 
 impl Segmented {
@@ -78,7 +102,33 @@ impl Segmented {
             id: id.into(),
             label: label.into(),
             options,
+            chosen: Some(chosen),
+            shrinks: false,
+            disabled: false,
+            unavailable: None,
+            alarm: None,
+            on_choose: None,
+        }
+    }
+
+    /// A choice among any number of words, where none may be chosen (`None`). It is the
+    /// application that unchooses: a click or a key only ever chooses. Without the room for its
+    /// words it scrolls sideways. Segments and `on_choose` are [`Segmented::new`]'s.
+    pub fn optional<K: Into<SharedString>, W: Into<SharedString>>(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        options: impl IntoIterator<Item = (K, W)>,
+        chosen: Option<usize>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            options: options
+                .into_iter()
+                .map(|(key, words)| (key.into(), words.into()))
+                .collect(),
             chosen,
+            shrinks: true,
             disabled: false,
             unavailable: None,
             alarm: None,
@@ -106,7 +156,8 @@ impl Segmented {
         self
     }
 
-    /// Called with the index of the segment clicked, when it is not the chosen one.
+    /// Called with the index of the segment clicked or reached by a key, when it is not the
+    /// chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Box::new(f));
         self
@@ -120,22 +171,42 @@ impl RenderOnce for Segmented {
         let height = f32::from(look.sizes.segmented);
         let pad = f32::from(look.sizes.segment_padding);
         let border = f32::from(look.border);
-        let slide = window.use_keyed_state(
+        let count = self.options.len();
+        let chosen = self.chosen.filter(|chosen| *chosen < count);
+        let mark = window.use_keyed_state(
             ElementId::NamedChild(Arc::new(self.id.clone()), "slide".into()),
             cx,
-            |_, _| Motion::settled(self.chosen as f32),
+            |_, _| Mark {
+                slide: Motion::settled(chosen.unwrap_or(0) as f32),
+                shown: Motion::settled(if chosen.is_some() { 1.0 } else { 0.0 }),
+                revealed: None,
+                scroll: ScrollHandle::new(),
+            },
         );
         let now = cx.background_executor().now();
-        let target = self.chosen as f32;
-        if slide.read(cx).target() != target {
-            let reduce = cx.reduce_motion();
-            slide.update(cx, |m, _| m.animate(target, PANEL, now, reduce));
-        }
-        let motion = *slide.read(cx);
-        if motion.is_running(now) {
+        let reduce = cx.reduce_motion();
+        let (slide, shown, scroll) = mark.update(cx, |mark, _| {
+            let target = if chosen.is_some() { 1.0 } else { 0.0 };
+            if let Some(chosen) = chosen {
+                let to = chosen as f32;
+                if mark.shown.value(now) == 0.0 {
+                    // It was gone: it comes back where it is wanted, sliding from nowhere.
+                    mark.slide = Motion::settled(to);
+                } else if mark.slide.target() != to {
+                    mark.slide.animate(to, PANEL, now, reduce);
+                }
+            }
+            if mark.shown.target() != target {
+                mark.shown.animate(target, PANEL, now, reduce);
+            }
+            (mark.slide, mark.shown, mark.scroll.clone())
+        });
+        if slide.is_running(now) || shown.is_running(now) {
             window.request_animation_frame();
         }
-        let at = motion.value(now);
+        let at = slide.value(now);
+        let shown = shown.value(now);
+        crate::seen::note(&part(&self.id, "mark"), shown);
         // Each segment is as wide as its words: the highlight slides from one place and width to
         // the other's.
         let face = control_font();
@@ -160,7 +231,7 @@ impl RenderOnce for Segmented {
             .collect();
         let lefts: Vec<f32> = widths
             .iter()
-            .scan(INSET, |left, width| {
+            .scan(0., |left, width| {
                 let at = *left;
                 *left += width;
                 Some(at)
@@ -171,15 +242,27 @@ impl RenderOnce for Segmented {
             low.min(widths.len().saturating_sub(1)),
             high.min(widths.len().saturating_sub(1)),
         );
-        let part = at - at.floor();
-        let lerp = |a: f32, b: f32| a + (b - a) * part;
+        let between = at - at.floor();
+        let lerp = |a: f32, b: f32| a + (b - a) * between;
         let highlight_left = lerp(lefts[low], lefts[high]);
         let highlight_width = lerp(widths[low], widths[high]);
         let (fill, ink) = highlight(&p, self.alarm, at);
         let on_choose: Option<Arc<OnChoose>> = self.on_choose.map(Arc::new);
-        let chosen = self.chosen;
         let disabled = self.disabled;
         let unavailable = self.unavailable;
+        // Kept in sight while the choice moves; the person's own scroll is left alone otherwise.
+        let view = f32::from(scroll.bounds().size.width);
+        let revealed = mark.read(cx).revealed;
+        if chosen.is_some() && view > 0. && (slide.is_running(now) || revealed != chosen) {
+            let scrolled = -f32::from(scroll.offset().x);
+            let to = scrolled
+                .min(highlight_left)
+                .max(highlight_left + highlight_width - view);
+            scroll.set_offset(gpui_kit::point(px(-to), scroll.offset().y));
+            if !slide.is_running(now) {
+                mark.update(cx, |mark, _| mark.revealed = chosen);
+            }
+        }
         let name = |key: &SharedString| match &self.id {
             ElementId::Name(name) => ElementId::Name(format!("{name}-{key}").into()),
             other => ElementId::NamedChild(Arc::new(other.clone()), key.clone()),
@@ -190,13 +273,13 @@ impl RenderOnce for Segmented {
             .enumerate()
             .map(|(index, (key, words))| {
                 // How near the highlight is to this segment: 1 on it, 0 a segment away or more.
-                let near = (1.0 - (at - index as f32).abs()).clamp(0.0, 1.0);
+                let near = (1.0 - (at - index as f32).abs()).clamp(0.0, 1.0) * shown;
                 let on_choose = on_choose.clone();
                 let mut segment = div()
                     .id(name(key))
                     .named(Role::RadioButton, words.clone())
-                    .aria_selected(index == chosen)
-                    .toggled(index == chosen)
+                    .aria_selected(chosen == Some(index))
+                    .toggled(chosen == Some(index))
                     .relative()
                     .flex_none()
                     .w(px(widths[index]))
@@ -215,7 +298,7 @@ impl RenderOnce for Segmented {
                 segment = segment.opacity(1.0 - UNAVAILABLE * gone);
                 if !disabled
                     && !taken
-                    && index != chosen
+                    && chosen != Some(index)
                     && let Some(on_choose) = on_choose
                 {
                     segment = segment
@@ -237,13 +320,64 @@ impl RenderOnce for Segmented {
                 .into_any_element()
             })
             .collect::<Vec<_>>();
+        let inner = widths.iter().sum::<f32>();
         // Border-box: the border takes its width on each side.
-        let width = widths.iter().sum::<f32>() + 2. * INSET + 2. * border;
+        let width = inner + 2. * INSET + 2. * border;
+        let focus = window
+            .use_keyed_state(
+                ElementId::NamedChild(Arc::new(self.id.clone()), "focus".into()),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone()
+            .tab_stop(!disabled);
+        let (ring, ring_ink) = focus_ring(&self.id, &focus, window, cx);
+        // The keys go round the ones that can be taken.
+        let takeable: Vec<usize> = (0..count)
+            .filter(|index| unavailable != Some(*index))
+            .collect();
+        let keys = on_choose.clone().filter(|_| !disabled);
+        let (watch, on_wheel) = keeps_wheel(&scroll, window.line_height());
+        // Without the room, a frame more brings the chosen one into sight, once it is measured.
+        let measure = {
+            let mark = mark.clone();
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, cx| {
+                    let cut = inner + 2. * INSET > f32::from(bounds.size.width) + 0.5;
+                    if cut && chosen.is_some() && mark.read(cx).revealed != chosen {
+                        window.request_animation_frame();
+                    }
+                },
+            )
+            .absolute()
+            .size_full()
+        };
+        let row = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(inner))
+            .h(px(height - 2. * border))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .child(
+                div()
+                    .id(part(&self.id, "mark"))
+                    .absolute()
+                    .top(px(INSET))
+                    .left(px(highlight_left))
+                    .w(px(highlight_width))
+                    .h(px(height - 2. * INSET - 2. * border))
+                    .surface(Surface::new(px(6.)).fill(fill.opacity(shown)))
+                    .test_support(),
+            )
+            .children(segments);
         let mut control = div()
             .id(self.id.clone())
             .named(Role::RadioGroup, self.label.clone())
             .relative()
-            .flex_none()
             .flex()
             .items_center()
             .px(px(INSET))
@@ -252,17 +386,67 @@ impl RenderOnce for Segmented {
             .surface(Surface::new(px(8.)).fill(p.field).line(p.field_line))
             .child(
                 div()
-                    .absolute()
-                    .top(px(INSET))
-                    .left(px(highlight_left))
-                    .w(px(highlight_width))
-                    .h(px(height - 2. * INSET - 2. * border))
-                    .surface(Surface::new(px(6.)).fill(fill)),
+                    .id(part(&self.id, "scroll"))
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&scroll)
+                    .on_scroll(on_wheel)
+                    .child(row)
+                    .test_support(),
             )
-            .children(segments);
+            .child(measure)
+            .child(watch)
+            .children(crate::follow::stop(focus.is_focused(window)));
+        control = if self.shrinks {
+            control.min_w_0().max_w_full()
+        } else {
+            control.flex_none()
+        };
+        if ring > 0.0 {
+            control = control.child(
+                div()
+                    .absolute()
+                    .inset(px(-FOCUS_GAP))
+                    .surface(Surface::new(px(8. + FOCUS_GAP)).line(ring_ink.opacity(ring))),
+            );
+        }
+        if let Some(on_choose) = keys {
+            control = control.on_key_down(move |event, window, cx| {
+                if event.keystroke.modifiers.modified() || takeable.is_empty() {
+                    return;
+                }
+                let (first, last) = (takeable[0], takeable[takeable.len() - 1]);
+                let to = match event.keystroke.key.as_str() {
+                    "left" | "up" => takeable
+                        .iter()
+                        .rev()
+                        .find(|index| chosen.is_some_and(|chosen| **index < chosen))
+                        .copied()
+                        .unwrap_or(last),
+                    "right" | "down" => takeable
+                        .iter()
+                        .find(|index| chosen.is_none_or(|chosen| **index > chosen))
+                        .copied()
+                        .unwrap_or(first),
+                    "home" => first,
+                    "end" => last,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                if chosen != Some(to) {
+                    on_choose(to, window, cx);
+                }
+            });
+        }
         if disabled {
             control = control.opacity(0.35);
         }
-        control.test_support()
+        control
+            .test_support()
+            // After `test_support`, which tells a test only of a focus given from there on.
+            .track_focus(&focus)
     }
 }
