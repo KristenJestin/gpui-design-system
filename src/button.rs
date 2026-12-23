@@ -58,7 +58,7 @@ pub enum ButtonKind {
 
 /// How far outside the button its focus ring stands: a ring on the edge of a filled button would
 /// be lost in its fill.
-const FOCUS_GAP: f32 = 3.;
+pub(crate) const FOCUS_GAP: f32 = 3.;
 
 thread_local! {
     static IN_DIALOG: Cell<bool> = const { Cell::new(false) };

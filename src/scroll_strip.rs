@@ -189,36 +189,7 @@ impl RenderOnce for ScrollStrip {
                 .surface(Surface::full().fill(p.faint.opacity(0.5 * shown)))
                 .test_support()
         });
-        // GPUI has moved the strip by then, never past its ends, and lets what is behind move
-        // with it: where it was is read on the way down, before GPUI moves it.
-        let line_height = window.line_height();
-        let was = Rc::new(Cell::new(px(0.)));
-        let watch = {
-            let (was, scroll) = (was.clone(), scroll.clone());
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    window.on_mouse_event(move |_: &ScrollEvent, phase, _, _| {
-                        if phase == DispatchPhase::Capture {
-                            was.set(scroll.offset().x);
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .size_0()
-        };
-        let wheeled = scroll.clone();
-        let on_wheel = move |event: &ScrollEvent, _: &mut Window, cx: &mut App| {
-            let delta = event.delta.pixel_delta(line_height);
-            let max = wheeled.max_offset().x.max(px(0.));
-            let moved = (wheeled.offset().x - was.get()).abs() > px(0.5);
-            // A sideways push at the end would move what is behind up or down.
-            let sideways = delta.x.abs() > delta.y.abs() && max > px(0.);
-            if moved || sideways {
-                cx.stop_propagation();
-            }
-        };
+        let (watch, on_wheel) = keeps_wheel(&scroll, window.line_height());
         div()
             .id(self.id.clone())
             .when_some(self.says, |d, (role, label)| d.role(role).aria_label(label))
@@ -240,4 +211,46 @@ impl RenderOnce for ScrollStrip {
             .children(bar)
             .test_support()
     }
+}
+
+/// What keeps the wheel on a sideways scroll: an element to draw beside it and the listener of its
+/// `on_scroll`. While it can still move, the wheel is its own; at its end what is behind takes it,
+/// except for a sideways push.
+pub(crate) fn keeps_wheel(
+    scroll: &ScrollHandle,
+    line_height: Pixels,
+) -> (
+    impl IntoElement + use<>,
+    impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static + use<>,
+) {
+    // GPUI has moved the content by then, never past its ends, and lets what is behind move
+    // with it: where it was is read on the way down, before GPUI moves it.
+    let was = Rc::new(Cell::new(px(0.)));
+    let watch = {
+        let (was, scroll) = (was.clone(), scroll.clone());
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                window.on_mouse_event(move |_: &ScrollEvent, phase, _, _| {
+                    if phase == DispatchPhase::Capture {
+                        was.set(scroll.offset().x);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    };
+    let wheeled = scroll.clone();
+    let on_wheel = move |event: &ScrollEvent, _: &mut Window, cx: &mut App| {
+        let delta = event.delta.pixel_delta(line_height);
+        let max = wheeled.max_offset().x.max(px(0.));
+        let moved = (wheeled.offset().x - was.get()).abs() > px(0.5);
+        // A sideways push at the end would move what is behind up or down.
+        let sideways = delta.x.abs() > delta.y.abs() && max > px(0.);
+        if moved || sideways {
+            cx.stop_propagation();
+        }
+    };
+    (watch, on_wheel)
 }
