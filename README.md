@@ -955,6 +955,21 @@ While it is held, the button is pressed and filled as a chosen one. A held butto
 `on_click` is not told. An accessibility client can only click: a click holds, the next one lets
 go, and the button's toggled state says which it is.
 
+## Toasts off the controls
+
+Toasts sit at the bottom right of the window, above everything. An application with a bar of
+controls along the bottom, or a column of them at the right, says how much they take, and the
+toasts stay off them and move there when it changes:
+
+```rust
+use gpui_design_system::toast::keep_off;
+
+// Wherever the shell is drawn: the whole of what is taken, zero where nothing is.
+keep_off(bar_height, column_width, cx);
+```
+
+The same value said again costs nothing. In a window too small for both, the toast stays inside.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
