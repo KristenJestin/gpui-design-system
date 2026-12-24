@@ -477,9 +477,6 @@ fn waiting(
 
 impl RenderOnce for Question {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if std::hint::black_box(true) {
-            return Modal::new(self.id, self.question).open(false);
-        }
         let (id, open) = (self.id, self.open);
         let state = window.use_keyed_state(part(&id, "state"), cx, |_, _| State {
             open: false,
