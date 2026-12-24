@@ -35,6 +35,9 @@ const MOST_ROWS: usize = 9 + 4;
 /// The same for tiles: four lines and four around.
 const MOST_TILES: usize = (4 + 4) * 3;
 
+/// The photographs built in a frame, and how many headings.
+type Built = (Vec<usize>, usize);
+
 /// Photographs by month, the newest first: one keeps its number as others come before it.
 struct Host {
     months: Vec<usize>,
@@ -44,8 +47,8 @@ struct Host {
     /// Whether several may be chosen: the list says the keys held.
     several: bool,
     told: Vec<(usize, Modifiers)>,
-    /// The photographs built each time the list was drawn, and the headings.
-    built: Rc<RefCell<Vec<(Vec<usize>, usize)>>>,
+    /// What was built each time the list was drawn.
+    built: Rc<RefCell<Vec<Built>>>,
     /// How many times the list asked which photograph is at an index.
     asked: Rc<Cell<usize>>,
     scroll: ScrollHandle,
