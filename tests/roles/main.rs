@@ -16,9 +16,9 @@ use gpui_design_system::{
     MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
     NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode,
     QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
-    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitButton,
-    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
+    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
+    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
     text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
