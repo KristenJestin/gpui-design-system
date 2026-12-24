@@ -8,7 +8,7 @@ use std::time::Duration;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{Carry, CarryPlace, KeyList, ListRow, carrying, presence, seen};
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt};
 use gpui_kit::{
     Bounds, Context, CursorStyle, Entity, IntoElement, Modifiers, MouseButton, MouseExitEvent,
     ParentElement, Pixels, Point, Render, ScrollHandle, Styled, TestAppContext, VisualTestContext,
