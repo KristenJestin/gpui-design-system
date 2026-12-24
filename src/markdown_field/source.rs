@@ -5,6 +5,7 @@
 //! A place in the text is a byte of the Markdown. Pure functions, without a window.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use markdown::mdast::{AlignKind, Node};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -35,7 +36,12 @@ pub(super) struct Style {
     pub struck: bool,
     pub code: bool,
     pub link: Option<String>,
+    /// A link drawn whole, in the fixed-width face: the caret goes past it, never in it.
+    pub mono: bool,
 }
+
+/// Which links are drawn whole, by their words.
+pub(super) type Mono = Rc<dyn Fn(&str) -> bool>;
 
 /// Letters drawn, and where they are written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +156,47 @@ impl Leaf {
         self.text.len()
     }
 
+    /// The end of what is drawn whole that `at` is in, or its start.
+    fn past_whole(&self, at: usize, forth: bool) -> usize {
+        let within = |seg: &&Seg| seg.whole && seg.drawn.start < at && at < seg.drawn.end;
+        match self.segs.iter().find(within) {
+            Some(seg) if forth => seg.drawn.end,
+            Some(seg) => seg.drawn.start,
+            None => at,
+        }
+    }
+
+    /// The place before `at`: a letter, a word (`word`), or what is drawn whole.
+    pub fn before(&self, at: usize, word: bool) -> usize {
+        self.past_whole(before(&self.text, at, word), false)
+    }
+
+    /// The place after `at`.
+    pub fn after(&self, at: usize, word: bool) -> usize {
+        self.past_whole(after(&self.text, at, word), true)
+    }
+
+    /// The nearest place a caret can be at.
+    pub fn nearest(&self, at: usize) -> usize {
+        let mut at = at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let (start, end) = (self.past_whole(at, false), self.past_whole(at, true));
+        if at - start < end - at { start } else { end }
+    }
+
+    fn shift(&mut self, by: isize) {
+        shift(&mut self.source, by);
+        for seg in &mut self.segs {
+            shift(&mut seg.source, by);
+        }
+        for inline in &mut self.inlines {
+            shift(&mut inline.outer, by);
+            shift(&mut inline.inner, by);
+        }
+    }
+
     /// What is taken out of the source with the letters `cut`: the letters, and the marks left
     /// with nothing between them. Marks that keep a blank beside them would no longer be marks:
     /// the blank goes out of them, as the second list says (where, and what is put there).
@@ -192,11 +239,37 @@ impl Leaf {
     }
 }
 
+fn shift(range: &mut Range<usize>, by: isize) {
+    range.start = range.start.saturating_add_signed(by);
+    range.end = range.end.saturating_add_signed(by);
+}
+
+/// What an entity (`&amp;`) at the start of `written` reads as, and how long it is; none when it
+/// is no entity.
+fn entity(written: &str) -> Option<(String, usize)> {
+    let end = written.bytes().take(40).position(|byte| byte == b';')?;
+    let whole = &written[..=end];
+    let name = whole[1..end].trim_start_matches('#');
+    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    // The parser holds the names: it is asked.
+    let root = markdown::to_mdast(whole, &markdown::ParseOptions::default()).ok()?;
+    let Node::Paragraph(read) = root.children()?.first()? else {
+        return None;
+    };
+    match read.children.as_slice() {
+        [Node::Text(text)] if text.value != whole => Some((text.value.clone(), whole.len())),
+        _ => None,
+    }
+}
+
 /// Reads a line's letters out of the parser's nodes.
 struct Reader<'a> {
     source: &'a str,
     leaf: Leaf,
     style: Style,
+    mono: Option<&'a Mono>,
 }
 
 fn span(node: &Node) -> Range<usize> {
@@ -237,40 +310,65 @@ impl<'a> Reader<'a> {
     fn text(&mut self, value: &str, at: Range<usize>) {
         let source = self.source;
         let mut i = at.start;
-        let mut letters = value.chars().peekable();
-        while let Some(letter) = letters.next() {
-            let rest = &source[i.min(at.end)..at.end];
+        let mut left = value;
+        while let Some(letter) = left.chars().next() {
+            let rest = &source[i..at.end];
             let Some(written) = rest.chars().next() else {
-                break;
+                // Read from nothing that is there: drawn, and written at the end.
+                self.put(left, at.end..at.end, true);
+                return;
             };
+            let mut long = letter.len_utf8();
             if letter == '\n' {
                 // A line that goes on: its end, and what starts the next (its indentation, the
                 // mark of a quote), read as one blank.
                 let end = rest.find('\n').map_or(rest.len(), |end| end + 1);
-                let next = letters.peek().copied();
+                let next = left[1..].chars().next();
                 let start = rest[end..]
                     .find(|c: char| Some(c) == next || !(c.is_whitespace() || c == '>'))
                     .unwrap_or(0);
                 self.put(" ", i..i + end + start, true);
                 i += end + start;
-            } else if written == '\\' && letter != '\\' {
-                let long = 1 + letter.len_utf8();
-                self.put(letter.encode_utf8(&mut [0; 4]), i..i + long, true);
-                i += long;
-            } else if written == '\\' && rest[1..].starts_with('\\') {
-                self.put("\\", i..i + 2, true);
-                i += 2;
-            } else if written == '&' && (letter != '&' || rest.starts_with("&amp;")) {
-                let long = rest.find(';').map_or(1, |end| end + 1);
-                self.put(letter.encode_utf8(&mut [0; 4]), i..i + long, true);
-                i += long;
+            } else if let Some((read, whole)) = (written == '&').then(|| entity(rest)).flatten()
+                && left.starts_with(read.as_str())
+            {
+                self.put(&read, i..i + whole, true);
+                long = read.len();
+                i += whole;
+            } else if written == '\\' && rest[1..].starts_with(letter) {
+                self.put(&left[..long], i..i + 1 + long, true);
+                i += 1 + long;
             } else {
-                let long = written.len_utf8();
                 let same = written == letter;
-                self.put(letter.encode_utf8(&mut [0; 4]), i..i + long, !same);
-                i += long;
+                self.put(&left[..long], i..i + written.len_utf8(), !same);
+                i += written.len_utf8();
             }
+            left = &left[long..];
         }
+    }
+
+    /// Code in a line: after its fence, and the blank inside each when it has both.
+    fn code(&mut self, value: &str, at: Range<usize>) {
+        let start = self.leaf.text.len();
+        let written = &self.source[at.clone()];
+        let fence = written.bytes().take_while(|byte| *byte == b'`').count();
+        let within = &written[fence..written.len().saturating_sub(fence).max(fence)];
+        let blank = usize::from(within.len() == value.len() + 2);
+        let inner = at.start + fence + blank..at.start + fence + blank + value.len();
+        let same = within.len() >= blank + value.len()
+            && within.is_char_boundary(blank)
+            && within.is_char_boundary(blank + value.len())
+            && within[blank..blank + value.len()].replace('\n', " ") == value;
+        let inner = if same { inner } else { at.clone() };
+        self.style.code = true;
+        self.put(value, inner.clone(), !same);
+        self.style.code = false;
+        self.leaf.inlines.push(Inline {
+            outer: at,
+            inner,
+            drawn: start..self.leaf.text.len(),
+            goes_on: false,
+        });
     }
 
     fn marked(&mut self, node: &Node, goes_on: bool, change: impl FnOnce(&mut Style)) {
@@ -302,23 +400,18 @@ impl<'a> Reader<'a> {
                 Node::Delete(_) => self.marked(node, true, |style| style.struck = true),
                 Node::Link(link) => {
                     let url = link.url.clone();
+                    if let ([Node::Text(words)], Some(mono)) = (link.children.as_slice(), self.mono)
+                        && mono(&words.value)
+                    {
+                        let before = self.style.clone();
+                        (self.style.link, self.style.mono) = (Some(url), true);
+                        self.put(&words.value, at, true);
+                        self.style = before;
+                        continue;
+                    }
                     self.marked(node, false, |style| style.link = Some(url));
                 }
-                Node::InlineCode(code) => {
-                    let start = self.leaf.text.len();
-                    let written = &self.source[at.clone()];
-                    let found = written.find(&code.value).map(|start| at.start + start);
-                    let inner = found.map_or(at.clone(), |start| start..start + code.value.len());
-                    self.style.code = true;
-                    self.put(&code.value, inner.clone(), found.is_none());
-                    self.style.code = false;
-                    self.leaf.inlines.push(Inline {
-                        outer: at,
-                        inner,
-                        drawn: start..self.leaf.text.len(),
-                        goes_on: false,
-                    });
-                }
+                Node::InlineCode(code) => self.code(&code.value, at),
                 Node::Image(image) => {
                     let said = match image.alt.is_empty() {
                         true => "image",
@@ -339,6 +432,7 @@ impl<'a> Reader<'a> {
 
 struct Lines<'a> {
     source: &'a str,
+    mono: Option<&'a Mono>,
     found: Vec<Line>,
     level: usize,
     quoted: bool,
@@ -350,6 +444,7 @@ impl Lines<'_> {
             source: self.source,
             leaf: Leaf::empty(start),
             style: Style::default(),
+            mono: self.mono,
         };
         reader.nodes(nodes);
         let end = nodes.last().map_or(start, |last| span(last).end);
@@ -411,20 +506,26 @@ impl Lines<'_> {
             let end = self.source[i..at.end]
                 .find('\n')
                 .map_or(at.end, |end| i + end);
-            let start = match self.source[i..end].trim_end_matches('\r').ends_with(line) {
-                true => i + self.source[i..end].trim_end_matches('\r').len() - line.len(),
-                false => i,
-            };
+            let there = self.source[i..end].trim_end_matches('\r');
+            let own = there.strip_suffix(line).map(|before| i + before.len());
             if !line.is_empty() {
                 let drawn = leaf.text.len()..leaf.text.len() + line.len();
-                leaf.segs.push(Seg {
-                    drawn,
-                    source: start..(start + line.len()).min(at.end),
-                    whole: false,
-                });
                 leaf.text.push_str(line);
+                leaf.segs.push(match own {
+                    Some(start) => Seg {
+                        drawn,
+                        source: start..start + line.len(),
+                        whole: false,
+                    },
+                    // A tab the block's indentation took a part of.
+                    None => Seg {
+                        drawn,
+                        source: i..i + there.len(),
+                        whole: true,
+                    },
+                });
             }
-            i = (start + line.len()).min(at.end);
+            i += there.len();
         }
         leaf.source.end = i.max(leaf.source.start);
         leaf
@@ -549,41 +650,277 @@ impl Lines<'_> {
     }
 }
 
-/// Whether the caret is on a line with nothing on it but the mark of a quote, in no passage.
-fn stands_on_nothing(source: &str, lines: &[Line], caret: usize) -> bool {
-    let start = source[..caret].rfind('\n').map_or(0, |end| end + 1);
-    let end = source[caret..]
-        .find('\n')
-        .map_or(source.len(), |end| caret + end);
-    let blank = source[start..end]
-        .chars()
-        .all(|c| c == '>' || c.is_whitespace());
-    let mut leaves = lines.iter().flat_map(|line| &line.leaves);
-    blank && !leaves.any(|leaf| leaf.source.start <= caret && caret <= leaf.source.end)
+/// A block at the top of the text: where it is written, and how many passages it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Top {
+    source: Range<usize>,
+    lines: usize,
 }
 
-/// The passages of `source`, as a caret at `caret` sees them: the blanks typed before it are
-/// drawn, which Markdown drops, and an empty line it stands on is a passage.
-pub(super) fn lines(source: &str, caret: Option<usize>) -> Vec<Line> {
-    let options = markdown::ParseOptions::gfm();
-    let mut lines = Lines {
-        source,
-        found: Vec::new(),
-        level: 0,
-        quoted: false,
-    };
-    if let Ok(root) = markdown::to_mdast(source, &options) {
-        lines.blocks(root.children().map_or(&[][..], Vec::as_slice));
+/// A text as it is read, before a caret is in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Read {
+    tops: Vec<Top>,
+    lines: Vec<Line>,
+}
+
+/// Whether a part of `source` may read otherwise for what another says: a link's address given
+/// elsewhere, a note.
+fn refers(source: &str) -> bool {
+    source.contains("]:")
+}
+
+fn line_start(source: &str, at: usize) -> usize {
+    source[..at].rfind('\n').map_or(0, |end| end + 1)
+}
+
+impl Read {
+    fn of(source: &str, mono: Option<&Mono>) -> Read {
+        let mut lines = Lines {
+            source,
+            mono,
+            found: Vec::new(),
+            level: 0,
+            quoted: false,
+        };
+        let mut tops = Vec::new();
+        if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
+            for node in root.children().into_iter().flatten() {
+                let before = lines.found.len();
+                lines.blocks(std::slice::from_ref(node));
+                tops.push(Top {
+                    source: span(node),
+                    lines: lines.found.len() - before,
+                });
+            }
+        }
+        Read {
+            tops,
+            lines: lines.found,
+        }
     }
-    let mut found = lines.found;
-    if let Some(caret) = caret {
-        let stands = !stands_on_nothing(source, &found, caret);
-        for leaf in found.iter_mut().flat_map(|line| &mut line.leaves) {
+
+    fn shift(&mut self, by: isize) {
+        for top in &mut self.tops {
+            shift(&mut top.source, by);
+        }
+        for line in &mut self.lines {
+            shift(&mut line.source, by);
+            for leaf in &mut line.leaves {
+                leaf.shift(by);
+            }
+        }
+    }
+
+    /// The text once its bytes `at` became others, `by` longer: the blocks beside them are read
+    /// again with them, and all of it when those no longer read as they did.
+    fn changed(self, source: &str, at: Range<usize>, by: isize, mono: Option<&Mono>) -> Read {
+        let tops = &self.tops;
+        if tops.len() < 8 || refers(source) {
+            return Read::of(source, mono);
+        }
+        let first = tops.partition_point(|top| top.source.end < at.start);
+        let first = first.saturating_sub(2);
+        let last = tops.partition_point(|top| top.source.start <= at.end);
+        let last = (last + 2).min(tops.len());
+        let end = tops[last - 1].source.end.saturating_add_signed(by);
+        // The old text is gone; before the change it is the new one.
+        let start = match first {
+            0 => 0,
+            first => line_start(source, tops[first].source.start),
+        };
+        let stop = match last == tops.len() {
+            true => source.len(),
+            false => source[end..]
+                .find('\n')
+                .map_or(source.len(), |to| end + to + 1),
+        };
+        let mut part = Read::of(&source[start..stop], mono);
+        part.shift(start as isize);
+        let counts = |tops: &[Top]| tops.iter().map(|top| top.lines).sum::<usize>();
+        let (before, held) = (counts(&tops[..first]), counts(&tops[first..last]));
+        let same = |new: Option<&Top>, old: &Top, new_lines: &[Line], old_lines: &[Line]| {
+            new.is_some_and(|new| new.source.len() == old.source.len() && new.lines == old.lines)
+                && new_lines.len() == old_lines.len()
+                && new_lines
+                    .iter()
+                    .zip(old_lines)
+                    .all(|(a, b)| a.looks_like(b))
+        };
+        let old = &self.lines[before..before + held];
+        if first > 0 {
+            let count = tops[first].lines;
+            let new = &part.lines[..count.min(part.lines.len())];
+            if !same(part.tops.first(), &tops[first], new, &old[..count]) {
+                return Read::of(source, mono);
+            }
+        }
+        if last < tops.len() {
+            let top = &tops[last - 1];
+            let from = part.lines.len().saturating_sub(top.lines);
+            let ends = part.tops.last().map(|new| new.source.end) == Some(end);
+            let after = &old[held - top.lines..];
+            if !ends || !same(part.tops.last(), top, &part.lines[from..], after) {
+                return Read::of(source, mono);
+            }
+        }
+        let mut rest = Read {
+            tops: self.tops[last..].to_vec(),
+            lines: self.lines[before + held..].to_vec(),
+        };
+        rest.shift(by);
+        let Read {
+            mut tops,
+            mut lines,
+        } = self;
+        tops.truncate(first);
+        lines.truncate(before);
+        tops.extend(part.tops.into_iter().chain(rest.tops));
+        lines.extend(part.lines.into_iter().chain(rest.lines));
+        Read { tops, lines }
+    }
+}
+
+/// A place among the letters drawn: the passage, its leaf, the byte of its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Spot {
+    pub line: usize,
+    pub leaf: usize,
+    pub at: usize,
+}
+
+/// The text being written: its Markdown, the caret and the other end of what is selected.
+#[derive(Clone)]
+pub(super) struct Text {
+    pub source: String,
+    pub caret: usize,
+    pub anchor: usize,
+    /// All of it is selected, what is drawn by no letter included.
+    pub whole: bool,
+    /// The empty line made for the caret: what of the source it is, and what is there without it.
+    made: Option<(Range<usize>, String)>,
+    editable: bool,
+    mono: Option<Mono>,
+    read: Read,
+    /// The passages as they are drawn: as they are read, with the blanks typed before the caret,
+    /// which Markdown drops, and the empty line it stands on.
+    pub lines: Vec<Line>,
+    /// The one of `lines` that is that empty line.
+    pub empty: Option<usize>,
+}
+
+/// What a moment of the text was, to go back to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Moment {
+    source: String,
+    caret: usize,
+    anchor: usize,
+    made: Option<(Range<usize>, String)>,
+}
+
+/// What is copied: the words, the Markdown they are written in, and the mark of the passage it
+/// starts, when all of it is taken.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Copied {
+    pub words: String,
+    pub markdown: Option<String>,
+    pub mark: String,
+}
+
+type Edits = (Vec<Range<usize>>, Vec<(usize, String)>);
+
+impl Text {
+    pub fn new(source: impl Into<String>, mono: Option<Mono>) -> Text {
+        let source = source.into();
+        let mut text = Text {
+            read: Read::of(&source, mono.as_ref()),
+            source,
+            caret: 0,
+            anchor: 0,
+            whole: false,
+            made: None,
+            editable: true,
+            mono,
+            lines: Vec::new(),
+            empty: None,
+        };
+        let leaf = text.read.lines.iter().flat_map(|line| &line.leaves).next();
+        text.caret = leaf.map_or(text.source.len(), |leaf| leaf.source.start);
+        text.anchor = text.caret;
+        text.draw();
+        text
+    }
+
+    pub fn set_editable(&mut self, editable: bool) {
+        self.editable = editable;
+        self.leave();
+        self.draw();
+    }
+
+    pub fn set_mono(&mut self, mono: Mono) {
+        self.mono = Some(mono);
+        self.read = Read::of(&self.source, self.mono.as_ref());
+        self.draw();
+    }
+
+    pub fn moment(&self) -> Moment {
+        Moment {
+            source: self.source.clone(),
+            caret: self.caret,
+            anchor: self.anchor,
+            made: self.made.clone(),
+        }
+    }
+
+    pub fn go_back(&mut self, to: Moment) {
+        (self.caret, self.anchor, self.made) = (to.caret, to.anchor, to.made);
+        self.source = to.source;
+        self.whole = false;
+        self.read = Read::of(&self.source, self.mono.as_ref());
+        self.draw();
+    }
+
+    /// The Markdown without the empty line made for the caret, which is nothing yet.
+    pub fn settled(&self) -> String {
+        match &self.made {
+            Some((made, without)) => {
+                let (before, after) = (&self.source[..made.start], &self.source[made.end..]);
+                format!("{before}{without}{after}")
+            }
+            None => self.source.clone(),
+        }
+    }
+
+    /// The passages as they are read, without that line, where [`settled`](Self::settled) has
+    /// them.
+    pub fn passages(&self) -> impl Iterator<Item = (&Line, Range<usize>)> {
+        let made = self.made.as_ref();
+        let by = made.map_or(0, |(made, without)| {
+            without.len() as isize - made.len() as isize
+        });
+        self.read.lines.iter().map(move |line| {
+            let mut source = line.source.clone();
+            if made.is_some_and(|(made, _)| made.end <= source.start) {
+                shift(&mut source, by);
+            }
+            (line, source)
+        })
+    }
+
+    /// The passages as the caret sees them.
+    fn draw(&mut self) {
+        self.lines = self.read.lines.clone();
+        self.empty = None;
+        if !self.editable {
+            return;
+        }
+        let caret = self.caret;
+        for leaf in self.lines.iter_mut().flat_map(|line| &mut line.leaves) {
             let typed = leaf.source.end..caret.max(leaf.source.end);
             let blank = |c: char| c == ' ' || c == '\t';
-            if !typed.is_empty() && source[typed.clone()].chars().all(blank) {
+            if !typed.is_empty() && self.source[typed.clone()].chars().all(blank) {
                 let start = leaf.text.len();
-                leaf.text.push_str(&source[typed.clone()]);
+                leaf.text.push_str(&self.source[typed.clone()]);
                 leaf.segs.push(Seg {
                     drawn: start..leaf.text.len(),
                     source: typed.clone(),
@@ -592,176 +929,278 @@ pub(super) fn lines(source: &str, caret: Option<usize>) -> Vec<Line> {
                 leaf.source.end = caret;
             }
         }
-        if !stands {
-            let at = found
-                .iter()
-                .position(|line| line.source.start > caret)
-                .unwrap_or(found.len());
-            let start = source[..caret].rfind('\n').map_or(0, |end| end + 1);
-            found.insert(
-                at,
+        let none = !self.lines.iter().any(|line| !line.leaves.is_empty());
+        if self.made.is_some() || none {
+            if self.made.is_none() {
+                // After what has no letter (a rule): what is typed goes there.
+                (self.caret, self.anchor) = (self.source.len(), self.source.len());
+            }
+            let at = self.caret;
+            let before = |line: &Line| line.source.start <= at;
+            let place = self.lines.iter().take_while(|line| before(line)).count();
+            let start = line_start(&self.source, at);
+            let lead = &self.source[start..at];
+            self.lines.insert(
+                place,
                 Line {
                     kind: PassageKind::Paragraph,
                     level: 0,
-                    quoted: source[start..caret].trim_start().starts_with('>'),
+                    quoted: lead.trim_start().starts_with('>'),
                     number: None,
                     checked: None,
                     language: None,
                     right: Vec::new(),
-                    source: start..caret,
-                    leaves: vec![Leaf::empty(caret)],
+                    source: at..at,
+                    leaves: vec![Leaf::empty(at)],
                 },
             );
-        }
-    }
-    found
-}
-
-/// A place among the letters drawn: the passage, its leaf, the byte of its text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Spot {
-    pub line: usize,
-    pub leaf: usize,
-    pub at: usize,
-}
-
-/// The text being written: its Markdown, the caret and the other end of what is selected.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Text {
-    pub source: String,
-    pub caret: usize,
-    pub anchor: usize,
-}
-
-impl Text {
-    pub fn new(source: impl Into<String>) -> Text {
-        Text {
-            source: source.into(),
-            caret: 0,
-            anchor: 0,
+            self.empty = Some(place);
         }
     }
 
-    pub fn lines(&self) -> Vec<Line> {
-        lines(&self.source, Some(self.caret))
+    /// Whether the caret is in a passage, at its end included.
+    fn is_in_one(&self) -> bool {
+        let leaves = self.read.lines.iter().flat_map(|line| &line.leaves);
+        let mut near = leaves.filter(|leaf| leaf.source.start <= self.caret);
+        near.any(|leaf| self.caret <= leaf.source.end)
     }
 
-    /// The Markdown without the empty line the caret stands on, which is nothing yet.
-    pub fn settled(&self) -> String {
-        if !stands_on_nothing(&self.source, &lines(&self.source, None), self.caret) {
-            return self.source.clone();
-        }
-        let before = self.source[..self.caret].trim_end_matches(['\n', ' ', '>']);
-        let after = self.source[self.caret..].trim_start_matches(['\n', ' ']);
-        match (before.is_empty(), after.is_empty()) {
-            (_, true) => format!("{before}\n"),
-            (true, _) => after.to_owned(),
-            _ => format!("{before}\n\n{after}"),
-        }
-    }
-
-    /// Where the byte `at` of the source is drawn.
-    pub fn spot(&self, lines: &[Line], at: usize) -> Spot {
-        let mut near = Spot {
-            line: 0,
-            leaf: 0,
-            at: 0,
+    /// The empty line made for the caret goes: nothing was written on it.
+    fn leave(&mut self) {
+        let Some((made, without)) = self.made.take() else {
+            return;
         };
-        for (line, held) in lines.iter().enumerate() {
+        let by = without.len() as isize - made.len() as isize;
+        for at in [&mut self.caret, &mut self.anchor] {
+            if *at >= made.end {
+                *at = at.saturating_add_signed(by);
+            } else if *at > made.start {
+                *at = made.start;
+            }
+        }
+        self.source.replace_range(made.clone(), &without);
+        let read = std::mem::take(&mut self.read);
+        self.read = read.changed(&self.source, made, by, self.mono.as_ref());
+    }
+
+    /// Where the byte `at` of the source is drawn: in the passage before it when it is in none.
+    pub fn spot(&self, at: usize) -> Spot {
+        let mut near = None;
+        // Those before it, but the last, are passed over by where they start.
+        let past = self.lines.partition_point(|line| line.source.end < at);
+        let from = self.lines[..past]
+            .iter()
+            .rposition(|line| !line.leaves.is_empty());
+        let from = from.unwrap_or(0);
+        for (line, held) in self.lines.iter().enumerate().skip(from) {
             for (n, leaf) in held.leaves.iter().enumerate() {
-                if at < leaf.source.start {
-                    // Between two: the end of the one before, when there is one.
-                    return near;
+                if at < leaf.source.start && near.is_some() {
+                    return near.unwrap_or_default();
                 }
-                near = Spot {
+                let found = Spot {
                     line,
                     leaf: n,
                     at: leaf.drawn(at),
                 };
                 if at <= leaf.source.end {
-                    return near;
+                    return found;
                 }
+                near = Some(found);
             }
         }
-        near
+        near.unwrap_or_default()
+    }
+
+    pub fn leaf(&self, spot: Spot) -> Option<&Leaf> {
+        self.lines.get(spot.line)?.leaves.get(spot.leaf)
     }
 
     /// Where the letter at `spot` is written.
-    pub fn written(&self, lines: &[Line], spot: Spot) -> usize {
-        let leaf = lines
-            .get(spot.line)
-            .and_then(|line| line.leaves.get(spot.leaf));
-        leaf.map_or(self.caret, |leaf| leaf.written(spot.at))
+    pub fn written(&self, spot: Spot) -> usize {
+        self.leaf(spot)
+            .map_or(self.caret, |leaf| leaf.written(leaf.nearest(spot.at)))
+    }
+
+    /// Selects from one place to another, the caret at the second; whether the empty line made
+    /// for it went.
+    pub fn select(&mut self, anchor: usize, caret: usize) -> bool {
+        self.whole = false;
+        (self.anchor, self.caret) = (anchor, caret);
+        let empty = self.empty.map(|empty| self.lines[empty].source.start);
+        let stays = self.made.is_none() || (anchor == caret && empty == Some(caret));
+        if !stays {
+            self.leave();
+        }
+        self.draw();
+        !stays
+    }
+
+    pub fn select_all(&mut self) {
+        self.leave();
+        self.draw();
+        let leaves = self.lines.iter().flat_map(|line| &line.leaves);
+        let ends = leaves.map(|leaf| (leaf.source.start, leaf.source.end));
+        let (first, last) = ends.fold((usize::MAX, 0), |(first, last), (start, end)| {
+            (first.min(start), last.max(end))
+        });
+        (self.anchor, self.caret) = (first.min(last), last);
+        self.draw();
+        self.whole = true;
     }
 
     pub fn selected(&self) -> Range<usize> {
         self.caret.min(self.anchor)..self.caret.max(self.anchor)
     }
 
-    /// The words selected, as they are drawn.
-    pub fn copied(&self, lines: &[Line]) -> String {
-        let (from, to) = self.ends(lines);
-        let mut said = String::new();
-        for (n, line) in lines.iter().enumerate().take(to.line + 1).skip(from.line) {
-            let mut first = true;
-            for (k, leaf) in line.leaves.iter().enumerate() {
-                let spot = |at| Spot {
-                    line: n,
-                    leaf: k,
-                    at,
-                };
-                let start = from.max(spot(0));
-                let end = to.min(spot(leaf.text.len()));
-                if start > end || start.line != n || start.leaf != k || end.leaf != k {
+    pub fn has_selection(&self) -> bool {
+        self.whole || self.caret != self.anchor
+    }
+
+    pub fn ends(&self) -> (Spot, Spot) {
+        let selected = self.selected();
+        (self.spot(selected.start), self.spot(selected.end))
+    }
+
+    /// What is selected of each leaf.
+    pub fn in_leaves(&self, from: Spot, to: Spot) -> Vec<(Spot, usize)> {
+        let mut found = Vec::new();
+        let lines = self.lines.iter().enumerate();
+        for (line, held) in lines.take(to.line + 1).skip(from.line) {
+            for (leaf, held) in held.leaves.iter().enumerate() {
+                let here = (line, leaf);
+                if here < (from.line, from.leaf) || here > (to.line, to.leaf) {
                     continue;
                 }
-                if !said.is_empty() {
-                    said.push_str(if first { "\n" } else { "\t" });
-                }
-                first = false;
-                said.push_str(&leaf.text[start.at..end.at]);
+                let first = here == (from.line, from.leaf);
+                let last = here == (to.line, to.leaf);
+                let at = if first { from.at } else { 0 };
+                let end = if last { to.at } else { held.text.len() };
+                found.push((Spot { line, leaf, at }, end.max(at)));
             }
+        }
+        found
+    }
+
+    /// What is selected, its words as they are drawn and its Markdown.
+    pub fn copied(&self) -> Copied {
+        if self.whole {
+            let words = self.words(Spot::default(), self.last());
+            let markdown = Some(self.settled());
+            return Copied {
+                words,
+                markdown,
+                mark: String::new(),
+            };
+        }
+        let (from, to) = self.ends();
+        let words = self.words(from, to);
+        let (first, last) = (&self.lines[from.line], &self.lines[to.line]);
+        let one = (from.line, from.leaf) == (to.line, to.leaf);
+        let written = |line: &Line| line.kind == PassageKind::Code;
+        if (one && written(first)) || !(one || (first.joins() && last.joins())) {
+            // The words of a cell or of code are what they are.
+            return Copied {
+                words,
+                ..Copied::default()
+            };
+        }
+        let (a, b) = (&first.leaves[from.leaf], &last.leaves[to.leaf]);
+        let end_in_first = if one { to.at } else { a.text.len() };
+        let start_in_last = if one { from.at } else { 0 };
+        // From the letters at both ends, with the marks taken whole; those cut are closed.
+        let start = |leaf: &Leaf, at: usize| {
+            let seg = leaf.segs.iter().find(|seg| at < seg.drawn.end);
+            seg.map_or(leaf.source.end, |seg| match seg.whole {
+                true => seg.source.start,
+                false => seg.source.start + at.saturating_sub(seg.drawn.start),
+            })
+        };
+        let (mut s, mut e) = (start(a, from.at), b.written(to.at));
+        let (mut opens, mut closes) = (String::new(), String::new());
+        for inline in a.inlines.iter().rev() {
+            let drawn = &inline.drawn;
+            if from.at <= drawn.start && drawn.end <= end_in_first && inline.outer.start < s {
+                s = inline.outer.start;
+            } else if drawn.start < from.at && from.at < drawn.end
+                || (drawn.start == from.at && end_in_first < drawn.end)
+            {
+                opens.push_str(&self.source[inline.outer.start..inline.inner.start]);
+            }
+        }
+        for inline in &b.inlines {
+            let drawn = &inline.drawn;
+            if start_in_last <= drawn.start && drawn.end <= to.at && inline.outer.end > e {
+                e = inline.outer.end;
+            } else if drawn.start < to.at && to.at < drawn.end
+                || (drawn.end == to.at && drawn.start < start_in_last)
+            {
+                closes.push_str(&self.source[inline.inner.end..inline.outer.end]);
+            }
+        }
+        let mark = match from.at == 0 && !one {
+            true => self.source[first.source.start..a.source.start.max(first.source.start)]
+                .chars()
+                .filter(|c| !matches!(c, '*' | '_' | '~' | '`' | '['))
+                .collect(),
+            false => String::new(),
+        };
+        Copied {
+            words,
+            markdown: Some(format!("{opens}{}{closes}", &self.source[s..e.max(s)])),
+            mark,
+        }
+    }
+
+    fn words(&self, from: Spot, to: Spot) -> String {
+        let mut said = String::new();
+        let mut line = None;
+        for (spot, end) in self.in_leaves(from, to) {
+            if let Some(line) = line {
+                said.push_str(if line == spot.line { "\t" } else { "\n" });
+            }
+            line = Some(spot.line);
+            said.push_str(&self.lines[spot.line].leaves[spot.leaf].text[spot.at..end]);
         }
         said
     }
 
-    fn ends(&self, lines: &[Line]) -> (Spot, Spot) {
-        let selected = self.selected();
-        (
-            self.spot(lines, selected.start),
-            self.spot(lines, selected.end),
-        )
+    /// The end of the last passage.
+    pub fn last(&self) -> Spot {
+        let line = self.lines.iter().rposition(|line| !line.leaves.is_empty());
+        let line = line.unwrap_or_default();
+        let leaves = self.lines.get(line).map_or(&[][..], |line| &line.leaves);
+        Spot {
+            line,
+            leaf: leaves.len().saturating_sub(1),
+            at: leaves.last().map_or(0, |leaf| leaf.text.len()),
+        }
     }
 
     /// Takes the ranges out of the source and puts words in, the caret going to `caret` as it was
     /// before them.
-    fn change(&mut self, out: Vec<Range<usize>>, put: Vec<(usize, String)>, caret: usize) {
-        // Each byte taken out once, whatever says so.
-        let mut out = out;
+    fn change(&mut self, (mut out, put): Edits, caret: usize) {
         out.sort_by_key(|range| range.start);
-        let mut merged: Vec<Range<usize>> = Vec::new();
+        let mut changes: Vec<(Range<usize>, String)> = Vec::new();
         for range in out {
-            match merged.last_mut() {
-                Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-                _ => merged.push(range),
+            match changes.last_mut() {
+                Some((last, _)) if range.start <= last.end => last.end = last.end.max(range.end),
+                _ => changes.push((range, String::new())),
             }
         }
-        let mut changes: Vec<(Range<usize>, String)> = merged
-            .into_iter()
-            .map(|range| (range, String::new()))
-            .collect();
         for (at, words) in put {
             // At the edge of what is taken out, it takes its place.
-            match changes
-                .iter_mut()
-                .find(|(out, _)| out.start <= at && at <= out.end)
-            {
+            let edge = |(out, _): &&mut (Range<usize>, String)| out.start <= at && at <= out.end;
+            match changes.iter_mut().find(edge) {
                 Some((_, with)) => with.push_str(&words),
                 None => changes.push((at..at, words)),
             }
         }
         changes.sort_by_key(|(range, _)| range.start);
-        let mut made = String::new();
+        let (Some(first), Some(end)) = (changes.first(), changes.last()) else {
+            return;
+        };
+        let touched = first.0.start..end.0.end;
+        let mut made = String::with_capacity(self.source.len() + 16);
         let (mut last, mut to) = (0, None);
         for (range, words) in &changes {
             if to.is_none() && caret < range.start {
@@ -777,83 +1216,127 @@ impl Text {
         }
         let to = to.unwrap_or_else(|| made.len() + caret - last);
         made.push_str(&self.source[last..]);
+        let by = made.len() as isize - self.source.len() as isize;
         self.source = made;
-        (self.caret, self.anchor) = (to, to);
+        (self.caret, self.anchor, self.whole) = (to, to, false);
+        self.reads(touched, by);
+    }
+
+    /// Reads the text again once its bytes `at` became others, `by` longer.
+    fn reads(&mut self, at: Range<usize>, by: isize) {
+        let read = std::mem::take(&mut self.read);
+        self.read = read.changed(&self.source, at, by, self.mono.as_ref());
+        let start = line_start(&self.source, self.caret);
+        let rest = &self.source[self.caret..];
+        let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+        let blank = |c: char| c == '>' || c.is_whitespace();
+        let nothing = self.source[start..self.caret]
+            .chars()
+            .chain(line.chars())
+            .all(blank);
+        if self.made.is_none() && nothing && !self.is_in_one() {
+            // Emptied, a passage is a line made for the caret: two ends of line with it.
+            let caret = self.caret;
+            let made = match () {
+                _ if rest.starts_with("\n\n") => caret..caret + 2,
+                _ if self.source[..caret].ends_with("\n\n") => caret - 2..caret,
+                _ => caret..caret,
+            };
+            self.made = Some((made, String::new()));
+        }
+        self.draw();
+    }
+
+    fn replace(&mut self, at: Range<usize>, words: &str, caret: usize) {
+        let by = words.len() as isize - at.len() as isize;
+        self.source.replace_range(at.clone(), words);
+        (self.caret, self.anchor, self.whole) = (caret, caret, false);
+        self.reads(at, by);
     }
 
     /// Takes out what is selected; whether something was.
     pub fn delete(&mut self) -> bool {
-        let selected = self.selected();
-        if selected.is_empty() {
+        if self.whole {
+            self.made = None;
+            let all = 0..self.source.len();
+            self.replace(all, "", 0);
+            return true;
+        }
+        if self.selected().is_empty() {
             return false;
         }
-        let lines = self.lines();
-        let (from, to) = self.ends(&lines);
-        let whole = from.line == to.line && from.leaf == to.leaf;
-        let leaf = |spot: Spot| &lines[spot.line].leaves[spot.leaf];
-        let (mut out, mut put) = (Vec::new(), Vec::new());
-        let mut add = |(more, blanks): (Vec<Range<usize>>, Vec<(usize, String)>)| {
+        let (from, to) = self.ends();
+        let one = (from.line, from.leaf) == (to.line, to.leaf);
+        let (first, last) = (&self.lines[from.line], &self.lines[to.line]);
+        let (Some(a), Some(b)) = (self.leaf(from), self.leaf(to)) else {
+            return false;
+        };
+        let caret = a.written(from.at);
+        let (mut out, mut put): Edits = (Vec::new(), Vec::new());
+        let mut add = |(more, blanks): Edits| {
             out.extend(more);
             put.extend(blanks);
         };
-        if whole {
-            add(leaf(from).cut(from.at..to.at));
-        } else if lines[from.line].joins() && lines[to.line].joins() {
-            let (first, last) = (leaf(from), leaf(to));
-            add(first.cut(from.at..first.text.len()));
-            add(last.cut(0..to.at));
-            let between = first.source.end..last.source.start;
+        if !one && first.joins() && last.joins() {
+            add(a.cut(from.at..a.text.len()));
+            add(b.cut(0..to.at));
+            let between = a.source.end..b.source.start;
             add((std::iter::once(between).collect(), Vec::new()));
         } else {
             // A table keeps its cells, a block of code its fence: their words alone go.
-            for (n, line) in lines.iter().enumerate().take(to.line + 1).skip(from.line) {
-                for (k, leaf) in line.leaves.iter().enumerate() {
-                    let here = (n, k);
-                    if here < (from.line, from.leaf) || here > (to.line, to.leaf) {
-                        continue;
-                    }
-                    let start = if here == (from.line, from.leaf) {
-                        from.at
-                    } else {
-                        0
-                    };
-                    let end = match here == (to.line, to.leaf) {
-                        true => to.at,
-                        false => leaf.text.len(),
-                    };
-                    add(leaf.cut(start..end));
-                }
+            for (spot, end) in self.in_leaves(from, to) {
+                add(self.lines[spot.line].leaves[spot.leaf].cut(spot.at..end));
             }
         }
-        let caret = leaf(from).written(from.at);
-        self.change(out, put, caret);
+        self.change((out, put), caret);
         true
+    }
+
+    /// What each line of a passage starts with for what it is in: the marks of quotes, and the
+    /// blanks under the mark of an item.
+    fn container(&self, line: &Line) -> String {
+        let start = line_start(&self.source, line.source.start);
+        let lead = self.source[start..line.source.start].chars();
+        lead.map(|c| if c == '>' || c == '\t' { c } else { ' ' })
+            .collect()
     }
 
     /// Types `words` in place of what is selected.
     pub fn insert(&mut self, words: &str) {
         self.delete();
-        let lines = self.lines();
-        let spot = self.spot(&lines, self.caret);
-        let kind = lines.get(spot.line).map(|line| line.kind);
+        let spot = self.spot(self.caret);
         let words = words.replace("\r\n", "\n").replace('\r', "\n");
-        let words = match kind {
-            Some(PassageKind::Row { .. }) => words.replace('\n', " ").replace('|', "\\|"),
-            Some(PassageKind::Title(_)) => words.replace('\n', " "),
-            Some(PassageKind::Code | PassageKind::Raw) => words,
+        let line = &self.lines[spot.line];
+        let within = |words: &str| {
+            let start = match line.kind {
+                // A block with no fence is indented itself.
+                PassageKind::Code if !self.source[line.source.start..].starts_with(['`', '~']) => {
+                    let start = line_start(&self.source, line.source.start);
+                    let lead = &self.source[start..];
+                    let held = |c: char| c == '>' || c == ' ' || c == '\t';
+                    lead[..lead.find(|c| !held(c)).unwrap_or(0)].to_owned()
+                }
+                _ => self.container(line),
+            };
+            match start.is_empty() {
+                true => words.to_owned(),
+                false => words.replace('\n', &format!("\n{start}")),
+            }
+        };
+        let words = match line.kind {
+            PassageKind::Row { .. } => words.replace('\n', " ").replace('|', "\\|"),
+            PassageKind::Title(_) => words.replace('\n', " "),
+            PassageKind::Code | PassageKind::Raw => within(&words),
             // Blanks before the first word would be dropped, or make a block of code.
-            _ if spot.at == 0 => words.trim_start_matches([' ', '\t']).to_owned(),
-            _ => words,
+            _ if spot.at == 0 => within(words.trim_start_matches([' ', '\t'])),
+            _ => within(&words),
         };
         if words.is_empty() {
             return;
         }
         let mut at = self.caret;
         // What follows a link is not in it, nor is a blank in what is bold: `**bold **` is not.
-        if let Some(leaf) = lines
-            .get(spot.line)
-            .and_then(|line| line.leaves.get(spot.leaf))
-        {
+        if let Some(leaf) = self.leaf(spot) {
             let blank = words.starts_with(char::is_whitespace);
             while let Some(inline) = leaf.inlines.iter().find(|inline| {
                 inline.inner.end == at
@@ -864,64 +1347,75 @@ impl Text {
                 at = inline.outer.end;
             }
         }
-        self.source.insert_str(at, &words);
-        self.caret = at + words.len();
-        self.anchor = self.caret;
+        let mut words = words;
+        if self.empty.is_some() && self.made.is_none() && at > 0 {
+            // After what has no letter (a rule), on a line of its own.
+            let ends = self.source[..at].bytes().rev().take_while(|b| *b == b'\n');
+            words.insert_str(0, &"\n\n"[ends.count().min(2)..]);
+        }
+        self.made = None;
+        self.replace(at..at, &words, at + words.len());
+    }
+
+    /// Puts what was copied from a field in place of what is selected, its Markdown as it was.
+    pub fn paste(&mut self, copied: &Copied) {
+        self.delete();
+        let spot = self.spot(self.caret);
+        let line = &self.lines[spot.line];
+        let Some(markdown) = copied.markdown.as_ref().filter(|_| line.joins()) else {
+            return self.insert(&copied.words);
+        };
+        if matches!(line.kind, PassageKind::Title(_)) && markdown.contains('\n') {
+            return self.insert(&copied.words);
+        }
+        let empty = self.empty.is_some();
+        let mut words = match empty {
+            true => format!("{}{markdown}", copied.mark),
+            false => markdown.clone(),
+        };
+        let at = self.caret;
+        if empty && self.made.is_none() && at > 0 {
+            let ends = self.source[..at].bytes().rev().take_while(|b| *b == b'\n');
+            words.insert_str(0, &"\n\n"[ends.count().min(2)..]);
+        }
+        self.made = None;
+        self.replace(at..at, &words, at + words.len());
     }
 
     /// A new passage from the caret on.
     pub fn enter(&mut self) {
         self.delete();
-        let lines = self.lines();
-        let spot = self.spot(&lines, self.caret);
-        let Some(line) = lines.get(spot.line) else {
-            return self.insert("\n");
+        let spot = self.spot(self.caret);
+        let line = self.lines[spot.line].clone();
+        let Some(leaf) = line.leaves.get(spot.leaf) else {
+            return;
         };
-        let start = self.source[..self.caret].rfind('\n').map_or(0, |at| at + 1);
-        let empty = line
-            .leaves
-            .get(spot.leaf)
-            .is_none_or(|leaf| leaf.text.is_empty());
+        let empty = leaf.text.is_empty();
         match line.kind {
             PassageKind::Row { .. } | PassageKind::Rule => return,
             PassageKind::Code | PassageKind::Raw => return self.insert("\n"),
             // An item with nothing in it ends the list, an empty line of a quote the quote.
-            PassageKind::Item if empty => return self.unmark(line),
-            PassageKind::Paragraph if empty => {
-                if line.quoted {
-                    self.unmark(line);
-                }
-                return;
-            }
+            PassageKind::Item if empty => return self.unmark(&line),
+            PassageKind::Paragraph if empty => return self.leave_container(&line, spot),
             _ => {}
         }
-        let own = &self.source[start..self.caret.max(start)];
-        let quote: String = own
-            .chars()
-            .take_while(|c| *c == '>' || *c == ' ')
-            .collect::<String>()
-            .rfind('>')
-            .map_or(String::new(), |at| format!("{} ", &own[..=at]));
+        let held = self.container(&line);
         let next = match line.kind {
             PassageKind::Item => {
-                let mark = &self.source[line.source.start..line.leaves[0].source.start];
-                let from = self.source[..line.source.start]
-                    .rfind('\n')
-                    .map_or(0, |at| at + 1);
-                let before = &self.source[from..line.source.start];
+                let first = leaf.inlines.iter().map(|inline| inline.outer.start).min();
+                let own = leaf.source.start.min(first.unwrap_or(usize::MAX));
+                let mark = &self.source[line.source.start..own];
                 let digits = mark.bytes().take_while(u8::is_ascii_digit).count();
                 let mark = match line.number {
                     Some(number) => format!("{}{}", number + 1, &mark[digits..]),
                     None => mark.to_owned(),
                 };
                 let mark = mark.replace("[x]", "[ ]").replace("[X]", "[ ]");
-                format!("\n{before}{mark}")
+                format!("\n{held}{mark}")
             }
-            _ if quote.is_empty() => "\n\n".to_owned(),
-            _ => format!("\n{}\n{quote}", quote.trim_end()),
+            _ => format!("\n{}\n{held}", held.trim_end()),
         };
         // What is marked on both sides of the caret stays marked on both.
-        let leaf = &line.leaves[spot.leaf];
         let (mut closes, mut opens) = (String::new(), String::new());
         let mut at = self.caret;
         for inline in &leaf.inlines {
@@ -932,91 +1426,124 @@ impl Text {
                 opens.insert_str(0, &self.source[inline.outer.start..inline.inner.start]);
             }
         }
-        let rest = &self.source[at..leaf.source.end.max(at)];
+        let end = leaf.source.end.max(at);
+        let rest = &self.source[at..end];
         let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-        let before = self.source[..at].trim_end_matches([' ', '\t']).len();
+        let start = leaf.source.start.min(at);
+        let before = start + self.source[start..at].trim_end_matches([' ', '\t']).len();
         let made = format!("{closes}{next}{opens}");
-        let caret = before + closes.len() + next.len() + opens.len();
-        self.source.replace_range(before..at + blank, &made);
-        (self.caret, self.anchor) = (caret, caret);
+        let caret = before + made.len();
+        let last = at + blank == end && line.kind != PassageKind::Item;
+        let without = self.source[before..at + blank].to_owned();
+        self.made = last.then_some((before..caret, without));
+        self.replace(before..at + blank, &made, caret);
+    }
+
+    /// Enter on an empty line of a quote or of an item: the next passage is out of it.
+    fn leave_container(&mut self, line: &Line, spot: Spot) {
+        let held = self.container(line);
+        if held.trim().is_empty() && held.is_empty() {
+            return;
+        }
+        let Some(last) = spot.line.checked_sub(1).map(|line| &self.lines[line]) else {
+            return;
+        };
+        let end = last
+            .leaves
+            .last()
+            .map_or(last.source.end, |leaf| leaf.source.end);
+        let from = end..self.caret;
+        self.made = Some((end..end + 2, String::new()));
+        self.replace(from, "\n\n", end + 2);
     }
 
     /// The passage loses its mark (`- `, `## `, `> `) and is a paragraph of its own.
     fn unmark(&mut self, line: &Line) {
         let leaf = &line.leaves[0];
-        let start = self.source[..line.source.start]
-            .rfind('\n')
-            .map_or(0, |at| at + 1);
-        let apart = |text: &str| text.is_empty() || text.ends_with("\n\n");
-        let mut before = String::new();
-        while !apart(&format!("{}{before}", &self.source[..start])) && before.len() < 2 {
-            before.push('\n');
-        }
-        let end = leaf.source.end;
-        let after = match self.source[end..].starts_with("\n\n") || self.source[end..].len() <= 1 {
-            true => Vec::new(),
-            false => vec![(end, "\n".to_owned())],
+        let start = line_start(&self.source, line.source.start);
+        let lead = self.source[start..line.source.start].to_owned();
+        let title = matches!(line.kind, PassageKind::Title(_));
+        let quote = line.kind == PassageKind::Paragraph;
+        // Under the mark of another item on the same line, it only loses its own.
+        let alone = lead.chars().all(|c| c == '>' || c.is_whitespace());
+        let kept = match (quote, line.level) {
+            (true, _) => String::new(),
+            (false, 0) => {
+                lead[..lead.rfind('>').map_or(0, |at| at + 1)].to_owned() + {
+                    if lead.contains('>') { " " } else { "" }
+                }
+            }
+            _ => lead.clone(),
         };
-        let at = leaf.source.start;
-        if at == end && !after.is_empty() {
-            let words = format!("{before}\n");
-            self.source.replace_range(start..end, &words);
-            let caret = start + before.len();
-            (self.caret, self.anchor) = (caret, caret);
-            return;
+        let held = kept.trim_end().to_owned();
+        let bare = |text: &str| text.chars().all(|c| c == '>' || c.is_whitespace());
+        let before = self.source[..start].strip_suffix('\n').unwrap_or("");
+        let before = &before[line_start(before, before.len())..];
+        let mut words = String::new();
+        if alone && !title && !bare(before) {
+            words = format!("{held}\n");
         }
-        for (place, words) in after {
-            self.source.insert_str(place, &words);
+        words.push_str(if alone { &kept } else { &lead });
+        let end = leaf.source.end;
+        let after = self.source[end..].strip_prefix('\n').unwrap_or("");
+        let after = &after[..after.find('\n').unwrap_or(after.len())];
+        let edits = (
+            std::iter::once(start..leaf.source.start.max(start)).collect(),
+            vec![(start, words)],
+        );
+        let caret = leaf.source.start.max(start);
+        let parts = alone && !title && !bare(after);
+        if parts {
+            // What follows would go on in it otherwise.
+            self.source.insert_str(end, &format!("\n{held}"));
+            self.reads(end..end, held.len() as isize + 1);
         }
-        self.source.replace_range(start..at, &before);
-        let caret = start + before.len();
-        (self.caret, self.anchor) = (caret, caret);
+        self.change(edits, caret);
     }
 
     /// Takes out what is selected, or the letter before the caret (`word`: the word); at the start
-    /// of a passage, its mark, then its end with the one before.
+    /// of a passage, its mark, then what parts it from the one before.
     pub fn backspace(&mut self, word: bool) {
         if self.delete() {
             return;
         }
-        let lines = self.lines();
-        let spot = self.spot(&lines, self.caret);
-        let Some(line) = lines.get(spot.line) else {
+        let spot = self.spot(self.caret);
+        let line = self.lines[spot.line].clone();
+        let Some(leaf) = line.leaves.get(spot.leaf) else {
             return;
         };
         if spot.at > 0 {
-            let text = &line.leaves[spot.leaf].text;
-            self.anchor = self.written(
-                &lines,
-                Spot {
-                    at: before(text, spot.at, word),
-                    ..spot
-                },
-            );
-            // From the letter's own start, whatever marks stand between.
-            let cut = before(text, spot.at, word)..spot.at;
-            let (out, put) = line.leaves[spot.leaf].cut(cut.clone());
-            let caret = self.anchor;
-            return self.change(out, put, caret);
+            let start = leaf.before(spot.at, word);
+            return self.change(leaf.cut(start..spot.at), leaf.written(start));
         }
+        let marked = line.source.start < leaf.source.start;
         match line.kind {
-            PassageKind::Item => self.unmark(line),
-            PassageKind::Title(_) if line.source.start < line.leaves[0].source.start => {
-                self.unmark(line)
+            PassageKind::Item => self.unmark(&line),
+            PassageKind::Title(_)
+                if marked && self.source[line.source.start..].starts_with('#') =>
+            {
+                self.unmark(&line)
             }
             PassageKind::Paragraph | PassageKind::Title(_) => {
-                let last = lines[..spot.line]
-                    .iter()
-                    .rposition(|line| !line.leaves.is_empty());
-                match last {
-                    Some(last) if lines[last].joins() => self.join(&lines, last, spot.line),
-                    Some(last) => {
-                        let leaf = lines[last].leaves.last().expect("it has one");
-                        self.caret = leaf.source.end;
-                        self.anchor = self.caret;
+                let Some(last) = spot.line.checked_sub(1) else {
+                    if line.quoted {
+                        self.unmark(&line);
                     }
-                    None if line.quoted => self.unmark(line),
-                    None => {}
+                    return;
+                };
+                let before = &self.lines[last];
+                if before.kind == PassageKind::Rule {
+                    let start = line_start(&self.source, line.source.start);
+                    let rule = before.source.start..start.max(before.source.end);
+                    let caret = self.caret;
+                    return self.change((std::iter::once(rule).collect(), Vec::new()), caret);
+                }
+                if before.joins() {
+                    return self.join(last, spot.line);
+                }
+                if let Some(leaf) = before.leaves.last() {
+                    let end = leaf.source.end;
+                    self.select(end, end);
                 }
             }
             _ => {}
@@ -1029,37 +1556,82 @@ impl Text {
         if self.delete() {
             return;
         }
-        let lines = self.lines();
-        let spot = self.spot(&lines, self.caret);
-        let Some(leaf) = lines
-            .get(spot.line)
-            .and_then(|line| line.leaves.get(spot.leaf))
-        else {
+        let spot = self.spot(self.caret);
+        let Some(leaf) = self.leaf(spot) else {
             return;
         };
         if spot.at < leaf.text.len() {
-            let (out, put) = leaf.cut(spot.at..after(&leaf.text, spot.at, word));
-            let caret = self.caret;
-            return self.change(out, put, caret);
+            let cut = leaf.cut(spot.at..leaf.after(spot.at, word));
+            return self.change(cut, self.caret);
         }
-        if let Some(next) = lines.get(spot.line + 1)
-            && lines[spot.line].joins()
-            && next.joins()
-        {
-            self.join(&lines, spot.line, spot.line + 1);
+        let Some(next) = self.lines.get(spot.line + 1) else {
+            return;
+        };
+        if next.kind == PassageKind::Rule && self.lines[spot.line].joins() {
+            let rule = leaf.source.end.max(self.caret)..next.source.end;
+            let caret = self.caret;
+            return self.change((std::iter::once(rule).collect(), Vec::new()), caret);
+        }
+        if self.lines[spot.line].joins() && next.joins() {
+            self.join(spot.line, spot.line + 1);
         }
     }
 
-    fn join(&mut self, lines: &[Line], first: usize, second: usize) {
-        let from = lines[first].leaves[0].source.end;
-        let to = lines[second].leaves[0].source.start;
+    fn join(&mut self, first: usize, second: usize) {
+        self.made = None;
+        let from = self.lines[first].leaves[0].source.end;
+        let to = self.lines[second].leaves[0].source.start;
         let between = std::iter::once(from..to.max(from));
-        self.change(between.collect(), Vec::new(), from);
+        self.change((between.collect(), Vec::new()), from);
+    }
+
+    /// Puts another text in place, the caret staying in its passage.
+    pub fn set(&mut self, source: &str) {
+        self.leave();
+        self.draw();
+        let spots = [self.caret, self.anchor].map(|at| self.spot(at));
+        let was = std::mem::take(&mut self.lines);
+        self.source = source.to_owned();
+        self.whole = false;
+        self.read = Read::of(&self.source, self.mono.as_ref());
+        self.lines = self.read.lines.clone();
+        let same = |(a, b): &(&Line, &Line)| a.looks_like(b);
+        let first = was.iter().zip(&self.lines).take_while(same).count();
+        let ends = was[first..]
+            .iter()
+            .rev()
+            .zip(self.lines[first..].iter().rev());
+        let last = ends.take_while(same).count();
+        let (old, new) = (was.len(), self.lines.len());
+        let places = spots.map(|spot| {
+            // In the same passage, or the one at its place.
+            let line = match spot.line {
+                line if line < first => line,
+                line if line >= old - last => line + new - old,
+                line => line
+                    .min((new - last).max(1) - 1)
+                    .max(first.min(new.max(1) - 1)),
+            };
+            let spot = Spot { line, ..spot };
+            let held = self.lines.get(line).filter(|line| !line.leaves.is_empty());
+            match held {
+                Some(held) => {
+                    let leaf = spot.leaf.min(held.leaves.len() - 1);
+                    self.written(Spot { leaf, ..spot })
+                }
+                None => {
+                    let near = held.map_or(0, |line| line.source.start);
+                    self.written(self.spot(near))
+                }
+            }
+        });
+        (self.caret, self.anchor) = (places[0], places[1]);
+        self.draw();
     }
 }
 
 /// The letter, or the start of the word, before `at`.
-pub(super) fn before(text: &str, at: usize, word: bool) -> usize {
+fn before(text: &str, at: usize, word: bool) -> usize {
     if !word {
         let mut letters = text[..at].grapheme_indices(true);
         return letters.next_back().map_or(0, |(start, _)| start);
@@ -1070,7 +1642,7 @@ pub(super) fn before(text: &str, at: usize, word: bool) -> usize {
 }
 
 /// The letter, or the end of the word, after `at`.
-pub(super) fn after(text: &str, at: usize, word: bool) -> usize {
+fn after(text: &str, at: usize, word: bool) -> usize {
     let rest = &text[at..];
     if !word {
         return rest.graphemes(true).next().map_or(at, |one| at + one.len());
@@ -1086,6 +1658,10 @@ pub(super) fn after(text: &str, at: usize, word: bool) -> usize {
 mod tests {
     use super::*;
 
+    fn new(source: &str) -> Text {
+        Text::new(source, None)
+    }
+
     /// `source` with the caret at `|`, the other end of the selection at `^` when there is one.
     fn text(source: &str) -> Text {
         let caret = source.find('|').unwrap();
@@ -1094,11 +1670,12 @@ mod tests {
         let shift =
             |at: usize, other: Option<usize>| at - usize::from(other.is_some_and(|o| o < at));
         let caret_at = shift(caret, anchor);
-        Text {
-            source: clean,
-            caret: caret_at,
-            anchor: anchor.map_or(caret_at, |at| shift(at, Some(caret))),
-        }
+        let mut text = new(&clean);
+        text.select(
+            anchor.map_or(caret_at, |at| shift(at, Some(caret))),
+            caret_at,
+        );
+        text
     }
 
     fn shown(text: &Text) -> String {
@@ -1108,33 +1685,220 @@ mod tests {
         said
     }
 
+    /// What is read again after a change is what is read of the whole text.
+    fn whole(text: &Text) {
+        assert_eq!(text.read, Read::of(&text.source, None), "{:?}", text.source);
+        let spot = text.spot(text.caret);
+        assert!(text.leaf(spot).is_some(), "{:?}", text.source);
+    }
+
     fn after_it(source: &str, act: impl FnOnce(&mut Text)) -> String {
         let mut text = text(source);
         act(&mut text);
-        // The caret is somewhere that is drawn, and drawn where it is written.
-        let lines = text.lines();
-        let spot = text.spot(&lines, text.caret);
-        assert!(spot.line < lines.len() || lines.is_empty(), "{text:?}");
+        whole(&text);
         shown(&text)
     }
 
     fn drawn(source: &str) -> Vec<String> {
-        lines(source, None)
-            .iter()
-            .map(|line| {
-                let leaves: Vec<&str> = line.leaves.iter().map(|leaf| leaf.text.as_str()).collect();
-                leaves.join(" / ")
-            })
-            .collect()
+        let read = Read::of(source, None);
+        let lines = read.lines.iter().map(|line| {
+            let leaves: Vec<&str> = line.leaves.iter().map(|leaf| leaf.text.as_str()).collect();
+            leaves.join(" / ")
+        });
+        lines.collect()
     }
 
     const NOTE: &str = "# A note\n\nSee **the plan** and [it](https://a.test).\nIt goes on.\n\n\
         - One\n  - Two &amp; more\n3. Three\n\n> Quoted\n> twice\n\n```rust\nlet a = 1;\n\nlet b;\n\
         ```\n\n| A | B |\n|---|--:|\n| a \\| b | |\n\n---\n";
 
+    /// Texts of every kind of thing a text has.
+    const TEXTS: &[&str] = &[
+        NOTE,
+        "",
+        "\n",
+        "---\n\nOne\n",
+        "---\n",
+        "---\ntitle: a note\n---\n\nOne\n",
+        "\n\nOne\n\n\n\nTwo\n\n\n",
+        "One",
+        "See ![a picture](a.png) and ![](b.png) here.\n",
+        "![alone](a.png)\n",
+        "a &amp; b &copy; &#33; &nbsp;c &notanentity; &\n",
+        "\\*a\\* \\\\ b \\& c\n",
+        "<details>\n<summary>One</summary>\n\nTwo\n\n</details>\n\nThree\n",
+        "A <b>word</b> here, <br> and `` a ` b `` and ` c ` code.\n",
+        "See <https://a.test>\n\nNext https://b.test/x\n",
+        "One\r\ntwo\r\n\r\n- Three\r\n- Four\r\n",
+        "-\tOne\n\n\tTwo\n\n\t\tcode\n",
+        "- One\n\n  ```sh\n  ls\n\n    -l\n  ```\n\n- Two\n",
+        "> One\n>\n> ```\n> code\n>\n> more\n> ```\n>\n> - Two\n",
+        "1. One\n   - Two\n     - Three\n2. Four\n\n   Five\n10. Six\n",
+        "- [ ] One\n- [x] Two\n-\n- Four\n",
+        "- - One\n  - Two\n",
+        "| a | b |\n|:-:|---|\n| **c** | |\n| d |\n\nAfter\n",
+        "Before\n\n    code\n\n    more\n\nAfter\n",
+        "e\u{301}te\u{301} 👩‍👩‍👧 ok **e\u{301}** _a_**b**~~c~~\n",
+        "Title\n=====\n\nOther\n---\n\n#\n\n## \n\n### a ###\n",
+        "A [link][one] and [two].\n\n[one]: https://a.test\n[two]: https://b.test\n",
+        "a  \nb\\\nc\n",
+        "***both* one** [**in** a link](https://a.test)\n",
+        "```\nnever closed\n",
+        "* * *\n\n+ One\n\n+ Two\n\n\nText\nmore\n",
+        "One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\n- a\n- b\n\nSeven\n\nEight\n\nNine\n\nTen\n",
+    ];
+
+    /// Every place a caret can be at.
+    fn places(text: &Text) -> Vec<Spot> {
+        let mut found = Vec::new();
+        for (line, held) in text.lines.iter().enumerate() {
+            for (leaf, held) in held.leaves.iter().enumerate() {
+                let letters = held.text.grapheme_indices(true).map(|(at, _)| at);
+                let mut at: Vec<usize> = letters
+                    .chain([held.text.len()])
+                    .map(|at| held.nearest(at))
+                    .collect();
+                at.dedup();
+                found.extend(at.into_iter().map(|at| Spot { line, leaf, at }));
+            }
+        }
+        found
+    }
+
+    /// The bytes before the passages beside those touched, and after them, are the same.
+    fn kept(before: &Text, after: &Text, from: usize, to: usize, what: &str) {
+        let first = from.saturating_sub(1);
+        let start = match first {
+            0 => 0,
+            first => line_start(&before.source, before.lines[first].source.start),
+        };
+        let end = before
+            .lines
+            .get(to + 2)
+            .map_or(before.source.len(), |line| {
+                line_start(&before.source, line.source.start)
+            });
+        assert_eq!(
+            after.source.get(..start),
+            before.source.get(..start),
+            "before: {what} in {:?}",
+            before.source
+        );
+        assert!(
+            after.source.ends_with(&before.source[end..]),
+            "after: {what} at {from}..{to} of {:?} made {:?}",
+            before.source,
+            after.source
+        );
+    }
+
+    type Act = (&'static str, fn(&mut Text));
+
+    const ACTS: &[Act] = &[
+        ("a letter", |text| text.insert("x")),
+        ("a blank", |text| text.insert(" ")),
+        ("enter", Text::enter),
+        ("enter twice", |text| {
+            text.enter();
+            text.enter();
+        }),
+        ("enter then a letter", |text| {
+            text.enter();
+            text.insert("x");
+        }),
+        ("backspace", |text| text.backspace(false)),
+        ("a word back", |text| text.backspace(true)),
+        ("delete", |text| text.forward(false)),
+        ("two lines", |text| text.insert("p\nq")),
+        ("cut then paste", |text| {
+            let copied = text.copied();
+            text.delete();
+            text.paste(&copied);
+        }),
+    ];
+
+    #[test]
+    fn nothing_is_lost_wherever_one_writes() {
+        for source in TEXTS {
+            let untouched = new(source);
+            assert_eq!(untouched.settled(), *source, "untouched");
+            let places = places(&untouched);
+            assert!(!places.is_empty(), "{source:?}");
+            for spot in &places {
+                let at = untouched.written(*spot);
+                assert_eq!(untouched.spot(at), *spot, "{source:?}");
+            }
+            // Each place alone, and some of the selections between two.
+            let alone = places.iter().map(|spot| (*spot, *spot));
+            let step = (places.len() / 9).max(1);
+            let some: Vec<Spot> = places.iter().copied().step_by(step).collect();
+            let pairs = some
+                .iter()
+                .flat_map(|a| some.iter().map(move |b| (*a, *b)))
+                .filter(|(a, b)| a != b);
+            for (a, b) in alone.chain(pairs) {
+                let mut from = untouched.clone();
+                let (anchor, caret) = (from.written(a), from.written(b));
+                from.select(anchor, caret);
+                assert_eq!(from.settled(), *source, "a caret alone");
+                let moment = from.moment();
+                for (what, act) in ACTS {
+                    let mut text = from.clone();
+                    act(&mut text);
+                    whole(&text);
+                    let (first, last) = (a.line.min(b.line), a.line.max(b.line));
+                    kept(&untouched, &text, first, last, what);
+                    // Back, and forth.
+                    let (made, after) = (text.moment(), text.source.clone());
+                    text.go_back(moment.clone());
+                    assert_eq!(text.source, *source);
+                    text.go_back(made);
+                    assert_eq!(text.source, after);
+                    // Left at once, an empty line is nothing.
+                    text.select(0, 0);
+                    whole(&text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_line_left_gives_the_text_back() {
+        for source in TEXTS {
+            let untouched = new(source);
+            for spot in places(&untouched) {
+                let kind = untouched.lines[spot.line].kind;
+                let leaf = untouched.leaf(spot).unwrap();
+                let paragraph = matches!(kind, PassageKind::Paragraph | PassageKind::Title(_));
+                if !paragraph || spot.at < leaf.text.len() || leaf.text.is_empty() {
+                    continue;
+                }
+                let mut text = untouched.clone();
+                let at = text.written(spot);
+                text.select(at, at);
+                text.enter();
+                assert_eq!(text.settled(), *source, "after enter at {spot:?}");
+                text.select(at, at);
+                assert_eq!(text.source, *source, "left at {spot:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn all_of_a_text_is_replaced_whatever_it_starts_with() {
+        for source in TEXTS {
+            let mut text = new(source);
+            text.select_all();
+            assert_eq!(text.copied().markdown.as_deref(), Some(*source));
+            text.insert("x");
+            whole(&text);
+            assert_eq!(text.source, "x");
+        }
+    }
+
     #[test]
     fn each_passage_is_a_line_and_each_letter_knows_where_it_is_written() {
-        let found = lines(NOTE, None);
+        let found = Read::of(NOTE, None).lines;
         assert_eq!(
             drawn(NOTE),
             [
@@ -1156,14 +1920,37 @@ mod tests {
         assert_eq!(found[6].language.as_deref(), Some("rust"));
         assert_eq!(found[7].right, [false, true]);
         assert_eq!(found[9].kind, PassageKind::Rule);
-        for leaf in found.iter().flat_map(|line| &line.leaves) {
-            for seg in leaf.segs.iter().filter(|seg| !seg.whole) {
-                assert_eq!(leaf.text[seg.drawn.clone()], NOTE[seg.source.clone()]);
-            }
-            for (at, _) in leaf.text.grapheme_indices(true) {
-                assert_eq!(leaf.drawn(leaf.written(at)), at, "{:?} at {at}", leaf.text);
+        for source in TEXTS {
+            for leaf in Read::of(source, None)
+                .lines
+                .iter()
+                .flat_map(|line| &line.leaves)
+            {
+                for seg in leaf.segs.iter().filter(|seg| !seg.whole) {
+                    assert_eq!(leaf.text[seg.drawn.clone()], source[seg.source.clone()]);
+                }
             }
         }
+        assert_eq!(drawn("a &amp; b &copy; &#33;\n"), ["a & b © !"]);
+        assert_eq!(drawn("`` a ` b ``\n"), ["a ` b"]);
+    }
+
+    #[test]
+    fn a_picture_and_a_link_drawn_whole_are_one_step() {
+        let mut text = text("a |![a picture](a.png) b\n");
+        let spot = text.spot(text.caret);
+        let leaf = text.leaf(spot).unwrap();
+        assert_eq!(leaf.after(2, false), 11);
+        assert_eq!(leaf.before(11, false), 2);
+        let mono: Mono = Rc::new(|words: &str| words.starts_with('#'));
+        text = Text::new("See [#12](https://a.test/12).\n", Some(mono));
+        let leaf = &text.lines[0].leaves[0];
+        assert_eq!(leaf.after(4, false), 7);
+        assert!(leaf.styles[0].1.mono);
+        text.select(29, 29);
+        text.backspace(false);
+        text.backspace(false);
+        assert_eq!(text.source, "See \n");
     }
 
     #[test]
@@ -1182,20 +1969,29 @@ mod tests {
             "[it](https://a.test)x|\n"
         );
         assert_eq!(typed("`it|`\n", "x"), "`it`x|\n");
-        let mut table = Text::new("| a | b |\n|---|---|\n");
-        (table.caret, table.anchor) = (3, 3);
+        let mut table = new("| a | b |\n|---|---|\n");
+        table.select(3, 3);
         table.insert("|\nc");
         assert_eq!(table.source, "| a\\| c | b |\n|---|---|\n");
         assert_eq!(typed("^One| two\n", "A"), "A| two\n");
+        // In code, what holds it starts each new line.
+        assert_eq!(
+            typed("- One\n\n  ```\n  a|\n  ```\n", "\nb"),
+            "- One\n\n  ```\n  a\n  b|\n  ```\n"
+        );
+        assert_eq!(
+            typed("> ```\n> a|\n> ```\n", "\nb"),
+            "> ```\n> a\n> b|\n> ```\n"
+        );
+        assert_eq!(typed("    a|\n", "\nb"), "    a\n    b|\n");
     }
 
     #[test]
     fn a_blank_typed_at_an_end_is_drawn_until_the_next_word() {
         let mut text = text("One|\n\nTwo\n");
         text.insert(" ");
-        let lines = text.lines();
-        assert_eq!(lines[0].leaves[0].text, "One ");
-        assert_eq!(text.spot(&lines, text.caret).at, 4);
+        assert_eq!(text.lines[0].leaves[0].text, "One ");
+        assert_eq!(text.spot(text.caret).at, 4);
         text.insert("more");
         assert_eq!(text.source, "One more\n\nTwo\n");
         // Before the first word it is nothing.
@@ -1216,11 +2012,19 @@ mod tests {
         assert_eq!(entered("> One|\n"), "> One\n>\n> |\n");
         assert_eq!(entered("**one| two**\n"), "**one**\n\n**|two**\n");
         assert_eq!(entered("```\na|\n```\n"), "```\na\n|\n```\n");
+        let out = after_it("> One|\n", |text| {
+            text.enter();
+            text.enter();
+        });
+        assert_eq!(out, "> One\n\n|\n");
         // What is typed there is a passage.
         let mut text = text("One|\n\nTwo\n");
         text.enter();
-        assert_eq!(text.lines().len(), 3);
+        assert_eq!((text.lines.len(), text.empty), (3, Some(1)));
         assert_eq!(text.settled(), "One\n\nTwo\n");
+        assert_eq!(text.passages().count(), 2);
+        let second = text.passages().nth(1).unwrap().1;
+        assert_eq!(&text.settled()[second], "Two");
         text.insert("x");
         assert_eq!(text.source, "One\n\nx\n\nTwo\n");
         assert_eq!(text.settled(), text.source);
@@ -1251,7 +2055,9 @@ mod tests {
         );
         assert_eq!(taken("One\n\n|Two\n"), "One|Two\n");
         assert_eq!(taken("- One\n\n|Two\n"), "- One|Two\n");
-        // Never into a table: the caret goes there.
+        assert_eq!(taken("> |One\n"), "|One\n");
+        assert_eq!(taken("One\n\n---\n\n|Two\n"), "One\n\n|Two\n");
+        // Never into code: the caret goes there.
         assert_eq!(taken("```\na\n```\n\n|Two\n"), "```\na|\n```\n\nTwo\n");
         assert_eq!(taken("|One\n"), "|One\n");
     }
@@ -1266,37 +2072,46 @@ mod tests {
         assert_eq!(taken("O^ne\n\nTwo\n\nTh|ree\n"), "O|ree\n");
         assert_eq!(taken("a **b^c** d\n\n- e|f\n"), "a **b|**f\n");
         assert_eq!(taken("- O^ne\n- T|wo\n"), "- O|wo\n");
-        let mut table = Text::new("| aa | bb |\n|---|---|\n| cc | dd |\n");
-        table.anchor = 3;
-        table.caret = 25;
+        let mut table = new("| aa | bb |\n|---|---|\n| cc | dd |\n");
+        table.select(3, 25);
         table.delete();
         assert_eq!(table.source, "| a |  |\n|---|---|\n| c | dd |\n");
     }
 
     #[test]
-    fn what_is_selected_is_copied_as_it_is_drawn() {
-        let copied = |source: &str| {
-            let text = text(source);
-            text.copied(&text.lines())
-        };
-        assert_eq!(copied("a **^b c**\n\n- d|e\n"), "b c\nd");
-        assert_eq!(copied("On|e\n"), "");
+    fn what_is_cut_is_put_back_with_its_marks() {
+        let copied = |source: &str| text(source).copied();
+        assert_eq!(copied("a **^b c**\n\n- d|e\n").words, "b c\nd");
+        for source in [
+            "a ^**b** [c](https://a.test) d| e\n",
+            "One ^two\n\n- a **b**\n- c\n\n> d| e\n",
+            "a ![p](a.png)^ b | c\n",
+        ] {
+            let mut text = text(source);
+            let before = text.source.clone();
+            let copied = text.copied();
+            text.delete();
+            text.paste(&copied);
+            whole(&text);
+            assert_eq!(text.source, before);
+        }
+        // Somewhere else, a passage keeps its mark.
+        let copied = text("- ^One\n- **Two|**\n").copied();
+        let mut other = text("A|\n");
+        other.enter();
+        other.paste(&copied);
+        assert_eq!(other.source, "A\n\n- One\n- **Two**\n");
     }
 
     #[test]
-    fn typing_and_taking_out_anywhere_never_loses_the_rest() {
-        let places: Vec<usize> = NOTE.char_indices().map(|(at, _)| at).collect();
-        for at in places {
-            let mut text = Text::new(NOTE);
-            let lines = text.lines();
-            let spot = text.spot(&lines, at);
-            text.caret = text.written(&lines, spot);
-            text.anchor = text.caret;
-            let before = text.clone();
-            text.insert("x");
-            assert_eq!(text.source.len(), NOTE.len() + 1, "typed at {spot:?}");
-            text.backspace(false);
-            assert_eq!(text.source, before.source, "taken out at {spot:?}");
-        }
+    fn another_text_keeps_the_caret_in_its_passage() {
+        let mut text = text("One\n\nTw|o\n\nThree\n");
+        text.set("Zero\n\nOne\n\nTwo\n\nThree\n");
+        assert_eq!(shown(&text), "Zero\n\nOne\n\nTw|o\n\nThree\n");
+        text.set("One\n");
+        assert_eq!(text.spot(text.caret).line, 0);
+        text.set("");
+        text.insert("x");
+        assert_eq!(text.source, "x");
     }
 }

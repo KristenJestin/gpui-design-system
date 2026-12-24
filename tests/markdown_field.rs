@@ -303,3 +303,220 @@ fn a_word_being_composed_is_replaced_by_what_it_becomes(cx: &mut TestAppContext)
     frame(cx);
     assert_eq!(text(&field, cx), "Café 😀\n");
 }
+
+/// Every text a passage says, put together.
+fn said(field: &Entity<MarkdownField>, cx: &mut VisualTestContext) -> Vec<String> {
+    field.read_with(cx, |field, _| field.passages().map(|p| p.words).collect())
+}
+
+fn changes(told: &Told) -> usize {
+    let told = told.borrow();
+    told.iter()
+        .filter(|event| **event == MarkdownFieldEvent::Changed)
+        .count()
+}
+
+#[gpui_kit::test]
+fn a_composition_is_one_change_and_an_outside_text_waits_for_it(cx: &mut TestAppContext) {
+    let (field, told, cx) = field("Caf\n\nTwo\n", cx);
+    click_after(0, cx);
+    let compose = |words: &'static str, cx: &mut VisualTestContext| {
+        field.update_in(cx, |field, window, cx| {
+            use gpui_kit::EntityInputHandler as _;
+            field.replace_and_mark_text_in_range(None, words, None, window, cx);
+        });
+        frame(cx);
+    };
+    compose("´", cx);
+    compose("e", cx);
+    assert_eq!(text(&field, cx), "Caf\n\nTwo\n", "not written yet");
+    assert_eq!(changes(&told), 0);
+    field.update(cx, |field, cx| field.set_text("Caf\n\nThree\n", cx));
+    field.update_in(cx, |field, window, cx| {
+        use gpui_kit::EntityInputHandler as _;
+        field.replace_text_in_range(None, "é", window, cx);
+    });
+    frame(cx);
+    assert_eq!(text(&field, cx), "Café\n\nTwo\n");
+    assert_eq!(changes(&told), 1);
+    press("ctrl-z", cx);
+    assert_eq!(text(&field, cx), "Caf\n\nTwo\n");
+
+    // Given up, it changes nothing, and the text that waited is there.
+    compose("´", cx);
+    field.update(cx, |field, cx| field.set_text("Caf\n\nThree\n", cx));
+    compose("", cx);
+    field.update_in(cx, |field, window, cx| {
+        use gpui_kit::EntityInputHandler as _;
+        field.unmark_text(window, cx);
+    });
+    frame(cx);
+    assert_eq!(text(&field, cx), "Caf\n\nThree\n");
+}
+
+#[gpui_kit::test]
+fn a_double_click_takes_the_word_under_it_whatever_the_caret_left(cx: &mut TestAppContext) {
+    let (field, _, cx) = field("One\n\nTwo three\n\nFour\n", cx);
+    click_after(0, cx);
+    press("enter", cx);
+    let words = bounds("page-1", cx).unwrap();
+    let double = |at, cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui_kit::MouseDownEvent {
+            position: at,
+            click_count: 2,
+            button: gpui_kit::MouseButton::Left,
+            ..Default::default()
+        });
+        cx.simulate_mouse_up(at, gpui_kit::MouseButton::Left, Modifiers::default());
+        frame(cx);
+    };
+    double(point(words.left() + px(8.), words.center().y), cx);
+    press("ctrl-c", cx);
+    let copied = |cx: &mut VisualTestContext| {
+        let item = cx.read_from_clipboard().unwrap();
+        item.text().unwrap()
+    };
+    assert_eq!(copied(cx), "Two");
+    assert_eq!(text(&field, cx), "One\n\nTwo three\n\nFour\n");
+    // Past the last letter, the last word.
+    let words = bounds("page-1", cx).unwrap();
+    double(point(words.right() - px(2.), words.center().y), cx);
+    press("ctrl-c", cx);
+    assert_eq!(copied(cx), "three");
+}
+
+#[gpui_kit::test]
+fn what_is_cut_keeps_its_markdown_where_it_is_pasted(cx: &mut TestAppContext) {
+    let (field, _, cx) = field(NOTE, cx);
+    press("ctrl-a", cx);
+    click_after(0, cx);
+    press("ctrl-a", cx);
+    press("ctrl-x", cx);
+    assert_eq!(text(&field, cx), "");
+    press("ctrl-v", cx);
+    assert_eq!(text(&field, cx), NOTE);
+    // Elsewhere, it is the words.
+    let words = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(
+        words
+            .unwrap()
+            .starts_with("The week\nTwo incidents closed.")
+    );
+}
+
+#[gpui_kit::test]
+fn typing_in_a_long_passage_keeps_the_line_in_sight_where_it_is(cx: &mut TestAppContext) {
+    let long = format!(
+        "Start.\n\n{}\n\nEnd.\n",
+        "One more word. ".repeat(400).trim_end()
+    );
+    let (field, _, cx) = field(&long, cx);
+    let passage = bounds("page-1", cx).unwrap();
+    assert!(passage.size.height > px(1_000.), "{passage:?}");
+    // Down to its middle.
+    cx.simulate_event(gpui_kit::ScrollEvent {
+        position: point(px(300.), px(300.)),
+        delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-600.))),
+        ..Default::default()
+    });
+    frame(cx);
+    cx.simulate_click(point(px(300.), px(300.)), Modifiers::default());
+    frame(cx);
+    let before = bounds("page-1", cx).unwrap().top();
+    typed("x", cx);
+    typed("y", cx);
+    assert!(text(&field, cx).contains("xy"));
+    let after = bounds("page-1", cx).unwrap().top();
+    assert!((after - before).abs() < px(1.), "{before:?} to {after:?}");
+    // To the end of the text, whose line comes in sight, and back.
+    press("ctrl-end", cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    typed("!", cx);
+    assert!(text(&field, cx).ends_with("End.!\n"));
+    let end = bounds("page-2", cx).unwrap();
+    assert!(end.bottom() <= px(700.), "{end:?}");
+    advance(cx, Duration::from_millis(100));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_page_down_and_up_moves_the_caret_by_what_is_in_sight(cx: &mut TestAppContext) {
+    let long: String = (0..200).map(|n| format!("Line {n}.\n\n")).collect();
+    let (field, _, cx) = field(&long, cx);
+    click_after(0, cx);
+    press("pagedown", cx);
+    frame(cx);
+    typed("x", cx);
+    let at = said(&field, cx).iter().position(|line| line.contains('x'));
+    assert!(at.is_some_and(|at| (8..40).contains(&at)), "{at:?}");
+    press("pageup", cx);
+    frame(cx);
+    typed("y", cx);
+    let back = said(&field, cx).iter().position(|line| line.contains('y'));
+    assert!(back < at, "{back:?} {at:?}");
+}
+
+#[gpui_kit::test]
+fn a_link_drawn_whole_opens_and_the_caret_goes_past_it(cx: &mut TestAppContext) {
+    init(cx);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let heard = opened.clone();
+    let (host, cx) = cx.add_window_view(move |_, cx| {
+        let field = cx.new(|cx| {
+            let text = "See [#12](https://a.test/12) now.\n";
+            MarkdownField::new("page", "Text", text, cx)
+                .mono_links(|words| words.starts_with('#'))
+                .on_link(move |url, _, _| heard.borrow_mut().push(url.to_owned()))
+        });
+        Host {
+            field,
+            told: Told::default(),
+        }
+    });
+    cx.simulate_resize(size(px(800.), px(700.)));
+    frame(cx);
+    let field = host.read_with(cx, |host, _| host.field.clone());
+    cx.update(|window, cx| window.click("whole-link-4", cx));
+    frame(cx);
+    assert_eq!(*opened.borrow(), ["https://a.test/12"]);
+    click_after(0, cx);
+    press("home", cx);
+    for _ in 0..5 {
+        press("right", cx);
+    }
+    typed("!", cx);
+    assert_eq!(text(&field, cx), "See [#12](https://a.test/12)! now.\n");
+    // Its end is where the last word ends.
+    press("end", cx);
+    typed("?", cx);
+    assert_eq!(text(&field, cx), "See [#12](https://a.test/12)! now.?\n");
+}
+
+/// One key and one frame in a text as long as they get, said and, built for speed, held.
+#[gpui_kit::test]
+fn a_key_in_a_long_text_costs_less_than_a_frame(cx: &mut TestAppContext) {
+    let line = "Two **words** of a [passage](https://a.test) of it.";
+    let long: String = (0..2_000).map(|_| format!("{line}\n\n")).collect();
+    assert!(long.len() > 100_000);
+    let (field, _, cx) = field(&long, cx);
+    click_after(6, cx);
+    let (mut keys, mut frames) = (Vec::new(), Vec::new());
+    for _ in 0..20 {
+        let start = std::time::Instant::now();
+        cx.simulate_input("x");
+        let key = std::time::Instant::now();
+        cx.update(|window, cx| window.render_frame(cx));
+        keys.push(key - start);
+        frames.push(key.elapsed());
+    }
+    keys.sort();
+    frames.sort();
+    let (key, frame) = (keys[10], frames[10]);
+    println!("a key {key:?}, a frame {frame:?}");
+    assert!(text(&field, cx).contains("xxxx"));
+    if !cfg!(debug_assertions) {
+        assert!(key + frame < Duration::from_millis(16), "{key:?} {frame:?}");
+    }
+}

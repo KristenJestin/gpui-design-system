@@ -21,12 +21,18 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
+use gpui_kit::base::markdown_ast as mdast;
 use gpui_kit::base::text::TextViewStyle;
 use gpui_kit::base::text::editor_host::{
     BlockNode, CodeBlock, FlowPosition, InlineNode, LeafGeometry, LinkMark, Paragraph,
     RenderContext, TextMark, collect_leaf_geometry,
+};
+use gpui_kit::base::{
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -40,13 +46,13 @@ use gpui_kit::{
 };
 
 pub use source::PassageKind;
-use source::{Line, Spot, Text};
+use source::{Copied, Leaf, Line, Moment, Spot, Text};
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
-use crate::look::{Radius, Shaped as _, Side, look};
+use crate::look::{Radius, Shaped as _, Side, Surface, look};
 use crate::motion::{Motion, PANEL};
 use crate::reveal::presence;
 use crate::theme::palette;
@@ -56,7 +62,7 @@ use crate::typography::{FontRole, Type as _};
 const SIZE: f32 = 15.;
 const LINE: f32 = 1.65;
 /// How far what an item holds is from its mark.
-const UNDER: f32 = 22.;
+const UNDER: f32 = 26.;
 /// The widest its column gets, its padding included, and that padding.
 const COLUMN: f32 = 728.;
 const PADDING: f32 = 32.;
@@ -92,10 +98,81 @@ type Under = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 type Highlighter = Rc<dyn Fn(&str, &str, &App) -> Vec<(Range<usize>, HighlightStyle)>>;
 type OnLink = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
-/// A passage as it is drawn: its number keeps what it is through a change of the others.
-struct Row {
-    id: u64,
-    line: Line,
+/// A word being composed: where it is, what the text was before it, and a text put in place
+/// meanwhile, which waits for its end.
+struct Composing {
+    at: Range<usize>,
+    before: Moment,
+    settled: String,
+    waiting: Option<String>,
+}
+
+/// What the clipboard holds of the field's own beside the words: the mark of the first passage on
+/// a line, then the Markdown.
+struct Held {
+    mark: String,
+    markdown: String,
+}
+const HELD: &str = "markdown-field:";
+
+/// What a link drawn whole takes in the words as they are laid out: one letter of its own.
+const WHOLE: usize = '\u{FFFC}'.len_utf8();
+
+/// The place `at` of a leaf's text, in its words as they are laid out.
+fn in_geometry(leaf: &Leaf, at: usize) -> usize {
+    let whole = leaf.styles.iter().filter(|(_, style)| style.mono);
+    whole.fold(at, |found, (range, _)| match at {
+        at if at >= range.end => found + WHOLE - range.len(),
+        at if at > range.start => found - (at - range.start),
+        _ => found,
+    })
+}
+
+/// Where a leaf is laid out, in the places of its text.
+struct Place {
+    geometry: LeafGeometry,
+    /// Each place a link drawn whole ends at, in both.
+    whole: Vec<(Range<usize>, usize)>,
+    near: Leaf,
+}
+
+impl Place {
+    fn new(geometry: LeafGeometry, leaf: &Leaf) -> Place {
+        let whole = leaf.styles.iter().filter(|(_, style)| style.mono);
+        let whole = whole.map(|(range, _)| (range.clone(), in_geometry(leaf, range.start)));
+        Place {
+            geometry,
+            whole: whole.collect(),
+            near: leaf.clone(),
+        }
+    }
+
+    fn bounds(&self) -> Bounds<Pixels> {
+        self.geometry.bounds()
+    }
+
+    fn line_height(&self) -> Pixels {
+        self.geometry.line_height()
+    }
+
+    fn position(&self, at: usize) -> Point<Pixels> {
+        self.geometry
+            .position_for_index(in_geometry(&self.near, at))
+    }
+
+    /// The place nearest to a point.
+    fn index(&self, at: Point<Pixels>) -> usize {
+        let laid = self.geometry.index_for_position(at);
+        let mut found = laid;
+        for (range, start) in &self.whole {
+            if laid >= start + WHOLE {
+                found = found + range.len() - WHOLE;
+            } else if laid > *start {
+                found = range.end;
+            }
+        }
+        self.near.nearest(found)
+    }
 }
 
 /// Where the words in sight were drawn last, by their row's number and their leaf.
@@ -108,20 +185,28 @@ pub struct MarkdownField {
     id: SharedString,
     label: SharedString,
     text: Text,
-    rows: Vec<Row>,
+    /// The passages as they were drawn last, and the number of each, which keeps what it is
+    /// through a change of the others.
+    shown: Vec<Line>,
+    ids: Vec<u64>,
     next: u64,
     list: ListState,
     focus: FocusHandle,
     me: WeakEntity<Self>,
+    whole_links: Arc<MarkdownExtensions>,
     editable: bool,
     placed: Placed,
     /// Where the caret goes back to across lines shorter than it was.
     column: Option<Pixels>,
     selecting: bool,
-    /// What a keyboard is composing, in the source.
-    composing: Option<Range<usize>>,
-    undo: Vec<Text>,
-    redo: Vec<Text>,
+    /// The line of the caret is to be brought in sight, and was looked for already.
+    reveal: bool,
+    sought: bool,
+    /// Where the caret goes in the page scrolled to, and whether it selects.
+    paged: Option<(Point<Pixels>, bool)>,
+    composing: Option<Composing>,
+    undo: Vec<Moment>,
+    redo: Vec<Moment>,
     /// The last change was a letter typed after another: both are undone at once.
     typing: bool,
     marked: HashSet<usize>,
@@ -162,16 +247,21 @@ impl MarkdownField {
         let mut made = Self {
             id: id.into(),
             label: label.into(),
-            text: Text::new(text),
-            rows: Vec::new(),
+            text: Text::new(text, None),
+            shown: Vec::new(),
+            ids: Vec::new(),
             next: 0,
             list,
             focus: cx.focus_handle().tab_stop(true),
             me: cx.entity().downgrade(),
+            whole_links: Arc::new(MarkdownExtensions::default().plugin(WholeLinks)),
             editable: true,
             placed: Placed::default(),
             column: None,
             selecting: false,
+            reveal: false,
+            sought: false,
+            paged: None,
             composing: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -205,63 +295,74 @@ impl MarkdownField {
         self
     }
 
-    /// The Markdown, without the empty line the caret may stand on.
+    /// The links whose words `f` takes (a reference, `#12`) are in the fixed-width face.
+    pub fn mono_links(mut self, f: impl Fn(&str) -> bool + 'static) -> Self {
+        self.text.set_mono(Rc::new(f));
+        self.follow();
+        self
+    }
+
+    /// The Markdown, without the empty line the caret may stand on nor what is being composed.
     pub fn text(&self) -> String {
+        if let Some(composing) = &self.composing {
+            return composing.settled.clone();
+        }
         self.text.settled()
     }
 
     /// Puts `text` in place of what it says, not as a change of the user's: the caret stays in
-    /// its passage, and what is read where it is. What was undone before is of another text.
+    /// its passage, and what is read where it is. The same text changes nothing, what can be
+    /// undone included; another is a text of its own, with nothing to undo. While a letter is
+    /// composed it waits, and is dropped when the composition changes the text: the application is
+    /// told of that change, and has both.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(composing) = &mut self.composing {
+            composing.waiting = Some(text.to_owned());
+            return;
+        }
         if self.text.settled() == text {
             return;
         }
-        let lines: Vec<Line> = self.rows.iter().map(|row| row.line.clone()).collect();
-        let spots = [self.text.caret, self.text.anchor].map(|at| self.text.spot(&lines, at));
-        let was: Vec<u64> = self.rows.iter().map(|row| row.id).collect();
-        self.text = Text::new(text);
-        self.follow();
-        let places = spots.map(|spot| self.kept(&was, spot));
-        (self.text.caret, self.text.anchor) = (places[0], places[1]);
+        self.text.set(text);
         (self.undo, self.redo) = (Vec::new(), Vec::new());
-        (self.typing, self.composing, self.column) = (false, None, None);
+        (self.typing, self.column) = (false, None);
+        self.follow();
         cx.notify();
-    }
-
-    /// Where a spot among the rows `was` is now: in the same passage, or the one at its place.
-    fn kept(&self, was: &[u64], spot: Spot) -> usize {
-        let id = was.get(spot.line);
-        let line = self.rows.iter().position(|row| Some(&row.id) == id);
-        let line = line.unwrap_or(spot.line.min(self.rows.len().saturating_sub(1)));
-        let Some(row) = self.rows.get(line) else {
-            return 0;
-        };
-        let leaf = spot.leaf.min(row.line.leaves.len().saturating_sub(1));
-        let Some(text) = row.line.leaves.get(leaf).map(|leaf| &leaf.text) else {
-            return row.line.source.start;
-        };
-        let mut at = spot.at.min(text.len());
-        while !text.is_char_boundary(at) {
-            at -= 1;
-        }
-        self.written(Spot { line, leaf, at })
     }
 
     /// Whether the user writes in it; they read and copy it otherwise.
     pub fn set_editable(&mut self, editable: bool, cx: &mut Context<Self>) {
         if self.editable != editable {
             self.editable = editable;
+            self.text.set_editable(editable);
+            self.follow();
             cx.notify();
         }
     }
 
-    /// Its passages, in order.
+    /// Its passages, in order, as [`text`](Self::text) has them: the empty line the caret may
+    /// stand on is none.
     pub fn passages(&self) -> impl Iterator<Item = Passage> + '_ {
-        self.rows.iter().map(|row| Passage {
-            kind: row.line.kind,
-            words: words_of(&row.line),
-            source: row.line.source.clone(),
+        self.text.passages().map(|(line, source)| Passage {
+            kind: line.kind,
+            words: words_of(line),
+            source,
         })
+    }
+
+    /// The row a passage is drawn in: the empty line made for the caret is one too.
+    fn row_of(&self, passage: usize) -> usize {
+        let empty = self.text.empty;
+        passage + usize::from(empty.is_some_and(|empty| empty <= passage))
+    }
+
+    /// The passage a row draws; none for that empty line.
+    fn passage_of(&self, row: usize) -> Option<usize> {
+        match self.text.empty {
+            Some(empty) if empty == row => None,
+            Some(empty) if empty < row => Some(row - 1),
+            _ => Some(row),
+        }
     }
 
     /// The passages with a line in their margin, which `label` says.
@@ -271,8 +372,9 @@ impl MarkdownField {
         label: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) {
-        if self.marked != marked {
-            (self.marked, self.marked_label) = (marked, label.into());
+        let label = label.into();
+        if self.marked != marked || (self.marked_label != label && !marked.is_empty()) {
+            (self.marked, self.marked_label) = (marked, label);
             cx.notify();
         }
     }
@@ -298,8 +400,8 @@ impl MarkdownField {
             .filter(|(_, name, _)| !under.iter().any(|(_, kept, _)| kept == name))
             .collect();
         for (at, ..) in self.leaving.iter().chain(&under) {
-            let at = (*at).min(self.rows.len().saturating_sub(1));
-            if at < self.rows.len() {
+            let at = self.row_of(*at).min(self.ids.len().saturating_sub(1));
+            if at < self.ids.len() {
                 self.list.remeasure_items(at..at + 1);
             }
         }
@@ -310,7 +412,8 @@ impl MarkdownField {
     /// Brings a passage under the top: it glides there when it knows how far it is.
     pub fn go_to(&mut self, passage: usize, cx: &mut Context<Self>) {
         let (now, reduce) = (cx.background_executor().now(), cx.reduce_motion());
-        match self.list.bounds_for_item(passage) {
+        let row = self.row_of(passage);
+        match self.list.bounds_for_item(row) {
             Some(bounds) => {
                 let mut motion = Motion::settled(0.);
                 motion.animate(1., PANEL, now, reduce);
@@ -318,7 +421,7 @@ impl MarkdownField {
                 self.glide = Some((motion, f32::from(distance), 0.));
             }
             None => self.list.scroll_to(ListOffset {
-                item_ix: passage,
+                item_ix: row,
                 offset_in_item: px(0.),
             }),
         }
@@ -334,77 +437,68 @@ impl MarkdownField {
     /// How far the top of a passage is under the top of what is in sight; none when it is above
     /// it, or not drawn yet.
     pub fn top_of(&self, passage: usize) -> Option<Pixels> {
-        let bounds = self.list.bounds_for_item(passage)?;
+        let bounds = self.list.bounds_for_item(self.row_of(passage))?;
         Some(bounds.top() - self.list.viewport_bounds().top())
     }
 
     /// The first passage in sight.
     pub fn first_in_sight(&self) -> usize {
-        self.list.logical_scroll_top().item_ix
+        let row = self.list.logical_scroll_top().item_ix;
+        self.passage_of(row).unwrap_or(row)
     }
 
-    /// Reads the passages again after a change of the text: those that look the same stay the
-    /// ones they were, measured already.
+    /// The rows follow the passages after a change: those that look the same stay the ones they
+    /// were, measured already.
     fn follow(&mut self) {
-        let lines = match self.editable {
-            true => self.text.lines(),
-            false => source::lines(&self.text.source, None),
-        };
-        let was = std::mem::take(&mut self.rows);
-        let (old, new) = (was.len(), lines.len());
-        let same = |(row, line): &(&Row, &Line)| row.line.looks_like(line);
-        let first = was.iter().zip(&lines).take_while(same).count();
-        let ends = was[first..].iter().rev().zip(lines[first..].iter().rev());
+        let lines = &self.text.lines;
+        let (old, new) = (self.shown.len(), lines.len());
+        let same = |(a, b): &(&Line, &Line)| a.looks_like(b);
+        let first = self.shown.iter().zip(lines).take_while(same).count();
+        let ends = self.shown[first..]
+            .iter()
+            .rev()
+            .zip(lines[first..].iter().rev());
         let last = ends.take_while(same).count();
+        if first == old && old == new {
+            return;
+        }
         // One passage for one: it changed, and is still it.
-        let changed = old == new;
-        self.rows = lines
-            .into_iter()
-            .enumerate()
-            .map(|(at, line)| {
-                let id = match at {
-                    at if at < first || changed => Some(was[at].id),
-                    at if at >= new - last => Some(was[at + old - new].id),
-                    _ => None,
-                };
-                let id = id.unwrap_or_else(|| {
-                    self.next += 1;
-                    self.next
-                });
-                Row { id, line }
-            })
-            .collect();
+        if old != new {
+            let made = (first..new - last).map(|_| {
+                self.next += 1;
+                self.next
+            });
+            let made: Vec<u64> = made.collect();
+            self.ids.splice(first..old - last, made);
+        }
+        self.shown.splice(
+            first..old - last,
+            self.text.lines[first..new - last].iter().cloned(),
+        );
+        // What is read stays where it is, in the passage that changed too.
+        let top = self.list.logical_scroll_top();
         match old {
             0 => self.list.reset(new),
             _ => self.list.splice(first..old - last, new - last - first),
         }
-    }
-
-    fn lines(&self) -> Vec<Line> {
-        self.rows.iter().map(|row| row.line.clone()).collect()
+        if old > 0 && (first..old - last).contains(&top.item_ix) && first < new - last {
+            let item_ix = top.item_ix.min(new - last - 1);
+            self.list.scroll_to(ListOffset { item_ix, ..top });
+        }
     }
 
     fn spot(&self) -> Spot {
-        self.text.spot(&self.lines(), self.text.caret)
-    }
-
-    fn written(&self, spot: Spot) -> usize {
-        self.text.written(&self.lines(), spot)
+        self.text.spot(self.text.caret)
     }
 
     fn letters(&self, spot: Spot) -> &str {
-        let row = self.rows.get(spot.line);
-        let leaf = row.and_then(|row| row.line.leaves.get(spot.leaf));
-        leaf.map_or("", |leaf| &leaf.text)
+        self.text.leaf(spot).map_or("", |leaf| &leaf.text)
     }
 
-    fn key_of(&self, spot: Spot) -> Option<u64> {
-        let row = self.rows.get(spot.line)?;
-        Some(row.id * LEAVES + spot.leaf as u64)
-    }
-
-    fn place_of(&self, spot: Spot) -> Option<LeafGeometry> {
-        self.placed.borrow().get(&self.key_of(spot)?).cloned()
+    fn place_of(&self, spot: Spot) -> Option<Place> {
+        let key = self.ids.get(spot.line)? * LEAVES + spot.leaf as u64;
+        let geometry = self.placed.borrow().get(&key)?.clone();
+        Some(Place::new(geometry, self.text.leaf(spot)?))
     }
 
     /// A change the user makes: kept to be undone, drawn, and said.
@@ -412,119 +506,118 @@ impl MarkdownField {
         if !self.editable {
             return;
         }
-        let before = self.text.clone();
+        self.compose_ends(cx);
+        let before = self.text.moment();
+        let settled = self.text.settled();
         act(&mut self.text);
-        if self.text.source != before.source {
-            if !(typing && self.typing) {
-                self.undo.push(before);
-                let past = self.undo.len().saturating_sub(UNDONE);
-                self.undo.drain(..past);
-            }
-            self.redo.clear();
-            self.typing = typing;
-            self.drawn_again(cx);
-        } else if self.text != before {
-            self.moved(cx);
-        }
-    }
-
-    fn drawn_again(&mut self, cx: &mut Context<Self>) {
+        self.done(before, typing, cx);
         self.follow();
         self.column = None;
-        self.reveal();
-        cx.emit(MarkdownFieldEvent::Changed);
+        self.reveal = true;
+        if self.text.settled() != settled {
+            cx.emit(MarkdownFieldEvent::Changed);
+        }
+        cx.notify();
+    }
+
+    /// Keeps the moment before a change, unless the text is the same.
+    fn done(&mut self, before: Moment, typing: bool, _: &mut Context<Self>) {
+        if self.text.moment() == before {
+            return;
+        }
+        if !(typing && self.typing) {
+            self.undo.push(before);
+            let past = self.undo.len().saturating_sub(UNDONE);
+            self.undo.drain(..past);
+        }
+        self.redo.clear();
+        self.typing = typing;
+    }
+
+    /// What is composed is written: one change, however many letters it took.
+    fn compose_ends(&mut self, cx: &mut Context<Self>) {
+        let Some(composing) = self.composing.take() else {
+            return;
+        };
+        let before = composing.settled;
+        self.done(composing.before, false, cx);
+        self.typing = false;
+        if self.text.settled() != before {
+            cx.emit(MarkdownFieldEvent::Changed);
+        } else if let Some(text) = composing.waiting {
+            self.set_text(&text, cx);
+        }
         cx.notify();
     }
 
     fn step_back(&mut self, forth: bool, cx: &mut Context<Self>) {
+        self.compose_ends(cx);
         let (from, to) = match forth {
             true => (&mut self.redo, &mut self.undo),
             false => (&mut self.undo, &mut self.redo),
         };
-        if let Some(text) = from.pop().filter(|_| self.editable) {
-            to.push(std::mem::replace(&mut self.text, text));
+        if let Some(moment) = from.pop().filter(|_| self.editable) {
+            to.push(self.text.moment());
+            self.text.go_back(moment);
             self.typing = false;
-            self.drawn_again(cx);
+            self.column = None;
+            self.follow();
+            self.reveal = true;
+            cx.emit(MarkdownFieldEvent::Changed);
+            cx.notify();
         }
     }
 
-    /// The caret moved: an empty line it left is nothing.
-    fn moved(&mut self, cx: &mut Context<Self>) {
+    /// Selects from one place to another, the caret at the second.
+    fn select(&mut self, anchor: usize, caret: usize, cx: &mut Context<Self>) {
+        self.compose_ends(cx);
         self.typing = false;
-        let spots = [self.text.caret, self.text.anchor].map(|at| {
-            let lines = self.lines();
-            self.text.spot(&lines, at)
-        });
-        let before = self.rows.len();
+        self.text.select(anchor, caret);
         self.follow();
-        if self.rows.len() == before {
-            let places = spots.map(|spot| self.written(spot));
-            // A blank typed at an end is drawn only while the caret is after it.
-            self.text.caret = places[0].min(self.text.source.len());
-            self.text.anchor = places[1].min(self.text.source.len());
-        }
-        self.reveal();
+        self.reveal = true;
         cx.notify();
     }
 
-    fn reveal(&self) {
-        let spot = self.spot();
-        if spot.line < self.rows.len() {
-            self.list.scroll_to_reveal_item(spot.line);
-        }
-    }
-
     /// Puts the caret at `spot`, what is selected going on to it with `select`.
-    fn put(&mut self, mut spot: Spot, select: bool, cx: &mut Context<Self>) {
-        // An empty line the caret leaves is nothing.
-        let settled = self.text.settled();
-        let empty = self.spot().line;
-        if settled != self.text.source && spot.line != empty {
-            self.text = Text::new(settled);
-            self.follow();
-            spot.line -= usize::from(spot.line > empty);
-            self.text.anchor = self.written(spot);
-        }
-        self.text.caret = self.written(spot);
-        if !select {
-            self.text.anchor = self.text.caret;
-        }
-        self.composing = None;
-        self.moved(cx);
+    fn put(&mut self, spot: Spot, select: bool, cx: &mut Context<Self>) {
+        let caret = self.text.written(spot);
+        let anchor = if select { self.text.anchor } else { caret };
+        self.select(anchor, caret, cx);
     }
 
     /// The leaf before or after `spot`, past the passages that have none.
     fn beside(&self, spot: Spot, forth: bool) -> Option<Spot> {
-        let leaves = self.rows.iter().enumerate().flat_map(|(line, row)| {
-            (0..row.line.leaves.len()).map(move |leaf| Spot { line, leaf, at: 0 })
-        });
-        let here = (spot.line, spot.leaf);
-        let mut found = None;
-        for other in leaves {
-            let there = (other.line, other.leaf);
-            if forth && there > here {
-                return Some(other);
+        let lines = &self.text.lines;
+        let at = |line, leaf| Spot { line, leaf, at: 0 };
+        let own = lines.get(spot.line)?.leaves.len();
+        if forth {
+            if spot.leaf + 1 < own {
+                return Some(at(spot.line, spot.leaf + 1));
             }
-            if !forth && there < here {
-                found = Some(other);
-            }
+            let mut next = spot.line + 1..lines.len();
+            let line = next.find(|&line| !lines[line].leaves.is_empty())?;
+            return Some(at(line, 0));
         }
-        found
+        if spot.leaf > 0 {
+            return Some(at(spot.line, spot.leaf - 1));
+        }
+        let line = lines[..spot.line]
+            .iter()
+            .rposition(|line| !line.leaves.is_empty())?;
+        Some(at(line, lines[line].leaves.len() - 1))
     }
 
     fn sideways(&self, spot: Spot, forth: bool, word: bool) -> Spot {
-        let text = self.letters(spot);
-        if forth && spot.at < text.len() {
-            return Spot {
-                at: source::after(text, spot.at, word),
-                ..spot
-            };
+        let Some(leaf) = self.text.leaf(spot) else {
+            return spot;
+        };
+        if forth && spot.at < leaf.text.len() {
+            let at = leaf.after(spot.at, word);
+            return Spot { at, ..spot };
         }
         if !forth && spot.at > 0 {
-            return Spot {
-                at: source::before(text, spot.at, word),
-                ..spot
-            };
+            let at = leaf.before(spot.at, word);
+            return Spot { at, ..spot };
         }
         match self.beside(spot, forth) {
             Some(next) if forth => next,
@@ -542,7 +635,7 @@ impl MarkdownField {
             return self.sideways(spot, down, false);
         };
         let height = place.line_height();
-        let caret = place.position_for_index(spot.at);
+        let caret = place.position(spot.at);
         let x = *self.column.get_or_insert(caret.x);
         let bounds = place.bounds();
         let y = match down {
@@ -550,7 +643,7 @@ impl MarkdownField {
             false => caret.y - height * 0.5,
         };
         if y > bounds.top() && y < bounds.bottom() {
-            let at = place.index_for_position(point(x, y));
+            let at = place.index(point(x, y));
             return Spot { at, ..spot };
         }
         // In a table, the same column of the next row.
@@ -561,8 +654,8 @@ impl MarkdownField {
                 return Spot { at, ..spot };
             };
             next = found;
-            let row = &self.rows[next.line].line;
-            let column = spot.leaf.min(row.leaves.len().saturating_sub(1));
+            let leaves = self.text.lines[next.line].leaves.len();
+            let column = spot.leaf.min(leaves.saturating_sub(1));
             if next.line != spot.line && next.leaf == column {
                 break;
             }
@@ -571,12 +664,11 @@ impl MarkdownField {
             Some(place) => {
                 let bounds = place.bounds();
                 let half = place.line_height() * 0.5;
-                let y = if down {
-                    bounds.top() + half
-                } else {
-                    bounds.bottom() - half
+                let y = match down {
+                    true => bounds.top() + half,
+                    false => bounds.bottom() - half,
                 };
-                place.index_for_position(point(x, y))
+                place.index(point(x, y))
             }
             None if down => 0,
             None => self.letters(next).len(),
@@ -584,18 +676,32 @@ impl MarkdownField {
         Spot { at, ..next }
     }
 
+    /// As much of the text up or down as is in sight.
+    fn page(&mut self, down: bool, select: bool, cx: &mut Context<Self>) {
+        let bounds = self.list.viewport_bounds();
+        let spot = self.spot();
+        let caret = self.place_of(spot).map(|place| place.position(spot.at));
+        let caret = caret.filter(|at| bounds.contains(at));
+        let caret = caret.unwrap_or_else(|| bounds.origin + point(px(PADDING), px(PADDING)));
+        let by = (bounds.size.height - px(SIZE * LINE * 2.)).max(px(0.));
+        self.list.scroll_by(if down { by } else { -by });
+        // The caret goes where it was in the page, once that is drawn.
+        self.paged = Some((caret, select));
+        cx.emit(MarkdownFieldEvent::Scrolled);
+        cx.notify();
+    }
+
     /// The start or the end of the line the caret is on.
     fn line_end(&self, spot: Spot, end: bool) -> Spot {
         let at = match self.place_of(spot) {
             Some(place) => {
                 let bounds = place.bounds();
-                let y = place.position_for_index(spot.at).y + place.line_height() * 0.5;
-                let x = if end {
-                    bounds.right() + px(1.)
-                } else {
-                    bounds.left() - px(1.)
+                let y = place.position(spot.at).y + place.line_height() * 0.5;
+                let x = match end {
+                    true => bounds.right() + px(1.),
+                    false => bounds.left() - px(1.),
                 };
-                place.index_for_position(point(x, y))
+                place.index(point(x, y))
             }
             None if end => self.letters(spot).len(),
             None => 0,
@@ -613,20 +719,27 @@ impl MarkdownField {
                 past(bounds.left(), bounds.right(), at.x),
             )
         };
-        let mut near: Option<((Pixels, Pixels), Spot)> = None;
-        for (line, row) in self.rows.iter().enumerate() {
-            for leaf in 0..row.line.leaves.len() {
-                let Some(place) = placed.get(&(row.id * LEAVES + leaf as u64)) else {
-                    continue;
-                };
-                let far = away(&place.bounds());
-                if near.as_ref().is_none_or(|(nearest, _)| far < *nearest) {
-                    let at = place.index_for_position(at);
-                    near = Some((far, Spot { line, leaf, at }));
-                }
+        let mut near: Option<((Pixels, Pixels), u64)> = None;
+        for (key, place) in placed.iter() {
+            let far = away(&place.bounds());
+            let nearer =
+                |(nearest, other): &((Pixels, Pixels), u64)| (far, *key) < (*nearest, *other);
+            if near.as_ref().is_none_or(nearer) {
+                near = Some((far, *key));
             }
         }
-        near.map(|(_, spot)| spot)
+        let (_, key) = near?;
+        let line = self.ids.iter().position(|id| *id == key / LEAVES)?;
+        let spot = Spot {
+            line,
+            leaf: (key % LEAVES) as usize,
+            at: 0,
+        };
+        let place = Place::new(placed.get(&key)?.clone(), self.text.leaf(spot)?);
+        Some(Spot {
+            at: place.index(at),
+            ..spot
+        })
     }
 
     fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -635,48 +748,100 @@ impl MarkdownField {
         };
         window.focus(&self.focus, cx);
         self.column = None;
+        let at = |field: &Self, at| field.text.written(Spot { at, ..spot });
         match event.click_count {
             2 => {
-                let text = self.letters(spot);
-                let start = source::before(text, source::after(text, spot.at, true), true);
-                let end = source::after(text, start, true);
-                self.put(Spot { at: start, ..spot }, false, cx);
-                self.put(Spot { at: end, ..spot }, true, cx);
+                let Some(leaf) = self.text.leaf(spot) else {
+                    return;
+                };
+                // The word under the pointer, the last one at the end of a passage.
+                let inside = match spot.at == leaf.text.len() {
+                    true => leaf.before(spot.at, false),
+                    false => spot.at,
+                };
+                let start = leaf.before(leaf.after(inside, false), true);
+                let end = leaf.after(start, true);
+                let (start, end) = (at(self, start), at(self, end));
+                self.select(start, end, cx);
             }
             3.. => {
-                let end = self.letters(spot).len();
-                self.put(Spot { at: 0, ..spot }, false, cx);
-                self.put(Spot { at: end, ..spot }, true, cx);
+                let (start, end) = (at(self, 0), at(self, self.letters(spot).len()));
+                self.select(start, end, cx);
             }
             _ => {
                 self.put(spot, event.modifiers.shift, cx);
+                // What is pressed is in sight: nothing scrolls under the pointer.
+                self.reveal = false;
                 self.selecting = true;
             }
         }
     }
 
+    fn copy(&self, cx: &mut Context<Self>) {
+        let copied = self.text.copied();
+        let markdown = copied.markdown.map(|markdown| Held {
+            markdown,
+            mark: copied.mark,
+        });
+        cx.write_to_clipboard(match markdown {
+            Some(held) => {
+                let held = format!("{HELD}{}\n{}", held.mark, held.markdown);
+                ClipboardItem::new_string_with_metadata(copied.words, held)
+            }
+            None => ClipboardItem::new_string(copied.words),
+        });
+    }
+
+    fn paste_from(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let Some(words) = item.text() else {
+            return;
+        };
+        let held = item.metadata().and_then(|held| held.strip_prefix(HELD));
+        let held = held.and_then(|held| held.split_once('\n'));
+        let copied = Copied {
+            markdown: held.map(|(_, markdown)| markdown.to_owned()),
+            mark: held.map_or("", |(mark, _)| mark).to_owned(),
+            // From elsewhere, its last end of line is not a line of its own.
+            words: words.trim_end_matches('\n').to_owned(),
+        };
+        self.change(false, |text| text.paste(&copied), cx);
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke.modifiers;
-        let (select, word) = (keys.shift, keys.control || keys.alt);
-        let command = keys.secondary(cx);
+        let mac = cfg!(target_os = "macos");
+        let (select, command) = (keys.shift, keys.secondary(cx));
+        let word = if mac { keys.alt } else { keys.control };
         let spot = self.spot();
-        let key = event.keystroke.key.as_str();
-        let up_down = matches!(key, "up" | "down");
-        if !up_down {
+        let key = match event.keystroke.key.as_str() {
+            // A Mac's keys for the ends of a line and of the text.
+            "left" if mac && command => "home",
+            "right" if mac && command => "end",
+            "insert" if command => "c",
+            "insert" if select => "v",
+            key => key,
+        };
+        let command =
+            command || matches!((key, event.keystroke.key.as_str()), ("c" | "v", "insert"));
+        let pressed = event.keystroke.key.as_str();
+        let whole = command && matches!(pressed, "home" | "end")
+            || mac && command && matches!(pressed, "up" | "down");
+        if !matches!(key, "up" | "down") {
             self.column = None;
         }
-        let selected = !self.text.selected().is_empty();
+        let selected = self.text.has_selection();
         match key {
             // What is selected gives way to its end.
             "left" | "right" if selected && !select && !word => {
                 let selected = self.text.selected();
-                let to = if key == "left" {
-                    selected.start
-                } else {
-                    selected.end
+                let to = match key == "left" {
+                    true => selected.start,
+                    false => selected.end,
                 };
-                (self.text.caret, self.text.anchor) = (to, to);
-                self.moved(cx);
+                self.select(to, to, cx);
             }
             "left" | "right" => {
                 let to = self.sideways(spot, key == "right", word);
@@ -688,146 +853,133 @@ impl MarkdownField {
                 self.put(to, select, cx);
                 self.column = column;
             }
-            "home" | "end" => {
-                let end = key == "end";
-                let to = match (command, end) {
+            "home" | "end" | "up" | "down" => {
+                let end = matches!(key, "end" | "down");
+                let to = match (whole, end) {
                     (false, _) => self.line_end(spot, end),
-                    (true, false) => Spot {
-                        line: 0,
-                        leaf: 0,
-                        at: 0,
-                    },
-                    (true, true) => self.end(),
+                    (true, false) => self.text.spot(0),
+                    (true, true) => self.text.last(),
                 };
                 self.put(to, select, cx);
             }
+            "pageup" | "pagedown" => self.page(key == "pagedown", select, cx),
             "a" if command => {
-                self.put(
-                    Spot {
-                        line: 0,
-                        leaf: 0,
-                        at: 0,
-                    },
-                    false,
-                    cx,
-                );
-                let end = self.end();
-                self.put(end, true, cx);
+                self.compose_ends(cx);
+                self.text.select_all();
+                self.follow();
+                cx.notify();
             }
             "c" | "x" if command => {
                 if !selected {
                     return;
                 }
-                let copied = self.text.copied(&self.lines());
-                cx.write_to_clipboard(ClipboardItem::new_string(copied));
+                self.copy(cx);
                 if key == "x" {
-                    self.change(
-                        false,
-                        |text| {
-                            text.delete();
-                        },
-                        cx,
-                    );
+                    let cut = |text: &mut Text| {
+                        text.delete();
+                    };
+                    self.change(false, cut, cx);
                 }
             }
-            "v" if command => {
-                if let Some(words) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let words = words.trim_end_matches('\n').to_owned();
-                    self.change(false, |text| text.insert(&words), cx);
-                }
-            }
+            "v" if command => self.paste_from(cx),
             "z" if command => self.step_back(select, cx),
             "y" if command => self.step_back(true, cx),
             "backspace" => self.change(false, |text| text.backspace(word), cx),
             "delete" => self.change(false, |text| text.forward(word), cx),
             "enter" if !command => self.change(false, Text::enter, cx),
             "escape" if self.focus.is_focused(window) && selected => {
-                self.text.anchor = self.text.caret;
-                self.moved(cx);
+                let caret = self.text.caret;
+                self.select(caret, caret, cx);
             }
             _ => return,
         }
         cx.stop_propagation();
     }
 
-    fn end(&self) -> Spot {
-        let last = self
-            .rows
-            .iter()
-            .rposition(|row| !row.line.leaves.is_empty());
-        let line = last.unwrap_or_default();
-        let leaf = self.rows.get(line).map_or(0, |row| row.line.leaves.len());
-        let spot = Spot {
-            line,
-            leaf: leaf.saturating_sub(1),
-            at: 0,
-        };
-        Spot {
-            at: self.letters(spot).len(),
-            ..spot
-        }
-    }
-
     /// The selection of each leaf in sight, to be painted behind its words.
     fn selection(&self, cx: &App) -> HashMap<u64, Vec<(Range<usize>, gpui_kit::Hsla)>> {
         let mut found: HashMap<u64, Vec<_>> = HashMap::new();
         let p = palette(cx);
-        let lines = self.lines();
         let mut ranges = Vec::new();
-        ranges.extend(self.composing.clone().map(|range| (range, p.hover)));
-        let selected = self.text.selected();
-        ranges.extend((!selected.is_empty()).then_some((selected, p.sel)));
-        for (range, ground) in ranges {
-            let from = self.text.spot(&lines, range.start);
-            let to = self.text.spot(&lines, range.end);
-            for (line, row) in self
-                .rows
-                .iter()
-                .enumerate()
-                .take(to.line + 1)
-                .skip(from.line)
-            {
-                for (leaf, held) in row.line.leaves.iter().enumerate() {
-                    let here = (line, leaf);
-                    if here < (from.line, from.leaf) || here > (to.line, to.leaf) {
-                        continue;
-                    }
-                    let start = if here == (from.line, from.leaf) {
-                        from.at
-                    } else {
-                        0
-                    };
-                    let end = match here == (to.line, to.leaf) {
-                        true => to.at,
-                        false => held.text.len(),
-                    };
-                    let key = row.id * LEAVES + leaf as u64;
-                    found.entry(key).or_default().push((start..end, ground));
-                }
+        let composing = self
+            .composing
+            .as_ref()
+            .map(|composing| composing.at.clone());
+        ranges.extend(
+            composing.map(|at| (self.text.spot(at.start), self.text.spot(at.end), p.hover)),
+        );
+        if self.text.has_selection() {
+            let (from, to) = self.text.ends();
+            ranges.push((from, to, p.sel));
+        }
+        for (from, to, ground) in ranges {
+            for (spot, end) in self.text.in_leaves(from, to) {
+                let Some(leaf) = self.text.leaf(spot) else {
+                    continue;
+                };
+                let key = self.ids[spot.line] * LEAVES + spot.leaf as u64;
+                let range = in_geometry(leaf, spot.at)..in_geometry(leaf, end);
+                found.entry(key).or_default().push((range, ground));
             }
         }
         found
     }
 
+    /// Brings the line of the caret in sight, once it is drawn; whether it moved the text.
+    fn reveals(&mut self, cx: &mut Context<Self>) {
+        let bounds = self.list.viewport_bounds();
+        if let Some((at, select)) = self.paged.take() {
+            if let Some(spot) = self.at_point(at) {
+                self.put(spot, select, cx);
+            }
+            return;
+        }
+        if !std::mem::take(&mut self.reveal) || bounds.size.height <= px(0.) {
+            return;
+        }
+        let spot = self.spot();
+        match self.place_of(spot) {
+            Some(place) => {
+                let top = place.position(spot.at).y;
+                let bottom = top + place.line_height();
+                let by = match () {
+                    _ if top < bounds.top() => top - bounds.top() - px(AROUND),
+                    _ if bottom > bounds.bottom() => bottom - bounds.bottom() + px(AROUND),
+                    _ => return,
+                };
+                self.list.scroll_by(by);
+            }
+            // Out of what is drawn: near it first, then to its line.
+            None => {
+                self.list.scroll_to_reveal_item(spot.line);
+                self.reveal = std::mem::replace(&mut self.sought, true) != self.sought;
+            }
+        }
+        if !self.reveal {
+            self.sought = false;
+        }
+        cx.emit(MarkdownFieldEvent::Scrolled);
+        cx.notify();
+    }
+
     fn row(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let Some(row) = self.rows.get(at) else {
+        let (Some(line), Some(id)) = (self.text.lines.get(at), self.ids.get(at).copied()) else {
             return div().into_any_element();
         };
-        let part = |name: &str| ElementId::Name(format!("{}-{}{name}", self.id, row.id).into());
-        let line = &row.line;
-        let above = gap(at.checked_sub(1).map(|at| &self.rows[at].line), line);
+        let part = |name: &str| ElementId::Name(format!("{}-{}{name}", self.id, id).into());
+        let above = gap(at.checked_sub(1).map(|at| &self.text.lines[at]), line);
         let context = self.context(line, cx);
         let words = |leaf: usize, window: &mut Window, cx: &mut App| {
             let held = &line.leaves[leaf];
-            let key = row.id * LEAVES + leaf as u64;
+            let key = id * LEAVES + leaf as u64;
             let node = match line.kind {
                 PassageKind::Code => {
                     let language = line.language.clone().map(SharedString::from);
                     let block = CodeBlock::from_code(held.text.clone(), language);
                     BlockNode::CodeBlock(block.with_leaf_key(key))
                 }
-                _ => BlockNode::Paragraph(paragraph(held).with_leaf_key(key)),
+                _ => BlockNode::Paragraph(paragraph(held, &self.me).with_leaf_key(key)),
             };
             let alone = FlowPosition::at(&[&node], 0, true);
             node.render_with_id(part(&format!("-words-{leaf}")), alone, &context, window, cx)
@@ -848,15 +1000,23 @@ impl MarkdownField {
             }
             PassageKind::Item => {
                 let mark = match (line.checked, line.number) {
-                    (Some(done), _) => icon(if done { Icon::Check } else { Icon::Minus })
-                        .size(px(12.))
-                        .text_color(p.faint)
+                    (Some(done), _) => div()
+                        .size(px(13.))
+                        .surface(Surface::new(px(3.)).line(p.line2))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(done, |d| {
+                            d.child(icon(Icon::Check).size(px(9.)).text_color(p.mute))
+                        })
                         .into_any_element(),
                     (None, Some(number)) => div()
+                        .text_in(FontRole::Ui, 13.5)
                         .text_color(p.faint)
                         .child(format!("{number}."))
                         .into_any_element(),
                     (None, None) => div()
+                        .mr(px(2.))
                         .size(px(5.))
                         .corners(Radius::Full)
                         .bg(p.faint)
@@ -868,8 +1028,10 @@ impl MarkdownField {
                             .flex_none()
                             .w(px(UNDER))
                             .h(px(SIZE * LINE))
+                            .pr(px(8.))
                             .flex()
                             .items_center()
+                            .justify_end()
                             .child(mark),
                     )
                     .child(div().flex_1().min_w_0().child(words(0, window, cx)))
@@ -918,15 +1080,25 @@ impl MarkdownField {
             })
             .child(content);
 
-        let marked = self.marked.contains(&at);
+        // The empty line made for the caret is no passage: nothing is said around it.
+        let passage_at = self.passage_of(at);
+        let holds = |held: &HashSet<usize>| passage_at.is_some_and(|at| held.contains(&at));
+        let marked = holds(&self.marked);
         let mark = fade(part("-marked"), marked, PANEL, window, cx);
-        let lit = fade(part("-lit"), self.lit.contains(&at), PANEL, window, cx);
+        let lit = fade(part("-lit"), holds(&self.lit), PANEL, window, cx);
         let editable = self.editable && line.kind != PassageKind::Rule;
         let (run, ground, hover) = (p.run, p.run_bg, p.hover);
         let table = matches!(line.kind, PassageKind::Row { .. });
-        let id = ElementId::Name(format!("{}-{at}", self.id).into());
+        let id = ElementId::Name(
+            match passage_at {
+                Some(at) => format!("{}-{at}", self.id),
+                None => format!("{}-empty", self.id),
+            }
+            .into(),
+        );
         let label = self.marked_label.clone();
-        let mark_id = ElementId::Name(format!("{}-{at}-mark", self.id).into());
+        let mark_id =
+            ElementId::Name(format!("{}-{}-mark", self.id, passage_at.unwrap_or(at)).into());
         let passage = hoverable(div().id(id).relative(), move |d, t| {
             let t = if editable && !table { t } else { 0. };
             let around = |ground| {
@@ -960,10 +1132,11 @@ impl MarkdownField {
             })
             .child(content)
         });
-        let last = at + 1 == self.rows.len();
+        let last = at + 1 == self.ids.len();
+        let count = self.ids.len() - usize::from(self.text.empty.is_some());
         let now = cx.background_executor().now();
         let here = |under: &&(usize, SharedString, Under)| {
-            under.0 == at || (last && under.0 >= self.rows.len())
+            Some(under.0) == passage_at || (last && under.0 >= count)
         };
         let under: Vec<AnyElement> = (self.under.iter().filter(here).map(|under| (true, under)))
             .chain(self.leaving.iter().filter(here).map(|under| (false, under)))
@@ -1031,14 +1204,15 @@ impl MarkdownField {
             let inks = ink(&leaf.text, language, cx);
             context = context.with_code_block_highlighter(move |_| inks.clone());
         }
-        let field = self.me.clone();
-        context.on_link_click(move |url, _, window, cx| {
-            let asked = field.read_with(cx, |field, _| field.on_link.clone());
-            match asked.ok().flatten() {
-                Some(open) => open(url, window, cx),
-                None => cx.open_url(url),
-            }
-        })
+        let (field, editable) = (self.me.clone(), self.editable);
+        context
+            .with_markdown_extensions(self.whole_links.clone())
+            .on_link_click(move |url, event, window, cx| {
+                // While it is written, a click on a link puts the caret in it.
+                if !editable || event.modifiers().secondary(cx) {
+                    open(&field, url, window, cx);
+                }
+            })
     }
 }
 
@@ -1080,9 +1254,31 @@ fn words_of(line: &Line) -> String {
     words.join(" ")
 }
 
-fn paragraph(leaf: &source::Leaf) -> Paragraph {
+fn paragraph(leaf: &Leaf, field: &WeakEntity<MarkdownField>) -> Paragraph {
     let mut made = Paragraph::default();
-    let marks = leaf.styles.iter().map(|(range, style)| {
+    let mut written = 0;
+    let mut marks = Vec::new();
+    let words = |made: &mut Paragraph, marks: Vec<_>, at: Range<usize>| {
+        if !at.is_empty() || leaf.text.is_empty() {
+            made.push(InlineNode::new(leaf.text[at].to_owned()).marks(marks));
+        }
+    };
+    for (range, style) in &leaf.styles {
+        if let (true, Some(url)) = (style.mono, &style.link) {
+            words(&mut made, std::mem::take(&mut marks), written..range.start);
+            let said = &leaf.text[range.clone()];
+            let link = WholeLink {
+                words: said.to_owned().into(),
+                url: url.clone(),
+                at: range.start,
+                field: field.clone(),
+            };
+            made.push(InlineNode::custom(
+                MarkdownNode::new(WHOLE_LINK, link).text(said.to_owned()),
+            ));
+            written = range.end;
+            continue;
+        }
         let mark = TextMark {
             bold: style.bold,
             italic: style.italic,
@@ -1094,10 +1290,78 @@ fn paragraph(leaf: &source::Leaf) -> Paragraph {
             }),
             ..Default::default()
         };
-        (range.clone(), mark)
-    });
-    made.push(InlineNode::new(leaf.text.clone()).marks(marks.collect()));
+        marks.push((range.start - written..range.end - written, mark));
+    }
+    let end = leaf.text.len();
+    if written < end || end == 0 {
+        words(&mut made, marks, written..end);
+    }
     made
+}
+
+/// The name of the Markdown node of a link drawn whole.
+const WHOLE_LINK: &str = "markdown-field-link";
+
+/// A link drawn whole, in the fixed-width face.
+#[derive(Clone)]
+struct WholeLink {
+    words: SharedString,
+    url: String,
+    at: usize,
+    field: WeakEntity<MarkdownField>,
+}
+
+struct WholeLinks;
+
+impl MarkdownPlugin for WholeLinks {
+    fn name(&self) -> &str {
+        WHOLE_LINK
+    }
+
+    // The field reads its text itself.
+    fn parse(&self, _: &mdast::Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        None
+    }
+
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let link = node.data::<WholeLink>()?.clone();
+        let p = palette(cx);
+        let size = f32::from(context.font_size()) * 0.88;
+        let (field, url) = (link.field, link.url);
+        let id = ElementId::Name(format!("whole-link-{}", link.at).into());
+        let drawn = hoverable(
+            div()
+                .id(id)
+                .mono(size)
+                // On the line of the words around it: its own box stands lower.
+                .relative()
+                .top(px(size * -0.2))
+                .cursor_pointer()
+                .named(Role::Link, link.words.clone())
+                .clicked(window, move |_, window, cx| open(&field, &url, window, cx))
+                .child(link.words),
+            move |d, t| {
+                d.text_color(mix(p.text, p.run, t))
+                    .edge(Side::Bottom, mix(p.faint, p.run, t))
+            },
+        );
+        Some(InlineElement::new(drawn))
+    }
+}
+
+/// Opens a link of a field as its application does, else as the system does.
+fn open(field: &WeakEntity<MarkdownField>, url: &str, window: &mut Window, cx: &mut App) {
+    let asked = field.read_with(cx, |field, _| field.on_link.clone());
+    match asked.ok().flatten() {
+        Some(open) => open(url, window, cx),
+        None => cx.open_url(url),
+    }
 }
 
 /// The list of the passages: it notes where their words are drawn, paints the caret over them and
@@ -1142,6 +1406,11 @@ impl Element for Page {
         let (selection, placed) = (field.selection(cx), field.placed.clone());
         let (_, found) = collect_leaf_geometry(selection, || self.list.prepaint(window, cx));
         *placed.borrow_mut() = found;
+        // What it moves is drawn in the next frame, once this one is.
+        let field = self.field.downgrade();
+        cx.defer(move |cx| {
+            field.update(cx, |field, cx| field.reveals(cx)).ok();
+        });
     }
 
     fn paint(
@@ -1183,8 +1452,8 @@ impl Element for Page {
         }
         let spot = field.spot();
         if let Some(place) = field.place_of(spot) {
-            let at = place.position_for_index(spot.at);
-            let height = place.caret_height();
+            let at = place.position(spot.at);
+            let height = place.geometry.caret_height();
             let top = at.y + (place.line_height() - height) * 0.5;
             let caret = Bounds::new(point(at.x, top), size(px(1.5), height));
             window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
@@ -1233,11 +1502,8 @@ impl EntityInputHandler for MarkdownField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let lines = self.lines();
-        let (caret, anchor) = (
-            self.text.spot(&lines, self.text.caret),
-            self.text.spot(&lines, self.text.anchor),
-        );
+        let caret = self.text.spot(self.text.caret);
+        let anchor = self.text.spot(self.text.anchor);
         let text = self.letters(caret);
         let at = to_utf16(text, caret.at);
         let same = (caret.line, caret.leaf) == (anchor.line, anchor.leaf);
@@ -1249,21 +1515,15 @@ impl EntityInputHandler for MarkdownField {
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        let range = self.composing.clone()?;
-        let lines = self.lines();
-        let (from, to) = (
-            self.text.spot(&lines, range.start),
-            self.text.spot(&lines, range.end),
-        );
+        let range = &self.composing.as_ref()?.at;
+        let (from, to) = (self.text.spot(range.start), self.text.spot(range.end));
         let text = self.letters(from);
         let same = (from.line, from.leaf) == (to.line, to.leaf);
         same.then(|| to_utf16(text, from.at)..to_utf16(text, to.at))
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.composing.take().is_some() {
-            cx.notify();
-        }
+        self.compose_ends(cx);
     }
 
     fn replace_text_in_range(
@@ -1273,8 +1533,23 @@ impl EntityInputHandler for MarkdownField {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace(range, words, cx);
-        self.composing = None;
+        let composed = self.composing.is_some();
+        // A word is undone at once, with the blank after it.
+        let typing = !composed
+            && range.is_none()
+            && !self.text.has_selection()
+            && words.chars().any(|c| !c.is_whitespace());
+        self.takes(range, cx);
+        if composed && self.editable {
+            // The word that was composed is the change, not each of its letters.
+            self.text.insert(words);
+            self.follow();
+            self.reveal = true;
+            self.compose_ends(cx);
+            return;
+        }
+        let words = words.to_owned();
+        self.change(typing, |text| text.insert(&words), cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -1285,9 +1560,32 @@ impl EntityInputHandler for MarkdownField {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace(range, words, cx);
+        if !self.editable {
+            return;
+        }
+        let (before, settled) = (self.text.moment(), self.text.settled());
+        self.takes(range, cx);
+        match words.is_empty() {
+            true => {
+                self.text.delete();
+            }
+            false => self.text.insert(words),
+        }
         let end = self.text.caret;
-        self.composing = (!words.is_empty()).then(|| end.saturating_sub(words.len())..end);
+        let at = end.saturating_sub(words.len())..end;
+        match &mut self.composing {
+            Some(composing) => composing.at = at,
+            None => {
+                self.composing = Some(Composing {
+                    at,
+                    before,
+                    settled,
+                    waiting: None,
+                })
+            }
+        }
+        self.follow();
+        self.reveal = true;
         cx.notify();
     }
 
@@ -1300,7 +1598,7 @@ impl EntityInputHandler for MarkdownField {
     ) -> Option<Bounds<Pixels>> {
         let spot = self.spot();
         let place = self.place_of(spot)?;
-        let at = |unit| place.position_for_index(from_utf16(self.letters(spot), unit));
+        let at = |unit| place.position(from_utf16(self.letters(spot), unit));
         let (from, to) = (at(range.start), at(range.end));
         Some(Bounds::from_corners(
             from,
@@ -1315,35 +1613,33 @@ impl EntityInputHandler for MarkdownField {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         let spot = self.spot();
-        let at = self.place_of(spot)?.index_for_position(at);
+        let at = self.place_of(spot)?.index(at);
         Some(to_utf16(self.letters(spot), at))
     }
 }
 
 impl MarkdownField {
-    /// Puts `words` in place of a range of the leaf the caret is in, of what is being composed, or
-    /// of what is selected.
-    fn replace(&mut self, range: Option<Range<usize>>, words: &str, cx: &mut Context<Self>) {
-        if !self.editable {
-            return;
-        }
-        let spot = self.spot();
+    /// Selects what the platform replaces: a range of the leaf the caret is in, what is being
+    /// composed, or what is selected already.
+    fn takes(&mut self, range: Option<Range<usize>>, cx: &mut Context<Self>) {
         let range = match range {
             Some(range) => {
+                let spot = self.spot();
                 let text = self.letters(spot);
                 let (from, to) = (from_utf16(text, range.start), from_utf16(text, range.end));
-                let at = |at| self.written(Spot { at, ..spot });
+                let at = |at| self.text.written(Spot { at, ..spot });
                 Some(at(from)..at(to))
             }
-            None => self.composing.clone(),
+            None => self
+                .composing
+                .as_ref()
+                .map(|composing| composing.at.clone()),
         };
-        if let Some(range) = range {
-            (self.text.anchor, self.text.caret) = (range.start, range.end);
+        if let Some(range) = range.filter(|_| self.editable) {
+            self.text.select(range.start, range.end);
+            self.follow();
+            cx.notify();
         }
-        // A word is undone at once, with the blank after it.
-        let typing = self.text.selected().is_empty() && words.chars().any(|c| !c.is_whitespace());
-        let words = words.to_owned();
-        self.change(typing, |text| text.insert(&words), cx);
     }
 }
 
