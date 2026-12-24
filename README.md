@@ -567,6 +567,35 @@ last. While the keyboard is on it a ring stands around the chosen row, or around
 none is chosen. It scrolls past `max_height` as a `ScrollArea`, the chosen row brought into sight.
 Rows of a `Listing` are given with `.item(id, placement, row)`.
 
+Every one of those rows is built on every frame: right for some dozens, not for thousands. A long
+list gives the rows of one height in place of children, and only those in sight, with two around on
+each side, are built, also on the way to a far one:
+
+```rust
+KeyList::new("letters", "Letters", &scroll, px(400.))
+    .chosen(chosen)
+    .on_choose(f)
+    .uniform_rows(
+        letters.len(),
+        px(36.),
+        move |n| ids[n].into(),                      // which row is at an index
+        move |n, _, _| ListRow::new(ids[n], names[n].clone()).selected(chosen == Some(n)),
+    )
+```
+
+- The keys, the ring, the bar, the parts and what a screen reader is told are the same; it is told
+  how many rows there are too.
+- **The place is kept when rows come or go above**, while the list fills. The application says the new
+  index of the chosen row with `.chosen(..)` and nothing else: by the keys the list knows that the
+  rows are the same ones further down, and moves its scroll with them. The chosen row stays
+  where it is when it is in sight, the first row in sight otherwise. A list at its very top, whose
+  chosen row is not in sight, stays at its top and shows what comes.
+- The key is what tells the row from the others wherever it goes, never its index, and is cheap (a
+  number, a shared text): when the rows changed, all the keys may be read once.
+- **Rows that come and go are not animated one by one** in the long list: they are there, or gone,
+  at once. The hover, the choice, the ring and the glide to the chosen row are animated as in the
+  short one. A list whose rows should unfold is a `Listing`'s, given with `.item(..)`.
+
 ## A page with nothing to show
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
@@ -651,7 +680,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected |
-| `KeyList` | list | |
+| `KeyList` | list | with `uniform_rows`, how many rows |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
