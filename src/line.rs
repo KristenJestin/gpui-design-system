@@ -94,13 +94,23 @@ impl Line {
             on_ask: None,
             ..given
         };
-        let line = window.use_keyed_state(key, cx, |_, cx| Line {
-            focus: cx.focus_handle(),
-            given: first,
-            at: Motion::settled(at),
-            drag: None,
-            going: false,
-            frame: Rc::default(),
+        let line = window.use_keyed_state(key, cx, |window, cx| {
+            // The state goes with the line: one no longer drawn ends what was going on.
+            cx.on_release_in(window, |line: &mut Line, window, cx| {
+                line.end(window, cx);
+                if let Some(asked) = line.drag.take().and_then(|drag| drag.asked) {
+                    line.tell(line.given.limits.fit(asked), true, window, cx);
+                }
+            })
+            .detach();
+            Line {
+                focus: cx.focus_handle(),
+                given: first,
+                at: Motion::settled(at),
+                drag: None,
+                going: false,
+                frame: Rc::default(),
+            }
         });
         let (at, running, dragging, focus, frame) = line.update(cx, |line, _| {
             let before = line.value();
@@ -132,7 +142,7 @@ impl Line {
         }
     }
 
-    fn tell(&self, value: f32, done: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn tell(&self, value: f32, done: bool, window: &mut Window, cx: &mut App) {
         if let Some(on_ask) = self.given.on_ask.clone() {
             on_ask(value, done, window, cx);
         }
@@ -162,7 +172,7 @@ impl Line {
     }
 
     /// The arrows are let go.
-    fn end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn end(&mut self, window: &mut Window, cx: &mut App) {
         if std::mem::take(&mut self.going) {
             self.tell(self.value(), true, window, cx);
         }
@@ -330,6 +340,17 @@ pub(crate) fn followed(drawn: &Drawn, cursor: CursorStyle) -> impl IntoElement +
     canvas(
         move |bounds, _, _| seen.set(bounds),
         move |_, _, window, _| {
+            // The release is heard whatever was painted: a press and its release can both
+            // come before the next paint.
+            let upping = line.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                    upping.update(cx, |line, cx| {
+                        line.follow(event.position, window, cx);
+                        line.release(window, cx);
+                    });
+                }
+            });
             if !dragging {
                 return;
             }
@@ -347,15 +368,6 @@ pub(crate) fn followed(drawn: &Drawn, cursor: CursorStyle) -> impl IntoElement +
                         line.follow(event.position, window, cx);
                     }
                 });
-            });
-            let upping = line.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    upping.update(cx, |line, cx| {
-                        line.follow(event.position, window, cx);
-                        line.release(window, cx);
-                    });
-                }
             });
         },
     )

@@ -225,6 +225,9 @@ impl State {
                 InputEvent::Change => {}
             },
         );
+        // The state goes with the field: one no longer drawn ends what was going on.
+        cx.on_release_in(window, |state, window, cx| state.end(window, cx))
+            .detach();
         Self {
             input,
             shown,
@@ -255,7 +258,7 @@ impl State {
         }
     }
 
-    fn tell(&self, change: NumberChange, window: &mut Window, cx: &mut Context<Self>) {
+    fn tell(&self, change: NumberChange, window: &mut Window, cx: &mut App) {
         if let Some(on_change) = self.on_change.clone() {
             on_change(change, window, cx);
         }
@@ -304,7 +307,7 @@ impl State {
     }
 
     /// What was changing is done.
-    fn end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn end(&mut self, window: &mut Window, cx: &mut App) {
         self.repeat = None;
         self.wheel = None;
         if std::mem::take(&mut self.going) {
