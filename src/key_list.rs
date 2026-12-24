@@ -48,6 +48,7 @@ use crate::through::Through;
 use crate::typography::{FontRole, Type as _, room};
 
 type OnChoose = Box<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
+type OnRename = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 type BuildRow = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 type BuildHeading = Box<dyn Fn(usize, &mut Window, &mut App) -> GroupHeading>;
 
@@ -72,6 +73,7 @@ pub struct KeyList {
     tiles: Option<Tiles>,
     groups: Option<Groups>,
     on_choose: Option<OnChoose>,
+    on_rename: Option<OnRename>,
     /// Whether the application is told of the keys pressed with Shift or Ctrl.
     modified: bool,
 }
@@ -183,6 +185,7 @@ impl KeyList {
             tiles: None,
             groups: None,
             on_choose: None,
+            on_rename: None,
             modified: false,
         }
     }
@@ -217,6 +220,13 @@ impl KeyList {
     ) -> Self {
         self.on_choose = Some(Box::new(f));
         self.modified = true;
+        self
+    }
+
+    /// Called with the chosen row when F2 asks to rename it: give that row a
+    /// [`Rename`](crate::Rename) that is editing.
+    pub fn on_rename(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_rename = Some(Box::new(f));
         self
     }
 
@@ -800,10 +810,23 @@ impl RenderOnce for KeyList {
             .child(ScrollArea::new(part(&self.id, "area"), &scroll, self.max_height).children(rows))
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
-        if let Some(on_choose) = self.on_choose.filter(|_| count > 0) {
+        let (on_choose, on_rename) = (self.on_choose, self.on_rename);
+        if (on_choose.is_some() || on_rename.is_some()) && count > 0 {
             let (scroll, modified) = (scroll.clone(), self.modified);
             list = list.on_key_down(move |event, window, cx| {
                 let held = event.keystroke.modifiers;
+                if let Some(rename) = &on_rename
+                    && let Some(at) = chosen
+                    && event.keystroke.key == "f2"
+                    && !held.modified()
+                {
+                    cx.stop_propagation();
+                    rename(at, window, cx);
+                    return;
+                }
+                let Some(on_choose) = &on_choose else {
+                    return;
+                };
                 let others = Modifiers {
                     shift: false,
                     ..held

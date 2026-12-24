@@ -58,6 +58,7 @@ pub mod progress;
 pub mod qr_code;
 pub mod quote;
 pub mod radio;
+pub mod rename;
 pub mod reorder;
 pub mod reveal;
 pub mod ring;
@@ -136,6 +137,7 @@ pub use progress::Progress;
 pub use qr_code::QrCode;
 pub use quote::{QuoteBlock, QuoteChip};
 pub use radio::RadioChoices;
+pub use rename::Rename;
 pub use reorder::{ReorderGroup, Reorderable, RowMove};
 pub use reveal::{
     Changing, Fold, Growing, Presence, PresenceOf, PulsingLabel, changed, changing, enter,

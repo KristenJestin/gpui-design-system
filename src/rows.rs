@@ -27,6 +27,7 @@ use crate::listing::{Item, Placement};
 use crate::look::{Shaped as _, Side, Surface, Which, look};
 use crate::menu::Menu;
 use crate::motion::{HOVER, Motion, PANEL};
+use crate::rename::{Rename, Renaming, renaming};
 use crate::reveal::{Shown, changed, drive};
 use crate::tag::Tag;
 use crate::theme::{palette, radius};
@@ -58,6 +59,7 @@ pub struct TreeRow {
     leading: Option<Box<dyn FnOnce(Hsla) -> AnyElement>>,
     foldable: bool,
     faint: bool,
+    rename: Option<Rename>,
     on_click: Option<OnClick>,
     on_toggle: Option<OnClick>,
 }
@@ -91,6 +93,7 @@ impl TreeRow {
             leading: None,
             foldable: true,
             faint: false,
+            rename: None,
             on_click: None,
             on_toggle: None,
         }
@@ -172,6 +175,12 @@ impl TreeRow {
 
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Box::new(f));
+        self
+    }
+
+    /// Its title is changed in place: see [`Rename`].
+    pub fn rename(mut self, rename: Rename) -> Self {
+        self.rename = Some(rename);
         self
     }
 
@@ -330,21 +339,50 @@ impl RenderOnce for TreeRow {
         let title_id = ElementId::Name(format!("{}-title", self.id).into());
         let opacity = changed(&title_id, &self.title, window, cx);
         crate::seen::note_colour(&title_id, title_ink);
-        let title = tipped_when_cut(
-            div()
-                .id(title_id)
+        let Renaming { field, ring } = match &self.rename {
+            Some(rename) => renaming(rename, &self.id, &self.title, window, cx),
+            None => Renaming {
+                field: None,
+                ring: None,
+            },
+        };
+        let title = match field {
+            Some(field) => div()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_color(title_ink)
-                .opacity(opacity)
-                .child(self.title.clone()),
-            self.title.clone(),
-            window,
-            cx,
-        );
+                .text_color(p.text)
+                .child(field)
+                .into_any_element(),
+            None => {
+                let title = tipped_when_cut(
+                    div()
+                        .id(title_id)
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(title_ink)
+                        .opacity(opacity)
+                        .child(self.title.clone()),
+                    self.title.clone(),
+                    window,
+                    cx,
+                );
+                match ring {
+                    // The ring of a field just left fades out around the title.
+                    Some(ring) => div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .child(ring)
+                        .child(title)
+                        .into_any_element(),
+                    None => title,
+                }
+            }
+        };
         let trailing = self
             .trailing
             .map(|trailing| div().flex_none().flex().items_center().child(trailing));
@@ -397,17 +435,49 @@ impl RenderOnce for TreeRow {
                     .child(second),
             ),
         };
-        if let Some(on_click) = self.on_click {
-            row = row.cursor_pointer().clicked(window, on_click);
-        } else {
-            row = row.idle(false);
-        }
+        row = renamed(row, self.rename, self.on_click, false, window);
         let row = wire(row, state, false).test_support();
         match &menu {
             Some(menu) => crate::menu::wire_menu(row, menu, window, cx),
             None => row,
         }
     }
+}
+
+/// What a click and F2 do on a row: its own click, and, when its name can be changed, two clicks
+/// or F2 ask for it. A row with neither stays idle unless it is `held` for something else.
+fn renamed(
+    row: Stateful<Div>,
+    rename: Option<Rename>,
+    on_click: Option<OnClick>,
+    held: bool,
+    window: &mut Window,
+) -> Stateful<Div> {
+    let Some(rename) = rename else {
+        return match on_click {
+            Some(on_click) => row.cursor_pointer().clicked(window, on_click),
+            None if held => row,
+            None => row.idle(false),
+        };
+    };
+    let key = rename.clone();
+    let row = row.on_key_down(move |event, window, cx| {
+        if event.keystroke.key == "f2" && !event.keystroke.modifiers.modified() {
+            cx.stop_propagation();
+            key.ask(window, cx);
+        }
+    });
+    let row = match on_click {
+        Some(_) => row.cursor_pointer(),
+        None => row,
+    };
+    row.clicked(window, move |event, window, cx| {
+        if event.click_count() == 2 {
+            rename.ask(window, cx);
+        } else if let Some(on_click) = &on_click {
+            on_click(event, window, cx);
+        }
+    })
 }
 
 /// How far a chevron has turned from open (0) to folded (1), turning over [`PANEL`] when `open`
@@ -770,6 +840,7 @@ pub struct ListRow {
     marked: bool,
     tags_shown: f32,
     pieces: Option<Vec<(String, bool)>>,
+    rename: Option<Rename>,
     on_enter: Option<OnEnter>,
     on_click: Option<OnClick>,
 }
@@ -797,6 +868,7 @@ impl ListRow {
             marked: false,
             tags_shown: 1.0,
             pieces: None,
+            rename: None,
             on_enter: None,
             on_click: None,
         }
@@ -814,6 +886,12 @@ impl ListRow {
     /// selected row, the fill moving over [`HOVER`] as the mark goes from row to row.
     pub fn marked(mut self, marked: bool) -> Self {
         self.marked = marked;
+        self
+    }
+
+    /// Its title is changed in place: see [`Rename`].
+    pub fn rename(mut self, rename: Rename) -> Self {
+        self.rename = Some(rename);
         self
     }
 
@@ -986,6 +1064,14 @@ impl RenderOnce for ListRow {
         let gap = if self.in_card { 8. } else { 6. };
         let tags = tag_slots(&self.id, &self.tags, self.tags_shown, gap, window, cx);
         let mono = self.mono;
+        let Renaming { field, ring } = match &self.rename {
+            Some(rename) => renaming(rename, &self.id, &self.title, window, cx),
+            None => Renaming {
+                field: None,
+                ring: None,
+            },
+        };
+        let editing = field.is_some();
         let mut row = row
             .child(
                 div()
@@ -1034,12 +1120,36 @@ impl RenderOnce for ListRow {
                 // as a tree row's does.
                 let fading = changed(&title_id, &whole, window, cx);
                 crate::seen::note(&title_id, fading);
-                let name = tipped_when_cut(name.opacity(fading), whole, window, cx);
+                let name = match field {
+                    Some(field) => div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(mono, |d| d.mono(13.).font_weight(FontWeight::MEDIUM))
+                        .child(field)
+                        .into_any_element(),
+                    None => {
+                        let name = tipped_when_cut(name.opacity(fading), whole, window, cx);
+                        match ring {
+                            // The ring of a field just left fades out around the title.
+                            Some(ring) => div()
+                                .relative()
+                                .min_w_0()
+                                .child(ring)
+                                .child(div().relative().child(name))
+                                .into_any_element(),
+                            None => name,
+                        }
+                    }
+                };
                 // The gap before a tag comes and goes with the tag, so each child carries its own.
+                // A field has no baseline to sit on, and its ring goes past the line.
                 let title = div()
                     .flex()
-                    .items_baseline()
-                    .overflow_hidden()
+                    .map(|d| match editing {
+                        true => d.items_center(),
+                        false => d.items_baseline().overflow_hidden(),
+                    })
                     .whitespace_nowrap()
                     .child(name)
                     .children(tags)
@@ -1093,11 +1203,13 @@ impl RenderOnce for ListRow {
                 d.child(div().flex_none().child(trailing))
             })
             .children(actions);
-        if let Some(on_click) = self.on_click {
-            row = row.cursor_pointer().clicked(window, on_click);
-        } else if self.decorate.is_none() {
-            row = row.idle(false);
-        }
+        row = renamed(
+            row,
+            self.rename,
+            self.on_click,
+            self.decorate.is_some(),
+            window,
+        );
         if let Some(decorate) = self.decorate {
             row = decorate(row);
         }
