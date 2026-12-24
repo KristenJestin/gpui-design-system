@@ -15,9 +15,9 @@ use gpui_design_system::{
     ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
     ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode, QuoteBlock,
     QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField,
-    Section, Segmented, Select, SelectOption, SetHere, StripHandle, Subpage, Summary, Swatch,
-    Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeRow,
-    Unfolding, follow_theme, text_input,
+    Section, Segmented, Select, SelectOption, SetHere, Split, SplitChange, StripHandle, Subpage,
+    Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook,
+    TokenText, TreeRow, Unfolding, follow_theme, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1493,4 +1493,52 @@ fn a_key_list_is_a_named_list_and_an_empty_state_a_named_group() {
     client.find(Role::List, "Messages");
     client.find(Role::Group, "No draft");
     client.find(Role::Label, "Write one.");
+}
+
+// ── A line between two panes ───────────────────────────────────────────────────────────────────
+
+fn panes(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let width = 300. + page.at as f32;
+    let split = Split::new("split", "Width of the list", px(width))
+        .min(px(200.))
+        .max(px(500.))
+        .step(px(20.))
+        .on_resize({
+            let page = cx.entity().downgrade();
+            move |change, _, cx| {
+                page.update(cx, |page, cx| {
+                    page.at = (f32::from(change.size()) - 300.) as usize;
+                    if let SplitChange::Done(size) = change {
+                        page.told.push(format!("{}", f32::from(size)));
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        });
+    vec![
+        div()
+            .w(px(700.))
+            .h(px(200.))
+            .child(split)
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_line_between_panes_is_a_splitter_that_says_its_size_and_a_client_moves_it() {
+    let (client, view) = page(panes);
+    let line = || client.find(Role::Splitter, "Width of the list");
+    assert_eq!(line().node.numeric_value(), Some(300.));
+    assert_eq!(line().node.min_numeric_value(), Some(200.));
+    assert_eq!(line().node.max_numeric_value(), Some(500.));
+    client.ask(&line(), Asked::Increment, None);
+    client.ask(&line(), Asked::Decrement, None);
+    client.ask(
+        &line(),
+        Asked::SetValue,
+        Some(ActionData::NumericValue(640.)),
+    );
+    assert_eq!(line().node.numeric_value(), Some(500.));
+    assert_eq!(told(&client, &view), ["320", "300", "500"]);
 }
