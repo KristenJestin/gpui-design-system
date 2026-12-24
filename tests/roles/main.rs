@@ -847,7 +847,7 @@ fn a_pointed_list_is_a_named_list_box_that_says_its_current_row_and_the_one_poin
     assert!(roles.iter().any(|found| found.node.role() == Role::ListBox));
     let dawn = client.find(Role::ListBoxOption, "Dawn").node;
     assert_eq!(dawn.toggled(), Some(Toggled::True));
-    assert_eq!(dawn.description().as_deref(), Some("At six"));
+    assert_eq!(dawn.description(), Some("At six"));
     assert_eq!(client.focused(), (Role::ListBoxOption, "Dawn".into()));
 
     client.update(|window, cx| window.press("down", cx));
