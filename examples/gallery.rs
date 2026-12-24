@@ -22,17 +22,17 @@ use gpui_design_system::{
     EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
     ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress,
     ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere,
-    Shadow, Side, Sizes, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook,
-    TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta, palette, section_label,
-    selectable, text_input, tree_children, typography,
+    Shadow, Side, Sizes, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta,
+    palette, section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
-    InteractiveElement, IntoElement, Modifiers, ParentElement, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled, TaskExt as _, Window, WindowBounds, WindowOptions,
-    div, hsla, px, size,
+    InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window, WindowBounds,
+    WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -164,6 +164,8 @@ struct Gallery {
     /// The message chosen in the list the keys move, and where it is scrolled.
     message: usize,
     messages: ScrollHandle,
+    /// The width of the list beside a message, as the line between them leaves it.
+    split: Pixels,
     /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
     letters: usize,
     letter: usize,
@@ -432,6 +434,7 @@ impl Gallery {
             document: 1,
             message: 1,
             messages: ScrollHandle::new(),
+            split: px(150.),
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
@@ -1284,6 +1287,46 @@ impl Render for Gallery {
                 ),
             );
 
+        // A list of messages beside one of them: the line between them is dragged.
+        let this = cx.entity().downgrade();
+        let split = Split::new("g-split", "Width of the list", self.split)
+            .min(px(100.))
+            .max(px(240.))
+            .usual(px(150.))
+            .pane(
+                div()
+                    .p(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children((1..=3).map(|n| format!("Message {n}"))),
+            )
+            .rest(
+                div()
+                    .p(px(8.))
+                    .text_color(p.mute)
+                    .child("See you on Monday."),
+            )
+            .on_resize(move |change, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.split = change.size();
+                    cx.notify();
+                })
+                .ok();
+            });
+        let split_line = panel("Split line", cx).child(div().h(px(120.)).child(split));
+        // The same one above the other.
+        let split_line = split_line.child(
+            div().h(px(120.)).child(
+                Split::new("g-split-stacked", "Height of the summary", px(40.))
+                    .sized(SplitPane::Above)
+                    .min(px(24.))
+                    .max(px(90.))
+                    .pane(div().p(px(8.)).child("Summary"))
+                    .rest(div().p(px(8.)).child("The message in full.")),
+            ),
+        );
+
         div()
             .size_full()
             .relative()
@@ -1339,7 +1382,8 @@ impl Render for Gallery {
                             .child(place)
                             .child(approval)
                             .child(diff)
-                            .child(folds),
+                            .child(folds)
+                            .child(split_line),
                     )
                     .child(tabs_and_lists),
             )

@@ -181,6 +181,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
         "keeps a press from focusing the tabs: each tab shows its own hand",
     ),
+    (
+        "src/split.rs",
+        ".on_mouse_down(MouseButton::Left, take)",
+        "a line that is dragged, not clicked: it shows the resize cursor of its direction",
+    ),
 ];
 
 /// A source without its comments, as `(line number, line)`.
