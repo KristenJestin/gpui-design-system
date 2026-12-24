@@ -1643,14 +1643,25 @@ impl Render for Gallery {
                     Field::new(
                         "g-name",
                         "Display name for the messages",
-                        text_input(
-                            div().id("g-name-text"),
-                            &self.name_input,
-                            "Display name for the messages",
-                            window,
-                            cx,
-                        )
-                        .child(Input::new(&self.name_input)),
+                        div()
+                            .h(px(34.))
+                            .px(px(10.))
+                            .rounded(px(8.))
+                            .bg(p.field)
+                            .border_1()
+                            .border_color(p.field_line)
+                            .flex()
+                            .items_center()
+                            .child(
+                                text_input(
+                                    div().id("g-name-text").flex_1(),
+                                    &self.name_input,
+                                    "Display name for the messages",
+                                    window,
+                                    cx,
+                                )
+                                .child(Input::new(&self.name_input)),
+                            ),
                     )
                     .trailing(
                         SetHere::new("g-here", div(), "", "Use the shared value")

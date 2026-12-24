@@ -35,8 +35,9 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
-use crate::button::Button;
+use crate::button::{Button, tipped};
 use crate::color::mix;
+use crate::cut::probed;
 use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay};
 use crate::fuzzy;
 use crate::icons::Icon;
@@ -62,6 +63,9 @@ const MENU_MAX: f32 = 272.;
 
 /// A tag that can be taken away: its label, an optional detail in the faint ink and a button that
 /// removes it. It is the element `<id>`, labelled with its label and detail.
+///
+/// In a chip too narrow for both, the detail is cut first; a label too wide by itself is cut too.
+/// While either is, the two are said whole in a tooltip, `<id>-words-tooltip`.
 ///
 /// A chip first drawn unfolds and fades in over [`PANEL`](crate::motion::PANEL), as it folds away
 /// and fades out when it is no longer [`present`](Self::present); the owner builds it on every
@@ -139,29 +143,47 @@ impl RenderOnce for RemovableChip {
             Some(detail) => format!("{} {detail}", self.label).into(),
             None => self.label.clone(),
         };
+        // The name says which chip it is: it keeps its width and the detail gives way, until the
+        // name alone is too wide and is cut too.
+        let name = div()
+            .id(part(&self.id, "label"))
+            .flex_none()
+            .max_w_full()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(self.label.clone());
+        let (name, seen) = probed(name, self.label.clone(), window, cx);
+        let mut cut = seen.cut;
+        let detail = self.detail.map(|detail| {
+            let element = div()
+                .id(part(&self.id, "detail"))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_in(FontRole::Ui, 11.)
+                .text_color(p.faint)
+                .child(detail.clone());
+            let (element, seen) = probed(element, detail, window, cx);
+            cut |= seen.cut;
+            element.test_support()
+        });
+        // One tooltip for both, over the words: a detail with no room left cannot be hovered.
         let words = div()
+            .id(part(&self.id, "words"))
             .min_w_0()
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(self.label.clone()),
-            )
-            .children(self.detail.map(|detail| {
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_in(FontRole::Ui, 11.)
-                    .text_color(p.faint)
-                    .child(detail)
-            }));
+            .child(name.test_support())
+            .children(detail);
+        let words = match cut {
+            true => {
+                tipped(words, accessible.clone(), f32::from(height), window, cx).into_any_element()
+            }
+            false => words.into_any_element(),
+        };
         let remove = Button::icon(
             part(&self.id, "remove"),
             Icon::Close,
