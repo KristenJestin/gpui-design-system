@@ -51,7 +51,7 @@ jobs:
       - run: cargo fmt --check
       # With the chart feature: its scenarios, and `init` starting gpui-base alone.
       - run: cargo clippy --all-targets --locked --features chart -- -D warnings
-      - run: cargo test --locked --features chart --no-fail-fast
+      - run: cargo test --locked --features chart
       # Without the omarchy feature, the kit names no desktop: the app-word scan checks that build.
       - run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --locked --no-default-features
