@@ -75,6 +75,12 @@ fn folded(text: &str) -> Vec<(char, usize)> {
     found
 }
 
+/// Whether two names are the same one to a search: case, accents and the space around them aside.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    let chars = |text: &str| folded(text.trim()).into_iter().map(|(c, _)| c);
+    chars(a).eq(chars(b))
+}
+
 /// What `query` makes of `title`, with `context` (more words that may hold some of the query's)
 /// beside it. `None` when a word typed is in neither. A query with no word matches everything
 /// with nothing marked.

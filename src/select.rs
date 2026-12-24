@@ -17,6 +17,15 @@
 //! match, and `<id>-no-match` says when there is none. The list keeps the height it opened with, so
 //! that it stays where it is. Escape clears the text, then closes the list.
 //!
+//! A searched list may also add what is typed ([`Select::on_add`]): while no option has exactly
+//! that name, case and accents aside, a last line, `<id>-add`, says `Add “…”`. A click on it, or
+//! Enter once the arrows are on it (they are when nothing else matches), tells the application the
+//! text, trimmed. It may refuse with a sentence, which unfolds under the line, `<id>-add-refused`,
+//! until the text changes.
+//!
+//! Several things chosen at once may not agree ([`Select::mixed`]): the field says the
+//! application's word for it, no option is checked and picking any one reports it.
+//!
 //! A compact select ([`Select::compact`]) is a pill 24 px high that shows the value alone, as a
 //! row of a list holds it: its fill and ink follow the option chosen, each option giving its
 //! [`Tone`], and move to the next one's over [`PANEL`] when the choice changes. Its list is the
@@ -29,7 +38,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -49,7 +58,7 @@ use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
-use crate::reveal::{changed, presence};
+use crate::reveal::{changed, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
@@ -64,6 +73,8 @@ const LIST_MAX: f32 = 8. * 30.;
 const LIST_FRAME: f32 = 24.;
 /// The space between the search field of a list and its options.
 const SEARCH_GAP: f32 = 4.;
+/// No option is the active one: a mixed choice, before an arrow is pressed.
+const NONE: usize = usize::MAX;
 
 /// How the pill of a compact select is drawn for the option chosen: a fill, an ink and a border,
 /// all read from the palette of now so that they follow the theme.
@@ -149,6 +160,7 @@ impl Shades {
 }
 
 type OnChoose = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnAdd = Rc<dyn Fn(SharedString, &mut Window, &mut App) -> Result<(), SharedString> + 'static>;
 
 /// One option: what it is called and, when its name does not say it, one line.
 #[derive(Clone, Debug, PartialEq)]
@@ -229,6 +241,10 @@ struct Open {
     search: Option<Entity<InputState>>,
     query: SharedString,
     tall: Pixels,
+    /// The last text offered to be added, which its line says while it folds away.
+    adding: SharedString,
+    /// Why the application refused it, and when.
+    refused: Option<(SharedString, Instant)>,
     /// A compact select's pill: where its colours came from, the tone they go to and how far.
     from: Shades,
     to: Tone,
@@ -255,6 +271,8 @@ pub struct Select {
     disabled: bool,
     searchable: Option<SharedString>,
     on_choose: Option<OnChoose>,
+    mixed: Option<SharedString>,
+    on_add: Option<OnAdd>,
 }
 
 impl Select {
@@ -275,6 +293,8 @@ impl Select {
             disabled: false,
             searchable: None,
             on_choose: None,
+            mixed: None,
+            on_add: None,
         }
     }
 
@@ -313,6 +333,24 @@ impl Select {
         self
     }
 
+    /// A [`searchable`](Self::searchable) list also adds what is typed when no option has that
+    /// name: `add` is told the text, trimmed. `Ok` closes the list; `Err` is a sentence shown
+    /// there, the list staying open.
+    pub fn on_add(
+        mut self,
+        add: impl Fn(SharedString, &mut Window, &mut App) -> Result<(), SharedString> + 'static,
+    ) -> Self {
+        self.on_add = Some(Rc::new(add));
+        self
+    }
+
+    /// Several things are chosen and do not agree: the field says `word`, the chosen index is not
+    /// read, no option is checked, and picking any one calls [`on_choose`](Self::on_choose).
+    pub fn mixed(mut self, word: impl Into<SharedString>) -> Self {
+        self.mixed = Some(word.into());
+        self
+    }
+
     /// Called with the index of the option picked, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Rc::new(f));
@@ -330,9 +368,10 @@ fn part(id: &ElementId, name: &str) -> ElementId {
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
-        let want = self
-            .options
-            .get(self.chosen)
+        // The option checked: none when the choice is mixed.
+        let checked = self.mixed.is_none().then_some(self.chosen);
+        let want = checked
+            .and_then(|chosen| self.options.get(chosen))
             .and_then(|option| option.tone)
             .unwrap_or(Tone::Outline);
         let searchable = self.searchable.is_some();
@@ -353,6 +392,8 @@ impl RenderOnce for Select {
             }),
             query: SharedString::default(),
             tall: px(0.),
+            adding: SharedString::default(),
+            refused: None,
             from: Shades::of(want, &p),
             to: want,
             tone: Motion::settled(1.0),
@@ -388,6 +429,23 @@ impl RenderOnce for Select {
                 search.is_none() || fuzzy::find(&query, &option.title, group).is_some()
             })
             .collect();
+        // What is typed, when it can be added: no option has that very name.
+        let typed: SharedString = query.trim().to_owned().into();
+        let addable = search.is_some() && self.on_add.is_some();
+        let adds = addable
+            && !typed.is_empty()
+            && !self
+                .options
+                .iter()
+                .any(|option| fuzzy::same_name(&option.title, &typed));
+        // The line to add is the last one the keys go to, and the last row of the list, after the
+        // one that says nothing matches.
+        let mut found = matches.clone();
+        let mut rows = rows;
+        if addable {
+            found.push(adds);
+            rows.push(rows.last().map_or(1, |row| row + 2));
+        }
         let (open, motion, field_bounds, focus, marked, scroll, tall, pill) =
             state.update(cx, |s, cx| {
                 if self.disabled {
@@ -400,7 +458,8 @@ impl RenderOnce for Select {
                 // Another text: the list starts again from its first match.
                 if s.query != query {
                     s.query = query.clone();
-                    s.active = matches.iter().position(|found| *found).unwrap_or(0);
+                    s.active = found.iter().position(|found| *found).unwrap_or(0);
+                    s.refused = None;
                     s.scroll.set_offset(point(px(0.), px(0.)));
                 }
                 s.tall = s.tall.max(s.scroll.bounds().size.height);
@@ -419,6 +478,19 @@ impl RenderOnce for Select {
                     if s.reveal {
                         window.request_animation_frame();
                     }
+                }
+                if adds {
+                    s.adding = typed.clone();
+                }
+                // The sentence unfolds under the last line: the list follows it down.
+                if let Some((_, since)) = &s.refused
+                    && s.open
+                    && now.saturating_duration_since(*since) < PANEL * 2
+                {
+                    if let Some(&row) = rows.last() {
+                        s.scroll.scroll_to_item(row);
+                    }
+                    window.request_animation_frame();
                 }
                 if s.to != want {
                     s.from = s.from.toward(Shades::of(s.to, &p), s.tone.value(now));
@@ -443,7 +515,11 @@ impl RenderOnce for Select {
             window.request_animation_frame();
         }
         let t = motion.value(now);
-        let chosen_index = self.chosen;
+        let start = if self.mixed.is_some() {
+            NONE
+        } else {
+            self.chosen
+        };
         let set_open = {
             let state = state.clone();
             move |open: bool, window: &mut Window, cx: &mut App| {
@@ -451,7 +527,8 @@ impl RenderOnce for Select {
                     s.open = open;
                     cx.notify();
                     if open {
-                        s.active = chosen_index;
+                        s.active = start;
+                        s.refused = None;
                         // A new scroll: the last one measured the list where the field was then,
                         // and would scroll it from there.
                         s.scroll = ScrollHandle::new();
@@ -472,7 +549,7 @@ impl RenderOnce for Select {
                 });
             }
         };
-        let chosen = self.options.get(self.chosen).cloned();
+        let chosen = checked.and_then(|chosen| self.options.get(chosen)).cloned();
         let measured = field_bounds.clone();
         let measure = canvas(
             move |bounds: Bounds<Pixels>, _, _| measured.set(bounds),
@@ -502,6 +579,19 @@ impl RenderOnce for Select {
                     .into_any_element()
             })
         });
+        // What the field says: the chosen option's title, or the word for a mixed choice, whose
+        // ink moves to the quieter one over HOVER.
+        let said = self
+            .mixed
+            .clone()
+            .or_else(|| chosen.as_ref().map(|o| o.title.clone()));
+        let mixed = fade(
+            part(&self.id, "mixed"),
+            self.mixed.is_some(),
+            HOVER,
+            window,
+            cx,
+        );
         // The words go in after the surface, whose border the hover paints.
         let content: Vec<AnyElement> = [measure.into_any_element()]
             .into_iter()
@@ -511,7 +601,10 @@ impl RenderOnce for Select {
                     .when(!sized, |d| d.flex_1().min_w_0().overflow_hidden())
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .children(chosen.as_ref().map(|o| o.title.clone()))
+                    .when(mixed > 0.0 && !compact, |d| {
+                        d.text_color(mix(p.text, p.mute, mixed))
+                    })
+                    .children(said.clone())
                     .into_any_element(),
                 if compact {
                     icon(Icon::Chevron).size(px(10.)).text_color(pill.ink)
@@ -523,10 +616,7 @@ impl RenderOnce for Select {
             .collect();
         let mut field = div()
             .id(self.id.clone())
-            .named(
-                Role::ComboBox,
-                chosen.as_ref().map(|o| o.title.clone()).unwrap_or_default(),
-            )
+            .named(Role::ComboBox, said.unwrap_or_default())
             .aria_expanded(open)
             // The select's root holds the focus: a client is told it is on the field.
             .when(focus.is_focused(window), |d| d.aria_active_descendant())
@@ -582,8 +672,22 @@ impl RenderOnce for Select {
         let close = set_open.clone();
         let root_id = part(&self.id, "root");
         crate::seen::note(&root_id, enabled);
-        let (keys, key_choose, last) = (state.clone(), self.on_choose.clone(), self.options.len());
-        let found = matches.clone();
+        // Tells the application the typed text; its refusal stays with the list.
+        let add = self.on_add.clone().filter(|_| adds).map(|on_add| {
+            let (state, close, typed) = (state.clone(), set_open.clone(), typed.clone());
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                match on_add(typed.clone(), window, cx) {
+                    Ok(()) => close(false, window, cx),
+                    Err(why) => state.update(cx, |s, cx| {
+                        s.refused = Some((why, cx.background_executor().now()));
+                        cx.notify();
+                    }),
+                }
+            }) as Handler
+        });
+        let (keys, key_choose) = (state.clone(), self.on_choose.clone());
+        let (options, last) = (self.options.len(), found.len());
+        let (found, key_add, rows_of) = (found.clone(), add.clone(), rows.clone());
         let root = div()
             .id(root_id)
             .role(Role::Group)
@@ -592,17 +696,19 @@ impl RenderOnce for Select {
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" if open => close(false, window, cx),
-                    "down" | "up" | "enter" if !open && last > 0 => close(true, window, cx),
+                    "down" | "up" | "enter" if !open && (last > 0 || addable) => {
+                        close(true, window, cx)
+                    }
                     key @ ("down" | "up") if open && last > 0 => keys.update(cx, |s, cx| {
-                        // The options may have become fewer since the arrows were last pressed.
-                        let at = s.active.min(last - 1);
+                        // No option is active yet, or the options became fewer since.
+                        let at = (s.active < last).then_some(s.active);
                         let next = if key == "down" {
-                            (at + 1..last).find(|next| found[*next])
+                            (at.map_or(0, |at| at + 1)..last).find(|next| found[*next])
                         } else {
-                            (0..at).rev().find(|next| found[*next])
+                            (0..at.unwrap_or(last)).rev().find(|next| found[*next])
                         };
-                        s.active = next.unwrap_or(at);
-                        if let Some(&row) = rows.get(s.active) {
+                        s.active = next.or(at).unwrap_or(NONE);
+                        if let Some(&row) = rows_of.get(s.active) {
                             s.scroll.scroll_to_item(row);
                         }
                         cx.notify();
@@ -618,8 +724,15 @@ impl RenderOnce for Select {
                             cx.stop_propagation();
                             return;
                         }
+                        if active == options {
+                            if let Some(add) = &key_add {
+                                add(window, cx);
+                            }
+                            cx.stop_propagation();
+                            return;
+                        }
                         close(false, window, cx);
-                        if active != chosen_index
+                        if Some(active) != checked
                             && let Some(on_choose) = &key_choose
                         {
                             on_choose(active, window, cx);
@@ -685,7 +798,7 @@ impl RenderOnce for Select {
                             .into_any_element();
                         folding(format!("group-{groups}-fold"), shown, name)
                     });
-                let is_chosen = index == self.chosen;
+                let is_chosen = Some(index) == checked;
                 // The option the arrows are on: its fill moves over HOVER, as a hover's.
                 let active = fade(
                     part(&self.id, &format!("{}-active", option.key)),
@@ -777,8 +890,75 @@ impl RenderOnce for Select {
                 .child("Nothing matches")
                 .test_support()
                 .into_any_element();
-            let shown = !matches.contains(&true);
+            let shown = !matches.contains(&true) && !adds;
             items.push(folding("no-match-fold".into(), shown, none));
+        }
+        if addable {
+            let (text, refused) = {
+                let s = state.read(cx);
+                let refused = s.refused.as_ref().map(|(why, _)| why.clone());
+                (s.adding.clone(), refused)
+            };
+            let label = SharedString::from(format!("Add “{text}”"));
+            let active = fade(
+                part(&self.id, "add-active"),
+                open && marked == self.options.len(),
+                HOVER,
+                window,
+                cx,
+            );
+            let pick = add.clone();
+            let line = div()
+                .id(part(&self.id, "add"))
+                .named(Role::ListBoxOption, label.clone())
+                .aria_selected(open && marked == self.options.len())
+                .flex_none()
+                .min_h(px(30.))
+                .py(px(6.))
+                .pl(px(30.))
+                .pr(px(10.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .clicked(window, move |_, window, cx| {
+                    if let Some(add) = &pick {
+                        add(window, cx);
+                    }
+                });
+            let line = hoverable(line, move |d, hover| {
+                d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover.max(active))))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_lines(FontRole::Ui, 13., 18.)
+                            .text_color(p.text)
+                            .child(label),
+                    )
+            });
+            let refused_id = part(&self.id, "add-refused");
+            let refused = presence_of(part(&self.id, "add-refusal"), refused, move |why| {
+                div()
+                    .id(refused_id)
+                    .named(Role::Alert, why.clone())
+                    .pl(px(30.))
+                    .pr(px(10.))
+                    .pb(px(6.))
+                    .text_lines(FontRole::Ui, 11.5, 16.)
+                    .text_color(p.fail)
+                    .child(why)
+                    .test_support()
+                    .into_any_element()
+            });
+            let line = div()
+                .flex()
+                .flex_col()
+                .child(line)
+                .child(refused)
+                .into_any_element();
+            items.push(folding("add-fold".into(), adds, line));
         }
         let dismiss: Option<Handler> = open.then(|| {
             let close = set_open.clone();
