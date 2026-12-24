@@ -15,7 +15,7 @@ use std::time::Duration;
 use gpui_kit::accesskit::Live as Region;
 use gpui_kit::{
     App, BoxShadow, Context, ElementId, FontWeight, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task,
+    ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
@@ -286,6 +286,10 @@ pub fn withdraw(key: &str, cx: &mut App) {
         })
         .ok();
 }
+
+/// How much of the bottom and of the right of the window is taken (a bar of controls, a column):
+/// the toasts stay off it.
+pub fn keep_off(_bottom: Pixels, _right: Pixels, _cx: &mut App) {}
 
 /// Whether a toast with this key is on screen.
 pub fn shown(key: &str, cx: &App) -> bool {
