@@ -9,7 +9,6 @@ use gpui_design_system::motion::{ENTER, HOVER, MODAL};
 use gpui_design_system::seen::seen;
 use gpui_design_system::{Button, Modal, Select, SelectOpener, SelectOption};
 use gpui_kit::base::Root;
-use gpui_kit::gpui;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,

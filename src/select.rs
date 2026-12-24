@@ -52,7 +52,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
     Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, WeakEntity, Window, actions, canvas, div, gpui, point, px,
+    TestSupportExt, WeakEntity, Window, actions, canvas, div, point, px,
 };
 
 use crate::a11y::Says as _;
