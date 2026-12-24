@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
+    Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
     FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
     MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing,
@@ -145,6 +145,9 @@ struct Gallery {
     album_focus: FocusHandle,
     album_opener: SelectOpener,
     renaming: Option<usize>,
+    /// Whether the name of the view to keep is asked, and the views kept.
+    asking: bool,
+    kept: Vec<SharedString>,
     members: Vec<Member>,
     thinking: Entity<PulsingLabel>,
     open_fold: Entity<Fold>,
@@ -477,6 +480,8 @@ impl Gallery {
             album_focus: cx.focus_handle(),
             album_opener: SelectOpener::new(),
             renaming: None,
+            asking: false,
+            kept: vec!["Morning".into()],
             members,
             picker_input,
             name_input,
@@ -747,6 +752,55 @@ impl Gallery {
             .children(rows)
             .child(CutText::new("g-cut", long).keep("_08"))
             .child(CutText::new("g-cut-lines", long).keep("_08").two_lines())
+    }
+
+    /// A bar whose button needs a name before it keeps.
+    fn keeping(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (done, keeps) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let kept = self.kept.clone();
+        let asked = AskedName::new(
+            "g-keep",
+            self.asking,
+            move |_, cx| {
+                done.update(cx, |gallery, cx| {
+                    gallery.asking = false;
+                    cx.notify();
+                })
+                .ok();
+            },
+            move |typed, _| {
+                let taken = kept.iter().any(|name| name.as_ref() == typed);
+                let label = if taken { "Replace" } else { "Keep" };
+                let why = typed.contains('/').then(|| "A name has no slash".into());
+                (label.into(), why)
+            },
+            move |typed, _, cx| {
+                keeps
+                    .update(cx, |gallery, cx| {
+                        if !gallery.kept.contains(&typed) {
+                            gallery.kept.push(typed);
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                Ok(())
+            },
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(meta(format!("{} kept", self.kept.len()), cx))
+                .child(div().flex_1())
+                .child(Button::primary("g-keep-ask", "Keep").on_click(cx.listener(
+                    |gallery, _, _, cx| {
+                        gallery.asking = true;
+                        cx.notify();
+                    },
+                ))),
+        );
+        panel("A name asked in place", cx).child(asked)
     }
 
     /// A long list in groups, as tiles or as rows.
@@ -1857,7 +1911,8 @@ impl Render for Gallery {
                             .child(scroll_area)
                             .child(scroll_strip)
                             .child(qr_code)
-                            .child(self.names(cx)),
+                            .child(self.names(cx))
+                            .child(self.keeping(cx)),
                     )
                     .child(
                         div()

@@ -339,6 +339,16 @@ clicks or F2 ask to rename (`KeyList::on_rename` for a list that has the focus),
 becomes a field at its place, selected, or up to a part (`.select_before(".jpg")`). Enter and
 leaving keep, Escape gives up, an `Err` of `on_keep` is said under the field, which stays.
 
+## A name asked in the place of a button
+
+`AskedName::new(id, asking, on_done, says, on_name)` goes around the place a button needing a name
+is in (a bar, a row, without its padding). While `asking`, a field rises over it, with the button
+that does it and a cross: nothing around moves. `says` answers, for what is typed, what the button
+says (`Keep`, `Replace`) and why it cannot be done, if it cannot; `.proposed(name)` is there, all
+selected. Enter does it; Escape, the cross and leaving the field untouched or empty give the button
+back; a typed name stays in the field when it is left. The field holds the keys while it has the
+focus, and gives the focus back.
+
 ## A text with no room
 
 `CutText::new(id, text)` cuts the middle of a text (`.keep("_08")` cuts before an end that stays),

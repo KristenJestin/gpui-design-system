@@ -41,6 +41,7 @@ mod hold;
 pub mod icons;
 pub mod identity;
 mod ids;
+mod in_place;
 mod interact;
 pub mod key_list;
 pub mod layer;
