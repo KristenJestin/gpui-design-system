@@ -43,6 +43,7 @@ mod ids;
 mod interact;
 pub mod key_list;
 pub mod layer;
+mod line;
 pub mod lines;
 pub mod listing;
 pub mod look;
