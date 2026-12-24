@@ -16,26 +16,29 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
     FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing,
-    PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, SearchField, Segmented,
-    Select, SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split, SplitPane,
-    StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode,
-    TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
-    section_label, selectable, text_input, tree_children, typography,
+    MachineMark, MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow,
+    Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
+    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
+    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    FontWeight, Hsla, InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window,
-    WindowBounds, WindowOptions, div, hsla, px, size,
+    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, Modifiers,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled, TaskExt as _, Window, WindowBounds, WindowOptions, div, hsla, img, px, size,
 };
 
 fn main() {
@@ -151,6 +154,13 @@ struct Gallery {
     shut_fold: Entity<Fold>,
     drawer: Entity<Drawer>,
     popover: Entity<Popover>,
+    /// The landscapes of the list with pictures, the one kept, and the one shown meanwhile.
+    landscapes: Vec<Arc<Image>>,
+    landscape: usize,
+    landscape_shown: Option<usize>,
+    /// The menu of one of them, and whether the picture that comes later has come.
+    landscape_menu: Entity<Menu>,
+    landscape_late: bool,
     draft: Entity<TokenField>,
     picker_input: Entity<InputState>,
     name_input: Entity<InputState>,
@@ -526,9 +536,41 @@ impl Gallery {
             shut_fold,
             drawer,
             popover,
+            landscapes: (0..LANDSCAPES.len()).map(landscape).collect(),
+            landscape: 9,
+            landscape_shown: None,
+            landscape_menu: cx.new(|cx| {
+                Menu::new("g-landscape-menu", "More", cx).entry(
+                    "g-landscape-rename",
+                    "Rename",
+                    Some(Icon::Edit),
+                    |_, _| {},
+                )
+            }),
+            landscape_late: false,
             draft,
         }
     }
+}
+
+/// The names of the landscapes, each drawn from its place in the list.
+const LANDSCAPES: [&str; 12] = [
+    "Dawn", "Morning", "Noon", "Heat", "Haze", "Harvest", "Dusk", "Ember", "Night", "Frost",
+    "Snow", "Thaw",
+];
+
+/// A sun over two hills, in the hues of its hour.
+fn landscape(n: usize) -> Arc<Image> {
+    let (hue, x, y) = (n * 30, 8 + n * 3, 20 - n);
+    let drawing = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="72" viewBox="0 0 48 36">
+<rect width="48" height="36" fill="hsl({hue}, 55%, 72%)"/>
+<circle cx="{x}" cy="{y}" r="5" fill="hsl({hue}, 80%, 90%)"/>
+<path d="M0 26 Q12 14 26 25 T48 22 V36 H0 Z" fill="hsl({hue}, 40%, 48%)"/>
+<path d="M0 31 Q18 22 48 32 V36 H0 Z" fill="hsl({hue}, 45%, 32%)"/>
+</svg>"#
+    );
+    Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into_bytes()))
 }
 
 /// How many photographs each month has.
@@ -562,6 +604,76 @@ fn entry(id: usize) -> String {
 }
 
 impl Gallery {
+    /// A list with pictures: the landscape pointed at is shown until the list closes without a
+    /// choice. The third one's picture comes a moment after the list first says anything.
+    fn landscapes(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        let rows = LANDSCAPES.iter().enumerate().map(|(n, name)| {
+            let come = n != 2 || self.landscape_late;
+            let row =
+                PointedRow::new(*name, *name).picture(come.then(|| self.landscapes[n].clone()));
+            match n {
+                1 => row.line("With a menu").menu(self.landscape_menu.clone()),
+                2 => row.line("Its picture comes later"),
+                _ => row,
+            }
+        });
+        let kept = LANDSCAPES[self.landscape];
+        let list = PointedList::new(
+            "g-landscapes",
+            "Landscapes",
+            rows,
+            move |open, toggle, _, _| {
+                Button::secondary("g-landscapes-trigger", kept)
+                    .expanded(open)
+                    .track_focus(toggle.focus())
+                    .on_click(move |_, window, cx| toggle.call(window, cx))
+                    .into_any_element()
+            },
+        )
+        .current(Some(self.landscape))
+        .search("Search landscapes")
+        .on_change(move |pointing, _, cx| {
+            this.update(cx, |gallery, cx| {
+                match pointing {
+                    Pointing::At(n) => gallery.landscape_shown = Some(n),
+                    Pointing::Chosen(n) => {
+                        gallery.landscape = n;
+                        gallery.landscape_shown = None;
+                    }
+                    Pointing::Left | Pointing::Escaped | Pointing::Outside => {
+                        gallery.landscape_shown = None;
+                    }
+                }
+                if !gallery.landscape_late {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        this.update(cx, |gallery, cx| {
+                            gallery.landscape_late = true;
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        let shown = self.landscape_shown.unwrap_or(self.landscape);
+        panel("A list with pictures", cx)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(list)
+                    .child(img(self.landscapes[shown].clone()).w(px(96.)).h(px(72.)))
+                    .child(LANDSCAPES[shown]),
+            )
+            .into_any_element()
+    }
+
     /// The colour of the rows of a panel, as an application that undoes would keep it.
     fn change_ink(&mut self, change: ColourChange) {
         let before = *self.ink_before.get_or_insert((self.ink, self.same_ink));
@@ -1888,6 +2000,7 @@ impl Render for Gallery {
                             .flex()
                             .flex_col()
                             .gap(px(12.))
+                            .child(self.landscapes(cx))
                             .child(section_label("Cards and rows", cx))
                             .child(place)
                             .child(approval)
