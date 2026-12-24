@@ -326,6 +326,8 @@ impl KeyList {
     /// `key` says which row is at an index: the same key for the same row wherever it goes. By it
     /// the list keeps its place when rows come or go above: what is in sight stays where it is, the
     /// chosen row first, and a chosen row that only changed index is not brought into sight again.
+    /// When the row that holds the place leaves, the nearest one that was in sight takes over:
+    /// one after it comes where it was, one before it stays where it was.
     /// The application says the new index with [`chosen`](Self::chosen), nothing else. A list at
     /// its very top whose chosen row is not in sight stays at its top. When the rows changed, `key`
     /// may be called for all of them: it is a number or a shared text, not something computed.
@@ -454,15 +456,37 @@ struct Anchor {
     /// The index and the top it had.
     row: usize,
     top: Pixels,
+    /// The other rows that were in sight, the first to take over when it leaves first, each with
+    /// the top it then holds the place from.
+    others: Vec<(ElementId, Pixels)>,
 }
 
 impl Anchor {
-    /// The index of the row now, `None` when it is gone.
-    fn now(&self, rows: &Uniform) -> Option<usize> {
+    /// The index now of the row that holds the place and the top it holds it from: the anchor's
+    /// own, or, when it is gone, the first of the others still there. `None` when all are gone.
+    fn now(&self, rows: &Uniform) -> Option<(usize, Pixels)> {
         if self.row < rows.count && (rows.key)(self.row) == self.key {
-            return Some(self.row);
+            return Some((self.row, self.top));
         }
-        (0..rows.count).find(|n| (rows.key)(*n) == self.key)
+        let ranks: HashMap<&ElementId, usize> = self
+            .others
+            .iter()
+            .enumerate()
+            .map(|(rank, (key, _))| (key, rank))
+            .collect();
+        let mut best: Option<(usize, usize)> = None;
+        for n in 0..rows.count {
+            let key = (rows.key)(n);
+            if key == self.key {
+                return Some((n, self.top));
+            }
+            if let Some(&rank) = ranks.get(&key)
+                && best.is_none_or(|(least, _)| rank < least)
+            {
+                best = Some((rank, n));
+            }
+        }
+        best.map(|(rank, n)| (n, self.others[rank].1))
     }
 }
 
@@ -485,9 +509,9 @@ impl Kept {
         let was = scroll.offset();
         let mut to = was.y;
         self.anchor = self.anchor.take().and_then(|anchor| {
-            let row = anchor.now(rows)?;
+            let (row, from) = anchor.now(rows)?;
             let line = plan.line(row);
-            let by = plan.top(line) - anchor.top;
+            let by = plan.top(line) - from;
             if by != px(0.) {
                 to = (to - by).min(px(0.));
             }
@@ -830,10 +854,27 @@ impl RenderOnce for KeyList {
                     .filter(seen)
                     .or(held)
                     .or(first.map(|line| plan.item(line, 0)));
-                kept.anchor = row.filter(|_| known).map(|row| Anchor {
-                    key: key(row),
-                    row,
-                    top: plan.top(plan.line(row)),
+                kept.anchor = row.filter(|_| known).map(|row| {
+                    let top = plan.top(plan.line(row));
+                    // Those in sight, from where the layout will have them.
+                    let from = (-here).min(plan.length - tall).max(px(0.));
+                    let clear = from + plan.heading;
+                    let shown = plan
+                        .items_of(plan.lines_in(clear, from + tall))
+                        .filter(|n| plan.top(plan.line(*n)) + plan.height > clear);
+                    // Those after it come where it was, those before it stay where they are.
+                    let after = shown.clone().filter(|n| *n > row);
+                    let before = shown.filter(|n| *n < row).rev();
+                    let others = after
+                        .map(|n| (key(n), top))
+                        .chain(before.map(|n| (key(n), plan.top(plan.line(n)))))
+                        .collect();
+                    Anchor {
+                        key: key(row),
+                        row,
+                        top,
+                        others,
+                    }
                 });
             });
         }
