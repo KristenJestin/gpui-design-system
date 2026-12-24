@@ -13,24 +13,26 @@
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--light` draws the kit's own light palette.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
-    EmptyState, Field, Fold, FontRole, Fonts, Icon, Icons, Identity, KeyList, ListRow, Look,
-    MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing,
-    PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere, Shadow, Side,
-    Sizes, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField,
-    TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta, palette,
-    section_label, text_input, tree_children, typography,
+    EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
+    ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress,
+    ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere,
+    Shadow, Side, Sizes, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta,
+    palette, section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
-    Styled, TaskExt as _, Window, WindowBounds, WindowOptions, div, hsla, px, size,
+    InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window, WindowBounds,
+    WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -168,6 +170,13 @@ struct Gallery {
     letters: usize,
     letter: usize,
     letters_at: ScrollHandle,
+    /// The photographs by month: as tiles or as rows, those chosen, the one the keys are on, the
+    /// one a range starts from and where they are scrolled.
+    tiles: bool,
+    photos: HashSet<usize>,
+    photo: usize,
+    photo_from: usize,
+    photos_at: ScrollHandle,
 }
 
 /// The tabs: the first is never closed.
@@ -429,6 +438,11 @@ impl Gallery {
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
+            tiles: true,
+            photos: HashSet::from([1]),
+            photo: 1,
+            photo_from: 1,
+            photos_at: ScrollHandle::new(),
             thinking,
             open_fold,
             shut_fold,
@@ -436,6 +450,102 @@ impl Gallery {
             popover,
             draft,
         }
+    }
+}
+
+/// How many photographs each month has.
+fn months() -> impl Iterator<Item = usize> {
+    (0..200).map(|month| 60 + month * 7 % 80)
+}
+
+impl Gallery {
+    /// The keys, or a click, go to the photograph `n`: alone, with those since the last one taken
+    /// alone (Shift), or, by a click with Ctrl, beside the others.
+    fn pick(&mut self, n: usize, held: Modifiers, click: bool, cx: &mut Context<Self>) {
+        self.photo = n;
+        if held.shift {
+            self.photos = (self.photo_from.min(n)..=self.photo_from.max(n)).collect();
+        } else if !held.secondary(cx) {
+            self.photos = HashSet::from([n]);
+            self.photo_from = n;
+        } else if click {
+            if !self.photos.remove(&n) {
+                self.photos.insert(n);
+            }
+            self.photo_from = n;
+        }
+        cx.notify();
+    }
+
+    /// A long list in groups, as tiles or as rows.
+    fn photographs(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let p = palette(cx);
+        let (tiles, chosen) = (self.tiles, self.photos.clone());
+        let (this, clicked) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let list = KeyList::new("g-photos", "Photographs", &self.photos_at, px(320.))
+            .chosen(Some(self.photo))
+            .on_choose_with(move |n, held, _, cx| {
+                this.update(cx, |gallery, cx| gallery.pick(n, held, false, cx))
+                    .ok();
+            })
+            .groups(p.bg, months(), |n, _, cx| {
+                let year = 2026 - n / 12;
+                GroupHeading::new(format!("Month {} of {year}", 12 - n % 12))
+                    .trailing(meta(format!("{} days", 3 + n % 9), cx))
+            })
+            .uniform_rows(
+                months().sum(),
+                px(if tiles { 110. } else { 36. }),
+                |n| n.into(),
+                move |n, _, cx| {
+                    let (p, clicked) = (palette(cx), clicked.clone());
+                    let name = SharedString::from(format!("Photograph {}", n + 1));
+                    let shade = hsla((n * 37 % 360) as f32 / 360., 0.3, 0.45, 1.);
+                    let picture = div().flex_none().rounded(px(5.)).bg(shade);
+                    let photo = div()
+                        .id(("g-photo", n))
+                        .role(gpui_kit::Role::ListItem)
+                        .aria_label(name.clone())
+                        .aria_selected(chosen.contains(&n))
+                        .size_full()
+                        .cursor_pointer()
+                        .on_click(move |event, _, cx| {
+                            clicked
+                                .update(cx, |gallery, cx| {
+                                    gallery.pick(n, event.modifiers(), true, cx)
+                                })
+                                .ok();
+                        })
+                        .flex()
+                        .gap(px(8.))
+                        .p(px(5.))
+                        .map(|photo| match tiles {
+                            true => photo.flex_col().child(picture.w_full().h(px(72.))),
+                            false => photo.items_center().child(picture.w(px(34.)).h_full()),
+                        })
+                        .child(div().text_in(FontRole::Ui, 12.).child(name));
+                    selectable(photo, chosen.contains(&n), move |photo, hover, chosen| {
+                        photo
+                            .rounded(px(8.))
+                            .bg(p.hover.opacity(hover * (1. - chosen)))
+                            .when(chosen > 0., |photo| photo.bg(p.card2.opacity(chosen)))
+                    })
+                },
+            );
+        let list = if tiles {
+            list.tiles(px(110.), px(4.))
+        } else {
+            list
+        };
+        let turn = if tiles { "Show rows" } else { "Show tiles" };
+        let turn =
+            Button::secondary("g-photos-turn", turn).on_click(cx.listener(|gallery, _, _, cx| {
+                gallery.tiles = !gallery.tiles;
+                cx.notify();
+            }));
+        panel("Photographs, by month", cx)
+            .child(list)
+            .child(div().flex().child(turn))
     }
 }
 
@@ -1159,12 +1269,14 @@ impl Render for Gallery {
                 cx.notify();
             }),
         );
+        let photographs = self.photographs(cx);
         let tabs_and_lists = panel("Tabs, keys, nothing", cx)
             .w(px(420.))
             .child(documents)
             .child(messages)
             .child(letters)
             .child(div().flex().child(more_letters))
+            .child(photographs)
             .child(
                 div().h(px(260.)).child(
                     EmptyState::new("g-empty", Icon::File, "No document yet")

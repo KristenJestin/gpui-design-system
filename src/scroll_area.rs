@@ -39,19 +39,24 @@ const EDGE: Pixels = px(16.);
 pub struct ScrollArea {
     id: ElementId,
     scroll: ScrollHandle,
-    max_height: Pixels,
+    max_height: Option<Pixels>,
     rows: Vec<AnyElement>,
     role: Option<Role>,
     fading: Option<Hsla>,
 }
 
 impl ScrollArea {
-    /// The area `id`, at most `max_height` tall, scrolled by `scroll`.
-    pub fn new(id: impl Into<ElementId>, scroll: &ScrollHandle, max_height: Pixels) -> Self {
+    /// The area `id`, at most `max_height` tall, scrolled by `scroll`. With `None` it is as tall as
+    /// what it is in, which has a height of its own.
+    pub fn new(
+        id: impl Into<ElementId>,
+        scroll: &ScrollHandle,
+        max_height: impl Into<Option<Pixels>>,
+    ) -> Self {
         Self {
             id: id.into(),
             scroll: scroll.clone(),
-            max_height,
+            max_height: max_height.into(),
             rows: Vec::new(),
             role: None,
             fading: None,
@@ -151,12 +156,16 @@ impl RenderOnce for ScrollArea {
             .when_some(self.role, |d, role| d.role(role))
             .relative()
             .w_full()
+            .when(self.max_height.is_none(), |d| d.h_full())
             .child(
                 div()
                     .id(part(&self.id, "scroll"))
                     .flex()
                     .flex_col()
-                    .max_h(self.max_height)
+                    .map(|d| match self.max_height {
+                        Some(most) => d.max_h(most),
+                        None => d.h_full(),
+                    })
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .children(self.rows)

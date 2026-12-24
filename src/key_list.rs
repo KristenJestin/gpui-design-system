@@ -11,36 +11,50 @@
 //!
 //! Given as children, every row is built on every frame, which suits some dozens of them. A long
 //! list gives [`uniform_rows`](KeyList::uniform_rows) instead: rows of one height, of which only
-//! those in sight, and a few around, are built.
+//! those in sight, and a few around, are built. They may be in [`groups`](KeyList::groups), each
+//! under a heading that stays at the top while its rows pass under it, and be
+//! [`tiles`](KeyList::tiles) instead of rows. From rows to tiles, and when the number of columns
+//! changes, what is in sight stays in sight and glides to its new place over [`PANEL`], and what
+//! comes fades in.
 //!
 //! Its parts, for a test: the list `<id>`, its [`ScrollArea`] `<id>-area`, the ring around the chosen
-//! row `<id>-ring-<n>` and around the list `<id>-ring`, each drawn only while it shows.
+//! row `<id>-ring-<n>` and around the list `<id>-ring`, each drawn only while it shows, the heading
+//! of a group `<id>-heading-<n>`; how far a row of a long list has faded in is `<id>-in-<n>`, for
+//! [`seen`](crate::seen).
 
-use std::ops::Range;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, point, px,
+    AnyElement, App, Bounds, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    Modifiers, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, point, px, size,
 };
 
 use crate::a11y::Says as _;
+use crate::cut::tipped_when_cut;
 use crate::ids::part;
 use crate::interact::{fade, focus_ring};
 use crate::listing::{Item, Placement};
 use crate::look::{Shaped as _, Surface};
 use crate::motion::{HOVER, Motion, PANEL};
+use crate::plan::{Plan, Tiles};
 use crate::scroll_area::ScrollArea;
 use crate::seen;
-use crate::theme::radius;
+use crate::space;
+use crate::theme::{palette, radius};
+use crate::through::Through;
+use crate::typography::{FontRole, Type as _, room};
 
-type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnChoose = Box<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
 type BuildRow = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
+type BuildHeading = Box<dyn Fn(usize, &mut Window, &mut App) -> GroupHeading>;
 
-/// How many rows out of sight are built on each side of a long list's view: the one a key moves to
+/// How tall the heading of a group is.
+const HEADING: Pixels = px(32.);
+
+/// How many lines out of sight are built on each side of a long list's view: the one a key moves to
 /// is there already, and its ring fades in.
 const AROUND: usize = 2;
 
@@ -50,11 +64,16 @@ pub struct KeyList {
     id: ElementId,
     label: SharedString,
     scroll: ScrollHandle,
-    max_height: Pixels,
+    max_height: Option<Pixels>,
+    focus: Option<FocusHandle>,
     chosen: Option<usize>,
     rows: Vec<(Option<(ElementId, Placement)>, AnyElement)>,
     uniform: Option<Uniform>,
+    tiles: Option<Tiles>,
+    groups: Option<Groups>,
     on_choose: Option<OnChoose>,
+    /// Whether the application is told of the keys pressed with Shift or Ctrl.
+    modified: bool,
 }
 
 /// The rows of a long list.
@@ -65,25 +84,113 @@ struct Uniform {
     row: BuildRow,
 }
 
+/// The groups of a long list.
+struct Groups {
+    surface: Hsla,
+    sizes: Vec<usize>,
+    heading: BuildHeading,
+}
+
+/// The heading of a group of a [`KeyList`]: its name, how many it holds, which the list says, and
+/// what stands at its end.
+pub struct GroupHeading {
+    name: SharedString,
+    trailing: Option<AnyElement>,
+}
+
+impl GroupHeading {
+    pub fn new(name: impl Into<SharedString>) -> Self {
+        Self {
+            name: name.into(),
+            trailing: None,
+        }
+    }
+
+    /// What stands at its end: a button, a total.
+    pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
+        self.trailing = Some(trailing.into_any_element());
+        self
+    }
+
+    /// Drawn on `surface`, which hides the rows that pass under it.
+    fn draw(
+        self,
+        id: ElementId,
+        count: usize,
+        surface: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let name = div()
+            .id(part(&id, "name"))
+            .named(Role::Heading, self.name.clone())
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .ui_text()
+            .text_in(FontRole::Ui, 12.5)
+            .semibold()
+            .child(self.name.clone());
+        let name = tipped_when_cut(name, self.name, window, cx);
+        let p = palette(cx);
+        let count = SharedString::from(count.to_string());
+        div()
+            .id(id.clone())
+            // A row under it takes neither its hover nor its click.
+            .block_mouse_except_scroll()
+            .px(space::SM)
+            .bg(surface)
+            .text_color(p.text)
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .child(name)
+            .child(
+                div()
+                    .id(part(&id, "count"))
+                    .says(count.clone())
+                    .flex_none()
+                    .mono(11.)
+                    .text_color(p.faint)
+                    .child(count)
+                    .test_support(),
+            )
+            .child(div().flex_1())
+            .children(self.trailing.map(|end| div().flex_none().child(end)))
+    }
+}
+
 impl KeyList {
     /// The list `id`, named `label` to a screen reader, at most `max_height` tall and scrolled by
-    /// `scroll`, which the screen keeps.
+    /// `scroll`, which the screen keeps. With `None` it is as tall as what it is in, which has a
+    /// height of its own.
     pub fn new(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         scroll: &ScrollHandle,
-        max_height: Pixels,
+        max_height: impl Into<Option<Pixels>>,
     ) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
             scroll: scroll.clone(),
-            max_height,
+            max_height: max_height.into(),
+            focus: None,
             chosen: None,
             rows: Vec::new(),
             uniform: None,
+            tiles: None,
+            groups: None,
             on_choose: None,
+            modified: false,
         }
+    }
+
+    /// The list is what `focus` is on: the screen puts the keyboard on it with it.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
     }
 
     /// The chosen row, counted from 0 among those that are not leaving.
@@ -94,7 +201,22 @@ impl KeyList {
 
     /// Called with the row a key asks for, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_choose = Some(Box::new(move |n, _, window, cx| f(n, window, cx)));
+        self.modified = false;
+        self
+    }
+
+    /// [`on_choose`](Self::on_choose) for a list where several rows may be chosen: it is also told
+    /// of the keys pressed with Shift or Ctrl (Cmd on a Mac), with those that are held, and of a
+    /// key that stays on the row it is on. The application says which rows are chosen, each drawn
+    /// so by itself; [`chosen`](Self::chosen) is the one the keys are on, which has the ring. A
+    /// click is the row's own, whose event says the same keys.
+    pub fn on_choose_with(
+        mut self,
+        f: impl Fn(usize, Modifiers, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_choose = Some(Box::new(f));
+        self.modified = true;
         self
     }
 
@@ -138,6 +260,38 @@ impl KeyList {
         });
         self
     }
+
+    /// The rows of a long list as tiles: as many columns as fit, each `least` wide or more and all
+    /// as wide, `gap` between them and between the lines, the height being
+    /// [`uniform_rows`](Self::uniform_rows)'s. The left and right arrows move by one, up and down
+    /// keep the column.
+    ///
+    /// Give it or not from one frame to the next to go from tiles to rows, with the same keys: the
+    /// chosen row, or the first in sight, stays in sight at about the same height. The width is
+    /// the one the last layout measured.
+    pub fn tiles(mut self, least: Pixels, gap: Pixels) -> Self {
+        self.tiles = Some(Tiles { least, gap });
+        self
+    }
+
+    /// The rows of a long list in groups, one after the other: `sizes` says how many rows each
+    /// holds, all of them together the rows there are, and `heading` what the one at an index is
+    /// called, for those in sight. The heading of the group at the top stays there until the next
+    /// one pushes it away; `surface` is the opaque colour the list is drawn on, which hides what
+    /// passes under it. The keys go from row to row, over the headings.
+    pub fn groups(
+        mut self,
+        surface: Hsla,
+        sizes: impl IntoIterator<Item = usize>,
+        heading: impl Fn(usize, &mut Window, &mut App) -> GroupHeading + 'static,
+    ) -> Self {
+        self.groups = Some(Groups {
+            surface,
+            sizes: sizes.into_iter().collect(),
+            heading: Box::new(heading),
+        });
+        self
+    }
 }
 
 impl ParentElement for KeyList {
@@ -152,9 +306,8 @@ struct Kept {
     focus: FocusHandle,
     /// The key of the chosen row last brought into sight, or on its way.
     chosen: Option<ElementId>,
-    /// The row of a long list that stays where it is when others come or go above it, and the index
-    /// it had.
-    anchor: Option<(ElementId, usize)>,
+    /// The row of a long list that stays where it is when others come or go above it.
+    anchor: Option<Anchor>,
     running: bool,
     motion: Motion,
     from: Pixels,
@@ -163,35 +316,146 @@ struct Kept {
     to: Option<Pixels>,
     /// The frames drawn: the first ones follow a layout from before the row.
     frames: usize,
+    /// The columns of a long list and the height of its rows: with others, the rows glide.
+    shape: Option<(usize, Pixels)>,
+    glide: Motion,
+    /// Where what glides comes from, down the column.
+    old: Places,
+    /// Where the rows and the headings were last drawn, from the top of the view.
+    drawn: Places,
+    /// The column up and down keep, past a line too short for it, and the row they left the
+    /// choice on.
+    column: Option<(usize, usize)>,
 }
 
-/// Where the rows that stay are down the column.
-enum Places {
-    /// As the last layout measured them: the children of the column they are.
+type Places = HashMap<ElementId, Bounds<Pixels>>;
+
+struct Anchor {
+    key: ElementId,
+    /// The index and the top it had.
+    row: usize,
+    top: Pixels,
+}
+
+impl Anchor {
+    /// The index of the row now, `None` when it is gone.
+    fn now(&self, rows: &Uniform) -> Option<usize> {
+        if self.row < rows.count && (rows.key)(self.row) == self.key {
+            return Some(self.row);
+        }
+        (0..rows.count).find(|n| (rows.key)(*n) == self.key)
+    }
+}
+
+impl Kept {
+    /// Moves the scroll with the row that holds the place of a long list, when rows came or went
+    /// above it or when they are in other lines, and starts the glide to those.
+    fn hold(
+        &mut self,
+        rows: &Uniform,
+        lines: &Lines,
+        scroll: &ScrollHandle,
+        now: Instant,
+        reduce: bool,
+    ) {
+        let Lines::Planned(plan) = lines else {
+            return;
+        };
+        let shape = (plan.columns, plan.height);
+        let turned = self.shape.replace(shape).is_some_and(|was| was != shape);
+        let was = scroll.offset();
+        let mut to = was.y;
+        self.anchor = self.anchor.take().and_then(|anchor| {
+            let row = anchor.now(rows)?;
+            let line = plan.line(row);
+            let by = plan.top(line) - anchor.top;
+            if by != px(0.) {
+                to = (to - by).min(px(0.));
+            }
+            if turned {
+                to = in_sight(scroll, lines, line, to).unwrap_or(to);
+            }
+            Some(Anchor { row, ..anchor })
+        });
+        let by = to - was.y;
+        if by != px(0.) {
+            scroll.set_offset(point(was.x, to));
+            self.from = (self.from + by).min(px(0.));
+            self.at = (self.at + by).min(px(0.));
+        }
+        if turned {
+            self.column = None;
+            self.glide.play(0., 1., Duration::ZERO, PANEL, now, reduce);
+            self.old = std::mem::take(&mut self.drawn);
+        }
+        // What is drawn is said from the top of the view, what glides down the column.
+        let by = if turned { to } else { by };
+        for place in self.old.values_mut() {
+            place.origin.y -= by;
+        }
+    }
+}
+
+/// Where the rows that stay are down the column, line by line.
+enum Lines {
+    /// As the last layout measured them, one row to a line: the children of the column they are.
     Measured(Vec<usize>),
-    /// One under the other, all as tall.
-    Uniform { count: usize, height: Pixels },
+    /// Computed, those of a long list.
+    Planned(Plan),
 }
 
-impl Places {
-    fn count(&self) -> usize {
+impl Lines {
+    /// How many rows there are.
+    fn rows(&self) -> usize {
         match self {
             Self::Measured(slots) => slots.len(),
-            Self::Uniform { count, .. } => *count,
+            Self::Planned(plan) => plan.count,
         }
     }
 
-    /// The top and the bottom of `row`, from the top of the column.
-    fn span(&self, scroll: &ScrollHandle, row: usize) -> Option<(Pixels, Pixels)> {
+    fn count(&self) -> usize {
+        match self {
+            Self::Measured(slots) => slots.len(),
+            Self::Planned(plan) => plan.lines,
+        }
+    }
+
+    /// The line and the column of `row`.
+    fn of(&self, row: usize) -> (usize, usize) {
+        match self {
+            Self::Measured(_) => (row, 0),
+            Self::Planned(plan) => (plan.line(row), plan.column(row)),
+        }
+    }
+
+    /// The row in `column` of `line`.
+    fn row(&self, line: usize, column: usize) -> usize {
+        match self {
+            Self::Measured(_) => line,
+            Self::Planned(plan) => plan.item(line, column),
+        }
+    }
+
+    /// The top and the bottom of `line`, from the top of the column.
+    fn span(&self, scroll: &ScrollHandle, line: usize) -> Option<(Pixels, Pixels)> {
         match self {
             Self::Measured(slots) => {
-                let row = scroll.bounds_for_item(slots[row])?;
+                let row = scroll.bounds_for_item(slots[line])?;
                 let top = scroll.bounds().top();
                 Some((row.top() - top, row.bottom() - top))
             }
-            Self::Uniform { height, .. } => {
-                Some((*height * row as f32, *height * (row + 1) as f32))
+            Self::Planned(plan) => {
+                let top = plan.top(line);
+                Some((top, top + plan.height))
             }
+        }
+    }
+
+    /// What the heading that stays at the top hides of the view.
+    fn heading(&self) -> Pixels {
+        match self {
+            Self::Measured(_) => px(0.),
+            Self::Planned(plan) => plan.heading,
         }
     }
 
@@ -199,41 +463,39 @@ impl Places {
     fn room(&self, scroll: &ScrollHandle) -> Pixels {
         let room = match self {
             Self::Measured(_) => scroll.max_offset().y,
-            Self::Uniform { count, height } => {
-                *height * *count as f32 - scroll.bounds().size.height
-            }
+            Self::Planned(plan) => plan.length - scroll.bounds().size.height,
         };
         room.max(px(0.))
     }
 }
 
-/// The offset that shows `row`, the closest to the one now.
-fn in_sight(scroll: &ScrollHandle, places: &Places, row: usize) -> Option<Pixels> {
-    let (top, bottom) = places.span(scroll, row)?;
+/// The offset that shows `line`, the closest to `from`.
+fn in_sight(scroll: &ScrollHandle, lines: &Lines, line: usize, from: Pixels) -> Option<Pixels> {
+    let (top, bottom) = lines.span(scroll, line)?;
     let view = scroll.bounds().size.height;
     if view <= px(0.) {
         return None;
     }
     // One taller than the view shows its start.
-    let to = scroll.offset().y.min(view - bottom).max(-top);
-    Some(to.clamp(-places.room(scroll), px(0.)))
+    let to = from.min(view - bottom).max(lines.heading() - top);
+    Some(to.clamp(-lines.room(scroll), px(0.)))
 }
 
-/// The row a page before (`back`) or after `from`: the farthest still within one view of it, and
+/// The line a page before (`back`) or after `from`: the farthest still within one view of it, and
 /// one at least.
-fn page(scroll: &ScrollHandle, places: &Places, from: usize, back: bool) -> usize {
-    let view = scroll.bounds().size.height;
-    let Some(here) = places.span(scroll, from) else {
+fn page(scroll: &ScrollHandle, lines: &Lines, from: usize, back: bool) -> usize {
+    let view = scroll.bounds().size.height - lines.heading();
+    let Some(here) = lines.span(scroll, from) else {
         return from;
     };
     let mut to = from;
     loop {
         let next = match back {
             true if to > 0 => to - 1,
-            false if to + 1 < places.count() => to + 1,
+            false if to + 1 < lines.count() => to + 1,
             _ => return to,
         };
-        let Some(there) = places.span(scroll, next) else {
+        let Some(there) = lines.span(scroll, next) else {
             return to;
         };
         let far = match back {
@@ -247,26 +509,19 @@ fn page(scroll: &ScrollHandle, places: &Places, from: usize, back: bool) -> usiz
     }
 }
 
-/// The rows of a long list to build at the offset `here`, in a view at most `tall`.
-fn built(rows: &Uniform, here: Pixels, tall: Pixels) -> Range<usize> {
-    // The layout brings back an offset past the end.
-    let top = (-here)
-        .min(rows.height * rows.count as f32 - tall)
-        .max(px(0.));
-    let first = (top / rows.height) as usize;
-    let end = ((top + tall) / rows.height).ceil() as usize;
-    first.saturating_sub(AROUND)..(end + AROUND).min(rows.count)
-}
-
-/// How far the row that holds the place of a long list went down since the last frame, `None` when
-/// it is where it was or is gone.
-fn moved(rows: &Uniform, anchor: &(ElementId, usize)) -> Option<Pixels> {
-    let (key, was) = anchor;
-    if *was < rows.count && (rows.key)(*was) == *key {
-        return None;
-    }
-    let is = (0..rows.count).find(|n| (rows.key)(*n) == *key)?;
-    Some(rows.height * (is as f32 - *was as f32))
+/// How far `t` is on the way from one place to another.
+fn between(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
+    let mix = |from: Pixels, to: Pixels| from + (to - from) * t;
+    Bounds::new(
+        point(
+            mix(from.origin.x, to.origin.x),
+            mix(from.origin.y, to.origin.y),
+        ),
+        size(
+            mix(from.size.width, to.size.width),
+            mix(from.size.height, to.size.height),
+        ),
+    )
 }
 
 impl RenderOnce for KeyList {
@@ -274,12 +529,28 @@ impl RenderOnce for KeyList {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         let uniform = self.uniform;
-        let places = match &uniform {
-            Some(rows) => Places::Uniform {
-                count: rows.count,
-                height: rows.height,
-            },
-            None => Places::Measured(
+        let groups = self.groups;
+        let tiled = self.tiles.is_some();
+        // How wide the last layout made the list: one never laid out has no columns yet, and builds
+        // no tile.
+        let measured = self.scroll.bounds().size;
+        let width = measured.width;
+        let known = !tiled || width > px(0.);
+        let lines = match &uniform {
+            Some(rows) => {
+                let heading = room(HEADING, FontRole::Ui, 12.5);
+                let groups = groups
+                    .as_ref()
+                    .map(|groups| (heading, groups.sizes.as_slice()));
+                Lines::Planned(Plan::new(
+                    rows.count,
+                    rows.height,
+                    width,
+                    self.tiles,
+                    groups,
+                ))
+            }
+            None => Lines::Measured(
                 self.rows
                     .iter()
                     .enumerate()
@@ -288,14 +559,24 @@ impl RenderOnce for KeyList {
                     .collect(),
             ),
         };
+        let plan = match &lines {
+            Lines::Planned(plan) => Some(plan),
+            Lines::Measured(_) => None,
+        };
+        let long = uniform.as_ref().zip(plan);
         let key = |n: usize| match &uniform {
             Some(rows) => (rows.key)(n),
             None => n.into(),
         };
-        let count = places.count();
+        let count = lines.rows();
         let chosen = self.chosen.filter(|chosen| *chosen < count);
         // The view is never taller, whatever the last layout made of it.
-        let tall = self.max_height.min(window.viewport_size().height);
+        let fills = self.max_height.is_none();
+        let most = self.max_height.unwrap_or(match measured.height {
+            height if height > px(0.) => height,
+            _ => Pixels::MAX,
+        });
+        let tall = most.min(window.viewport_size().height);
         let kept = window.use_keyed_state(part(&self.id, "kept"), cx, |_, cx| Kept {
             focus: cx.focus_handle(),
             chosen: None,
@@ -306,18 +587,16 @@ impl RenderOnce for KeyList {
             at: px(0.),
             to: None,
             frames: 0,
+            shape: None,
+            glide: Motion::settled(1.),
+            old: Places::new(),
+            drawn: Places::new(),
+            column: None,
         });
         let scroll = self.scroll;
         let again = kept.update(cx, |kept, _| {
-            let by = uniform
-                .as_ref()
-                .zip(kept.anchor.as_ref())
-                .and_then(|(rows, anchor)| moved(rows, anchor));
-            if let Some(by) = by {
-                let shifted = |offset: Pixels| (offset - by).min(px(0.));
-                let offset = scroll.offset();
-                scroll.set_offset(point(offset.x, shifted(offset.y)));
-                (kept.from, kept.at) = (shifted(kept.from), shifted(kept.at));
+            if let Some(rows) = uniform.as_ref().filter(|_| known) {
+                kept.hold(rows, &lines, &scroll, now, reduce);
             }
             let here = scroll.offset().y;
             let said = chosen.map(&key);
@@ -334,7 +613,7 @@ impl RenderOnce for KeyList {
                 return false;
             };
             kept.frames += 1;
-            let to = in_sight(&scroll, &places, chosen);
+            let to = in_sight(&scroll, &lines, lines.of(chosen).0, here);
             if let Some(to) = to {
                 kept.at = kept.from + (to - kept.from) * kept.motion.value(now);
                 scroll.set_offset(point(scroll.offset().x, kept.at));
@@ -351,18 +630,34 @@ impl RenderOnce for KeyList {
             window.request_animation_frame();
         }
         let here = scroll.offset().y;
-        if let Some(rows) = &uniform {
+        if let Some(plan) = plan {
+            // What the heading at the top hides is not in sight.
+            let clear = plan.heading - here;
             let seen = |row: &usize| {
-                let top = rows.height * *row as f32 + here;
-                top < tall && top + rows.height > px(0.)
+                let top = plan.top(plan.line(*row));
+                top + here < tall && top + plan.height > clear
             };
-            let first = (here < px(-1.)).then(|| (-here / rows.height) as usize);
-            let anchor = chosen.filter(seen).or(first).filter(|row| *row < count);
+            let first = (here < px(-1.))
+                .then(|| plan.line_at(clear))
+                .filter(|line| *line < plan.lines);
             kept.update(cx, |kept, _| {
-                kept.anchor = anchor.map(|row| (key(row), row));
+                // The same one while it is in the first line: from tiles to rows and back, the
+                // list comes back to where it was.
+                let held = kept.anchor.take().map(|anchor| anchor.row);
+                let held = held.filter(|row| *row < count && first == Some(plan.line(*row)));
+                let row = chosen
+                    .filter(seen)
+                    .or(held)
+                    .or(first.map(|line| plan.item(line, 0)));
+                kept.anchor = row.filter(|_| known).map(|row| Anchor {
+                    key: key(row),
+                    row,
+                    top: plan.top(plan.line(row)),
+                });
             });
         }
-        let focus = kept.read(cx).focus.clone().tab_stop(count > 0);
+        let focus = self.focus.unwrap_or_else(|| kept.read(cx).focus.clone());
+        let focus = focus.tab_stop(count > 0);
         let (ring, ink) = focus_ring(&self.id, &focus, window, cx);
         let around = |id: ElementId, alpha: f32| {
             (alpha > 0.).then(|| {
@@ -391,22 +686,78 @@ impl RenderOnce for KeyList {
                 .child(row)
                 .children(mark)
         };
-        let rows: Vec<AnyElement> = match &uniform {
-            Some(rows) => {
-                let built = built(rows, here, tall);
-                let top = rows.height * built.start as f32;
-                let drawn: Vec<_> = built
-                    .map(|n| {
-                        let row = (rows.row)(n, window, cx);
-                        framed(Some(n), row, window, cx).h(rows.height)
-                    })
-                    .collect();
+        let rows: Vec<AnyElement> = match long {
+            Some((rows, plan)) => {
+                let (glide, old) =
+                    kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
+                let gliding = glide.is_running(now);
+                if gliding {
+                    window.request_animation_frame();
+                }
+                // The layout brings back an offset past the end.
+                let top = (-here).min(plan.length - tall).max(px(0.));
+                let mut drawn = Places::new();
+                // Where to draw what goes to `to`, and how far it is in: what was in sight glides
+                // there, the others fade in.
+                let mut placed = |key: ElementId, to: Bounds<Pixels>| {
+                    let from = old.get(&key).filter(|_| gliding);
+                    let place = from.map_or(to, |from| between(*from, to, glide.value(now)));
+                    let mut seen = place;
+                    seen.origin.y -= top;
+                    drawn.insert(key, seen);
+                    let shown = match from {
+                        None if gliding => glide.value(now),
+                        _ => 1.,
+                    };
+                    (place, shown)
+                };
+                let shown = plan.lines_in(top, top + tall);
+                let built =
+                    shown.start.saturating_sub(AROUND)..(shown.end + AROUND).min(plan.lines);
+                let mut parts = Vec::new();
+                for n in plan.items_of(built).filter(|_| known) {
+                    let (place, shown) = placed(key(n), plan.place(n));
+                    seen::note(&part(&self.id, &format!("in-{n}")), shown);
+                    let row = (rows.row)(n, window, cx);
+                    let row = framed(Some(n), row, window, cx)
+                        .absolute()
+                        .left(place.origin.x)
+                        .top(place.origin.y)
+                        .h(place.size.height)
+                        // A row at rest is as wide as the list, whatever the last layout made it.
+                        .when(tiled || gliding, |row| row.w(place.size.width))
+                        .when(gliding, |row| row.overflow_hidden().opacity(shown));
+                    parts.push(row.into_any_element());
+                }
+                for groups in groups.iter().filter(|_| known) {
+                    for (n, y) in plan.headings_in(top, top + tall) {
+                        let id = part(&self.id, &format!("heading-{n}"));
+                        let to = Bounds::new(point(px(0.), y), size(width, plan.heading));
+                        let (place, shown) = placed(id.clone(), to);
+                        let heading = (groups.heading)(n, window, cx)
+                            .draw(id, groups.sizes[n], groups.surface, window, cx)
+                            .absolute()
+                            .top(place.origin.y)
+                            .left_0()
+                            .right_0()
+                            .h(place.size.height)
+                            .opacity(shown)
+                            .test_support();
+                        parts.push(heading.into_any_element());
+                    }
+                }
+                kept.update(cx, |kept, _| {
+                    kept.drawn = drawn;
+                    if gliding {
+                        kept.old = old;
+                    }
+                });
                 let column = div()
                     .relative()
                     .flex_none()
                     .w_full()
-                    .h(rows.height * count as f32)
-                    .child(div().absolute().top(top).left_0().right_0().children(drawn));
+                    .h(plan.length)
+                    .children(parts);
                 vec![column.into_any_element()]
             }
             None => {
@@ -438,7 +789,6 @@ impl RenderOnce for KeyList {
             cx,
         );
         let around_list = around(part(&self.id, "ring"), ring * none);
-        let keys = self.on_choose.map(Arc::new);
         let mut list = div()
             .id(self.id.clone())
             .named(Role::List, self.label)
@@ -446,34 +796,71 @@ impl RenderOnce for KeyList {
             .when(uniform.is_some(), |list| list.aria_size_of_set(count))
             .relative()
             .w_full()
+            .when(fills, |list| list.h_full())
             .child(ScrollArea::new(part(&self.id, "area"), &scroll, self.max_height).children(rows))
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
-        if let Some(on_choose) = keys.filter(|_| count > 0) {
-            let scroll = scroll.clone();
+        if let Some(on_choose) = self.on_choose.filter(|_| count > 0) {
+            let (scroll, modified) = (scroll.clone(), self.modified);
             list = list.on_key_down(move |event, window, cx| {
-                if event.keystroke.modifiers.modified() {
+                let held = event.keystroke.modifiers;
+                let others = Modifiers {
+                    shift: false,
+                    ..held
+                };
+                let several = !others.modified() || others == Modifiers::secondary_key(cx);
+                if held.modified() && !(modified && several) {
                     return;
                 }
                 let last = count - 1;
-                let to = match event.keystroke.key.as_str() {
-                    "up" => chosen.map_or(last, |at| at.saturating_sub(1)),
-                    "down" => chosen.map_or(0, |at| (at + 1).min(last)),
-                    "pageup" => chosen.map_or(0, |at| page(&scroll, &places, at, true)),
-                    "pagedown" => chosen.map_or(0, |at| page(&scroll, &places, at, false)),
-                    "home" => 0,
-                    "end" => last,
+                let key = event.keystroke.key.as_str();
+                let mut kept_column = None;
+                let to = match (key, chosen) {
+                    ("up" | "down" | "pageup" | "pagedown", Some(at)) => {
+                        let (line, own) = lines.of(at);
+                        let column = kept
+                            .read(cx)
+                            .column
+                            .filter(|(row, _)| *row == at)
+                            .map_or(own, |(_, column)| column);
+                        let line = match key {
+                            "up" => line.saturating_sub(1),
+                            "down" => (line + 1).min(lines.count() - 1),
+                            _ => page(&scroll, &lines, line, key == "pageup"),
+                        };
+                        let to = lines.row(line, column);
+                        kept_column = Some((to, column));
+                        to
+                    }
+                    ("left", _) if tiled => chosen.map_or(last, |at| at.saturating_sub(1)),
+                    ("right", _) if tiled => chosen.map_or(0, |at| (at + 1).min(last)),
+                    ("up", None) | ("end", _) => last,
+                    ("down" | "pageup" | "pagedown", None) | ("home", _) => 0,
                     _ => return,
                 };
+                kept.update(cx, |kept, _| kept.column = kept_column);
                 // The key is the list's, also at an end of it: the page behind stays put.
                 cx.stop_propagation();
-                if chosen != Some(to) {
-                    on_choose(to, window, cx);
+                if modified || chosen != Some(to) {
+                    on_choose(to, held, window, cx);
                 }
             });
         }
-        list.test_support()
+        let list = list
+            .test_support()
             // After `test_support`, which tells a test only of a focus given from there on.
-            .track_focus(&focus)
+            .track_focus(&focus);
+        if !tiled && !fills {
+            return list.into_any_element();
+        }
+        // The columns follow the width, and what is built the height, once they are measured.
+        Through::new(list)
+            .prepaint(move |list, window, cx| {
+                list.prepaint(window, cx);
+                if scroll.bounds().size != measured {
+                    window.request_animation_frame();
+                }
+            })
+            .into_any_element()
     }
 }

@@ -565,6 +565,8 @@ column of rows (`ListRow`s, the chosen one `.selected(true)`) that is one stop o
 up and down arrows move the choice, Page Up and Page Down by a view, Home and End to the first and
 last. While the keyboard is on it a ring stands around the chosen row, or around the list while
 none is chosen. It scrolls past `max_height` as a `ScrollArea`, the chosen row brought into sight.
+With `None` in place of `max_height` it is as tall as what it is in, which has a height of its own (a
+pane). `.track_focus(&focus)` gives it the screen's own focus, to put the keyboard on it.
 Rows of a `Listing` are given with `.item(id, placement, row)`.
 
 Every one of those rows is built on every frame: right for some dozens, not for thousands. A long
@@ -595,6 +597,41 @@ KeyList::new("letters", "Letters", &scroll, px(400.))
 - **Rows that come and go are not animated one by one** in the long list: they are there, or gone,
   at once. The hover, the choice, the ring and the glide to the chosen row are animated as in the
   short one. A list whose rows should unfold is a `Listing`'s, given with `.item(..)`.
+
+### In groups, and as tiles
+
+A long list may be in groups, and its rows be tiles instead:
+
+```rust
+let list = KeyList::new("photos", "Photographs", &scroll, px(600.))
+    .chosen(chosen)
+    .on_choose_with(f)                              // told the index and the keys held
+    .groups(p.bg, sizes, move |n, _, _| {           // how many rows each month has
+        GroupHeading::new(months[n].clone()).trailing(places[n].clone())
+    })
+    .uniform_rows(photos.len(), px(if tiles { 170. } else { 36. }), key, row);
+let list = if tiles { list.tiles(px(150.), px(4.)) } else { list };
+```
+
+- **A heading** says its name, how many rows the group has and what `.trailing(..)` gives it. The one
+  of the group at the top of the view stays there, its rows passing under it, until the next one
+  pushes it away. The colour given to `.groups` is the opaque one the list is drawn on. The keys go
+  from a row to a row, over the headings, and a row they go to is never left under one. The sizes
+  add up to the number of rows; a group may have none.
+- **Tiles**: as many columns as fit for the least width, all as wide, with the gap between them; the
+  height is the one of `.uniform_rows`, and `row` builds the tile, as large as its place
+  (`.size_full()`). Left and right move by one; up, down and the pages keep the column, also past a
+  line too short for it.
+- **From one to the other**, the application gives `.tiles(..)` or not, with the same keys. Then, and
+  when the number of columns changes, the chosen row, or the first in sight when it is not, stays in
+  sight at about the same height; what was in sight glides to its new place over `PANEL`, what
+  comes fades in, and what is no longer in sight is gone at once.
+- The columns follow the width the last layout measured: a list never laid out draws its tiles from
+  its second frame on.
+- **Several chosen**: `.on_choose_with(f)` in place of `.on_choose(f)` also tells the keys pressed with
+  Shift or Ctrl (Cmd on a Mac), and which are held. The application decides which rows are chosen
+  and draws them so; `.chosen(..)` stays the one the keys are on, which has the ring. A click is the
+  row's own, whose event says the same (`event.modifiers()`).
 
 ## A line between two panes
 
@@ -700,7 +737,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected |
-| `KeyList` | list | with `uniform_rows`, how many rows |
+| `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |

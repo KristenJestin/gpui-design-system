@@ -11,13 +11,13 @@ use client::Client;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, EmptyState, Field,
-    FilterChip, FilterChips, FlatRow, FooterAction, Group, Icon, KeyList, LabelledLine, ListCard,
-    ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
-    ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode, QuoteBlock,
-    QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField,
-    Section, Segmented, Select, SelectOption, SetHere, Split, SplitChange, StripHandle, Subpage,
-    Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook,
-    TokenText, TreeRow, Unfolding, follow_theme, text_input,
+    FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon, KeyList,
+    LabelledLine, ListCard, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
+    ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode,
+    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
+    SearchField, Section, Segmented, Select, SelectOption, SetHere, Split, SplitChange,
+    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1504,6 +1504,30 @@ fn a_long_key_list_says_its_name_and_how_many_rows_it_has() {
     assert_eq!(list.node.size_of_set(), Some(20_000));
     client.find(Role::ListItem, "Message 0");
     assert!(client.try_find(Role::ListItem, "Message 100").is_none());
+}
+
+fn grouped_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let list = KeyList::new("inbox", "Messages", &page.scroll, px(200.))
+        .groups(palette(cx).bg, [2, 10], |n, _, _| {
+            GroupHeading::new(["Today", "Yesterday"][n])
+        })
+        .uniform_rows(
+            12,
+            px(40.),
+            |n| n.into(),
+            |n, _, _| ListRow::new(("message", n), format!("Message {n}")),
+        );
+    vec![list.into_any_element()]
+}
+
+#[test]
+fn the_heading_of_a_group_is_a_heading_and_says_how_many_it_holds() {
+    let (client, _) = page(grouped_list);
+    client.find(Role::Heading, "Today");
+    client.find(Role::Label, "2");
+    client.find(Role::Heading, "Yesterday");
+    client.find(Role::Label, "10");
+    client.find(Role::ListItem, "Message 0");
 }
 
 #[test]
