@@ -88,7 +88,7 @@ pub(crate) fn said_under(
     out: Pixels,
     shown: f32,
     cx: &App,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let p = palette(cx);
     let bubble = div()
         .id(id)
