@@ -309,7 +309,7 @@ impl RenderOnce for Modal {
             }
         };
         if self.open {
-            open_holding_overlay(self.id.clone(), close.clone(), cx);
+            open_holding_overlay(self.id.clone(), close.clone(), window, cx);
         }
         let (on_scrim, on_key, on_cancel) = (close.clone(), close.clone(), close.clone());
         let scrim = div()

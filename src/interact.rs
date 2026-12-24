@@ -4,7 +4,8 @@
 //! The state lives in the element's keyed state; it is touched only by the pointer, so nothing
 //! here runs at rest.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Div, Element, ElementId, Entity, FocusHandle, Global, Hsla, InteractiveElement,
     IntoElement, MouseButton, NavigationDirection, RenderOnce, Stateful,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, WindowId, div,
 };
 
 use crate::color::mix;
@@ -46,14 +47,20 @@ pub fn dismiss_on_navigate<E: InteractiveElement>(
         })
 }
 
-/// The overlays drawn open in this frame, in drawing order, each with how it is dismissed. A key
-/// has no pointer to say which one it is meant for, and no focus inside the overlay: the window's
-/// root asks for the topmost.
+/// The overlays open, the first opened first, each with how it is dismissed. A key has no pointer
+/// to say which one it is meant for, and no focus inside the overlay: the window's root asks for
+/// the topmost.
+///
+/// The global itself is never written once set: an overlay says it is open each time it is drawn,
+/// and GPUI draws a view again in every frame when what it read is written in every frame.
 #[derive(Default)]
-struct Overlays(Vec<Overlay>);
+struct Overlays(RefCell<Vec<Overlay>>);
 
 struct Overlay {
-    id: ElementId,
+    window: WindowId,
+    /// Alive for as long as the overlay is drawn open, by a view drawn again or kept as it was:
+    /// one that closed, or that is gone with its page, is open no more, whoever is drawn then.
+    drawn: Weak<()>,
     dismiss: Dismiss,
     /// A dialog or a list: the keys are its own while it is open.
     holds_keys: bool,
@@ -63,65 +70,75 @@ type Dismiss = Rc<dyn Fn(&mut Window, &mut App)>;
 
 impl Global for Overlays {}
 
-/// Called by the window's root before it draws a frame: the overlays that are open say so again.
-pub fn forget_overlays(cx: &mut App) {
-    // Read by the root itself, and written only when one was open: the root is then drawn again
-    // in each frame drawn while an overlay is open and in the first one after, even when what
-    // held it is gone, and is left as it is otherwise.
-    let open = cx.try_global::<Overlays>();
-    if open.is_some_and(|open| !open.0.is_empty()) {
-        cx.default_global::<Overlays>().0.clear();
-    }
-}
-
 /// An open overlay says, as it is drawn, how it is dismissed. One that is not drawn open (closed,
-/// or closing) does not say it.
+/// or closing) does not say it. `id` is its own in the view that draws it.
 pub fn open_overlay(
     id: ElementId,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
     cx: &mut App,
 ) {
-    say_open(id, Rc::new(dismiss), false, cx);
+    say_open(id, Rc::new(dismiss), false, window, cx);
 }
 
 /// [`open_overlay`] for a dialog or a list, which holds the keys while it is open.
 pub(crate) fn open_holding_overlay(
     id: ElementId,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
     cx: &mut App,
 ) {
-    say_open(id, Rc::new(dismiss), true, cx);
+    say_open(id, Rc::new(dismiss), true, window, cx);
 }
 
-fn say_open(id: ElementId, dismiss: Dismiss, holds_keys: bool, cx: &mut App) {
-    // Read as well as written: GPUI draws a view again only when what it read changed, and the
-    // root, drawn again, forgets the overlay that is not said again.
-    let _ = cx.try_global::<Overlays>();
-    let open = &mut cx.default_global::<Overlays>().0;
-    open.retain(|known| known.id != id);
-    open.push(Overlay {
-        id,
-        dismiss,
-        holds_keys,
-    });
+fn say_open(id: ElementId, dismiss: Dismiss, holds_keys: bool, window: &mut Window, cx: &mut App) {
+    // GPUI lets go of an element's state in the first frame that does not ask for it.
+    let drawn = window
+        .use_keyed_state(part(&id, "open"), cx, |_, _| Rc::new(()))
+        .read(cx)
+        .clone();
+    let window = window.window_handle().window_id();
+    if !cx.has_global::<Overlays>() {
+        cx.set_global(Overlays::default());
+    }
+    let mut open = cx.global::<Overlays>().0.borrow_mut();
+    open.retain(|known| known.drawn.strong_count() > 0);
+    let drawn = Rc::downgrade(&drawn);
+    match open.iter_mut().find(|known| known.drawn.ptr_eq(&drawn)) {
+        // Drawn again, it keeps its place: another may have opened over it.
+        Some(known) => known.dismiss = dismiss,
+        None => open.push(Overlay {
+            window,
+            drawn,
+            dismiss,
+            holds_keys,
+        }),
+    }
 }
 
 /// Whether a dialog or a list (a menu, a select) was drawn open in the last frame: the window's
-/// own shortcuts leave the keys to it.
+/// own shortcuts leave the keys to it. Asked as a key or a press comes, never as a view is drawn:
+/// nothing draws it again when the answer changes.
 pub fn keys_held(cx: &App) -> bool {
-    cx.try_global::<Overlays>()
-        .is_some_and(|open| open.0.iter().any(|overlay| overlay.holds_keys))
+    cx.try_global::<Overlays>().is_some_and(|open| {
+        let open = open.0.borrow();
+        open.iter()
+            .any(|overlay| overlay.holds_keys && overlay.drawn.strong_count() > 0)
+    })
 }
 
 /// Dismisses the topmost open overlay, as the mouse's back and forward buttons do. Whether there
 /// was one.
 pub fn dismiss_top_overlay(window: &mut Window, cx: &mut App) -> bool {
-    let Some(dismiss) = cx
-        .default_global::<Overlays>()
-        .0
-        .last()
-        .map(|overlay| overlay.dismiss.clone())
-    else {
+    let here = window.window_handle().window_id();
+    let top = cx.try_global::<Overlays>().and_then(|open| {
+        let open = open.0.borrow();
+        open.iter()
+            .rev()
+            .find(|overlay| overlay.window == here && overlay.drawn.strong_count() > 0)
+            .map(|overlay| overlay.dismiss.clone())
+    });
+    let Some(dismiss) = top else {
         return false;
     };
     dismiss(window, cx);

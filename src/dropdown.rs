@@ -429,6 +429,7 @@ fn overlay(
         open_holding_overlay(
             ElementId::Name(format!("{}-menu", id_text(id)).into()),
             move |window, cx| (dismiss.navigate)(window, cx),
+            window,
             cx,
         );
     }
