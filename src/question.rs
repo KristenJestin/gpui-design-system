@@ -31,10 +31,10 @@
 //! ```
 //!
 //! Its parts, for a test: those of a [`Modal`], the main action `<id>-action`, the danger
-//! `<id>-danger`, another way out `<id>-<key>`, the pictures `<id>-pictures` (a
-//! [`ScrollArea`]) and each of them `<id>-picture-<key>`, itself `<id>-picture-<key>-image`,
-//! its name `<id>-picture-<key>-name`, the field `<id>-field`, and why the main action waits `<id>-waits`, how far it is shown being in
-//! [`seen`](crate::seen).
+//! `<id>-danger`, another way out `<id>-<key>`, the pictures `<id>-pictures` (a [`ScrollArea`]), the
+//! place of each `<id>-picture-<key>`, what is drawn in it `<id>-picture-<key>-image` and its name
+//! `<id>-picture-<key>-name`, the field `<id>-field`, and why the main action waits `<id>-waits`,
+//! how far it is shown being in [`seen`](crate::seen).
 
 use std::rc::Rc;
 
