@@ -39,6 +39,13 @@ pub struct Toggle {
 }
 
 impl Toggle {
+    pub(crate) fn new(call: impl Fn(&mut Window, &mut App) + 'static, focus: FocusHandle) -> Self {
+        Self {
+            call: Rc::new(call),
+            focus,
+        }
+    }
+
     /// Opens the popover, or closes it if it is open.
     pub fn call(&self, window: &mut Window, cx: &mut App) {
         (self.call)(window, cx)

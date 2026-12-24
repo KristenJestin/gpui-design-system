@@ -440,6 +440,56 @@ forward buttons) the focus is left where the owner put it. It is the list of the
 `<id>-backdrop`, its content `<id>-content`. `open`, `close` (which returns the focus) and `toggle`
 take the window; `is_open` says where it is.
 
+## A list with pictures that says what is pointed at
+
+`PointedList` is a list in a popover, to go from one thing to another by looking at it: the
+application shows the row pointed at while the list is open, and takes it back when none is. It is
+built on every frame, under the element that opens it, given a `Toggle` as a `Popover`'s:
+
+```rust
+let rows = views.iter().map(|view| {
+    PointedRow::new(view.id.clone(), view.name.clone())
+        .line("Seen from above")          // a second line, if it needs one
+        .picture(view.picture.clone())    // an Option: it may come later
+        .menu(view.menu.clone())          // or `.trailing(|window, cx| ..)`: a mark, a button
+});
+PointedList::new("views", "Views", rows, |open, toggle, _, _| {
+    Button::secondary("views-button", "Front")
+        .expanded(open)
+        .track_focus(toggle.focus())
+        .on_click(move |_, window, cx| toggle.call(window, cx))
+        .into_any_element()
+})
+.current(Some(at))
+.search("Search views")
+.on_change(move |pointing, window, cx| match pointing {
+    Pointing::At(row) => show(row, window, cx),
+    Pointing::Left => show_the_current_one(window, cx),
+    Pointing::Chosen(row) => keep(row, window, cx),
+    Pointing::Escaped | Pointing::Outside => {}
+})
+```
+
+`At` and `Left` are told once each, by the pointer and by the keys alike, with no `Left` from one
+row to the next. A list that closes without a choice tells `Left` first when a row was pointed at,
+then `Escaped` or `Outside`; `Chosen` comes alone, for the current row too. A pointer at rest under
+a list that opens, scrolls or changes points at nothing until it moves, and the row of an open menu
+stays pointed at.
+
+It opens with the current row in sight, a check on it and the keys on it. Up, Down, Home and End
+move, Enter chooses, Escape closes, the Menu key or Shift+F10 opens the row's menu, and the
+keyboard goes back where it was. Past nine rows (`SEARCHED_PAST`) a search field stands above them:
+what is typed goes there, the names and the second lines are searched, the keys are on the first
+match, Home and End are the text's once there is one, and Escape clears it before it closes the
+list. The list keeps its height meanwhile.
+
+A picture is 48 by 36, cut to fill; its place is kept until it comes. The list is 286 px wide unless
+`.width(px)`, lined up on the left edge of its trigger unless `.align(Align::End)` or no room.
+
+What moves: the list rises and fades in over `ENTER` and out over `HOVER`; the light of a row, its
+ring under the keys and its "⋯" button fade over `HOVER`; a picture that comes, the check, a row
+that comes, goes or does not match, over `PANEL`.
+
 ## A list that scrolls past a height
 
 `ScrollArea::new(id, &scroll, max_height)` holds rows (it is a parent: `.children(..)`, each row in
@@ -1008,6 +1058,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
 | `Modal`, `Confirm` | dialog, alert dialog | modal |
 | `Popover` | dialog | |
+| `PointedList` | dialog, list box, option | an option: checked when it is the current one, selected too when it is pointed at, its second line as its description |
 | `Toast` | alert for a failure, status otherwise | read out as it comes |
 | `Progress`, `ProgressRing` | progress indicator | percentage |
 | `Field`, `SearchField` | group, holding its control | |

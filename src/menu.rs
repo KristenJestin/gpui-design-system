@@ -65,7 +65,7 @@ pub struct Menu {
 pub const MENU_HINT: &str = "More actions: right click or Shift+F10";
 
 /// Whether `keystroke` opens the menu of the focused row: the Menu key, or Shift+F10.
-fn opens_menu(keystroke: &Keystroke) -> bool {
+pub(crate) fn opens_menu(keystroke: &Keystroke) -> bool {
     let m = &keystroke.modifiers;
     match keystroke.key.as_str() {
         "menu" => !m.control && !m.alt && !m.platform,
@@ -314,6 +314,11 @@ impl Menu {
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = width;
         self
+    }
+
+    /// Whether it draws a button of its own: a [`context`](Self::context) one does not.
+    pub(crate) fn has_button(&self) -> bool {
+        !self.context
     }
 
     pub fn is_open(&self) -> bool {
