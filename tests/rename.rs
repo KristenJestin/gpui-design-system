@@ -103,6 +103,8 @@ fn host(cx: &mut TestAppContext) -> (Rc<Told>, &mut VisualTestContext) {
     });
     cx.simulate_resize(size(px(900.), px(700.)));
     cx.update(|window, cx| {
+        // A window that is not active tells no focus or blur, which leaving the field is.
+        window.activate_window();
         let focus = view.read(cx).focus.clone();
         window.focus(&focus, cx);
         window.render_frame(cx);
