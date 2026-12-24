@@ -1495,6 +1495,7 @@ fn closing(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElemen
             .tab("home", "Home")
             .tab("letter", "Letter")
             .closable()
+            .unkept(Some("changes not kept".into()))
             .on_close(tell!(cx, |_page, at| format!("close {at}")))
             .into_any_element(),
         KeyList::new("inbox", "Messages", &page.scroll, px(200.))
@@ -1513,6 +1514,16 @@ fn the_cross_of_a_tab_is_a_button_a_client_presses() {
     assert!(client.try_find(Role::Button, "Close Home").is_none());
     client.click(Role::Button, "Close Letter");
     assert_eq!(told(&client, &view), ["close 1"]);
+}
+
+#[test]
+fn a_client_is_told_the_words_of_a_tab_that_is_not_kept() {
+    let (client, _) = page(closing);
+    // The chosen one, whose click is taken away, and another one.
+    let letter = client.find(Role::Tab, "Letter").node;
+    assert_eq!(letter.description(), Some("changes not kept"));
+    let home = client.find(Role::Tab, "Home").node;
+    assert_eq!(home.description(), None);
 }
 
 fn long_list(page: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {

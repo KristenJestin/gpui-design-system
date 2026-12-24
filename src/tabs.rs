@@ -13,6 +13,11 @@
 //! whole in a tooltip. Tabs never shrink: without the room they scroll sideways, the chosen
 //! one brought into sight.
 //!
+//! A tab with something not kept in it ([`Tabs::unkept`]) has a dot where its cross is: under the
+//! pointer the dot fades into the cross, which can be pressed there also before it is seen. A tab
+//! without a cross has the dot in its end padding. Either way the tab keeps its width. The words
+//! given with it are the tab's description, and follow the name in the tooltip of a cut one.
+//!
 //! The tabs are one stop of the Tab key: the arrows choose the one before or after, round the
 //! ends, Home and End the first and the last, Delete closes the chosen one, and the focus stays on
 //! the tabs, on the one chosen next. A press leaves the focus where it was.
@@ -36,7 +41,7 @@ use crate::color::mix;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
 use crate::ids::part;
-use crate::interact::{focus_ring, hoverable};
+use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
 use crate::look::{Shaped as _, Side, Surface, Which, look};
 use crate::motion::{Motion, PANEL, SWAP_FROM};
@@ -62,6 +67,8 @@ const ICON: f32 = 14.;
 const ICON_GAP: f32 = 6.;
 /// Between a tab's words and its cross, and between the cross and the tab's end.
 const CLOSE_GAP: f32 = 4.;
+/// The dot of a tab that is not kept: small enough for the end padding of a tab without a cross.
+const DOT: f32 = 6.;
 
 pub(crate) const TEXT: f32 = 12.5;
 pub(crate) const COUNT: f32 = 11.;
@@ -76,6 +83,7 @@ struct Tab {
     count: Option<SharedString>,
     icon: Option<Icon>,
     closable: bool,
+    unkept: Option<SharedString>,
 }
 
 impl Tab {
@@ -86,6 +94,7 @@ impl Tab {
             count,
             icon: None,
             closable: false,
+            unkept: None,
         }
     }
 }
@@ -122,7 +131,7 @@ pub struct Tabs {
 impl Tabs {
     /// `label` says what the tabs switch (their accessible name); each tab is `<id>-<key>`, its
     /// count `<id>-<key>-count`, its name when cut `<id>-<key>-name`, its icon `<id>-<key>-icon`,
-    /// its cross `<id>-<key>-close`, the marker `<id>-marker`.
+    /// its cross `<id>-<key>-close`, its dot `<id>-<key>-dot`, the marker `<id>-marker`.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: usize) -> Self {
         Self {
             id: id.into(),
@@ -164,6 +173,15 @@ impl Tabs {
     pub fn closable(mut self) -> Self {
         if let Some(tab) = self.tabs.last_mut() {
             tab.closable = true;
+        }
+        self
+    }
+
+    /// Something in the tab just added is not kept, `words` saying what ("changes not kept"):
+    /// a dot says it, where the cross of a closable tab is. `None` when all is kept.
+    pub fn unkept(mut self, words: Option<SharedString>) -> Self {
+        if let Some(tab) = self.tabs.last_mut() {
+            tab.unkept = words;
         }
         self
     }
@@ -430,6 +448,10 @@ impl RenderOnce for Tabs {
             let id = name(&tab.key, None);
             let glyph = tab.icon.map(|glyph| (name(&tab.key, Some("icon")), glyph));
             let cut = names[row] > MAX_NAME;
+            // How far the dot is in: it fades when the tab starts or stops being kept, and a tab
+            // that leaves keeps the one it had.
+            let dot_id = name(&tab.key, Some("dot"));
+            let dotted = fade(dot_id.clone(), tab.unkept.is_some(), PANEL, window, cx);
             let words = if cut {
                 let words = div()
                     .id(name(&tab.key, Some("name")))
@@ -439,7 +461,12 @@ impl RenderOnce for Tabs {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .child(tab.label.clone());
-                tipped_when_cut(words, tab.label.clone(), window, cx)
+                // Only its first line says whether the name is cut.
+                let said = match &tab.unkept {
+                    Some(more) => format!("{}\n{more}", tab.label).into(),
+                    None => tab.label.clone(),
+                };
+                tipped_when_cut(words, said, window, cx)
             } else {
                 tab.label.clone().into_any_element()
             };
@@ -488,13 +515,10 @@ impl RenderOnce for Tabs {
                         .child(icon(Icon::Close).text_color(p.mute))
                         .into_any_element(),
                 };
-                div()
-                    .flex_none()
-                    .ml(px(CLOSE_GAP))
-                    .mr(px(CLOSE_GAP))
-                    .child(glyph)
-                    .into_any_element()
+                glyph
             });
+            let closable = tab.closable;
+            let cross_id = name(&tab.key, Some("cross"));
             // The words go in after the fill, which the hover paints. They keep the tab's whole
             // width, which clips them while it grows or shrinks.
             let content = div()
@@ -505,7 +529,8 @@ impl RenderOnce for Tabs {
                 .items_center()
                 .pl(px(pad))
                 .when(!tab.closable, |d| d.pr(px(pad)))
-                .justify_center();
+                .justify_center()
+                .relative();
             let mut element = div()
                 .id(id)
                 .flex_none()
@@ -521,7 +546,8 @@ impl RenderOnce for Tabs {
             if let Some(at) = at {
                 element = element
                     .named(Role::Tab, tab.label.clone())
-                    .aria_selected(at == chosen);
+                    .aria_selected(at == chosen)
+                    .when_some(tab.unkept.clone(), |d, words| d.aria_description(words));
                 if let Some(on_close) = on_close.clone().filter(|_| tab.closable) {
                     element = element.on_aux_click(move |event, window, cx| {
                         if event.is_middle_click() {
@@ -550,6 +576,50 @@ impl RenderOnce for Tabs {
                             .child(icon(glyph).size(px(ICON)).text_color(ink))
                             .test_support()
                     });
+                    // Under the pointer the dot of a closable tab gives its place to the cross,
+                    // which is there to be pressed all along.
+                    let shown = if closable {
+                        dotted * (1. - hover)
+                    } else {
+                        dotted
+                    };
+                    let dot = (dotted > 0.).then(|| {
+                        crate::seen::note_colour(&dot_id, ink);
+                        // GPUI cannot scale an element: it grows inside a box of its full size.
+                        let size = DOT * (SWAP_FROM + (1. - SWAP_FROM) * dotted);
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(DOT))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(shown)
+                            .child(
+                                div()
+                                    .id(dot_id.clone())
+                                    .flex_none()
+                                    .size(px(size))
+                                    .surface(Surface::full().fill(ink))
+                                    .test_support(),
+                            )
+                    });
+                    crate::seen::note(&dot_id, shown);
+                    let (close, dot) = match close {
+                        Some(close) => {
+                            crate::seen::note(&cross_id, 1. - shown);
+                            let slot = div()
+                                .flex_none()
+                                .relative()
+                                .ml(px(CLOSE_GAP))
+                                .mr(px(CLOSE_GAP))
+                                .child(div().opacity(1. - shown).child(close))
+                                .children(dot.map(|dot| dot.left(px((cross - DOT) / 2.))));
+                            (Some(slot), None)
+                        }
+                        None => (None, dot.map(|dot| dot.right(px((pad - DOT) / 2.)))),
+                    };
                     d.surface(
                         Surface::new(px(6.))
                             .at(Which::Top)
@@ -561,7 +631,8 @@ impl RenderOnce for Tabs {
                             .children(glyph)
                             .child(words)
                             .children(count)
-                            .children(close),
+                            .children(close)
+                            .children(dot),
                     )
                 })
                 .into_any_element(),
