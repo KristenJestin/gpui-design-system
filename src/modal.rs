@@ -80,6 +80,7 @@ pub struct Modal {
     body: Vec<AnyElement>,
     kept: Vec<AnyElement>,
     actions: Vec<AnyElement>,
+    aside: Vec<AnyElement>,
     on_close: Option<Handler>,
     open: bool,
     cancel: SharedString,
@@ -105,6 +106,7 @@ impl Modal {
             body: Vec::new(),
             kept: Vec::new(),
             actions: Vec::new(),
+            aside: Vec::new(),
             on_close: None,
             open: true,
             cancel: "Cancel".into(),
@@ -215,6 +217,12 @@ impl Modal {
     /// The main action, after Cancel: a primary button, or what stands for it while it runs.
     pub fn action(mut self, action: impl IntoElement) -> Self {
         self.actions.push(action.into_any_element());
+        self
+    }
+
+    /// An action away from the others, at the left of the buttons: one not to be taken for them.
+    pub(crate) fn aside(mut self, action: impl IntoElement) -> Self {
+        self.aside.push(action.into_any_element());
         self
     }
 
@@ -437,20 +445,26 @@ impl RenderOnce for Modal {
             .flex_col()
             .children(self.kept);
         let footer = (!search && !large).then(|| {
-            div()
+            // With no room for them all, the buttons go onto other lines, the one aside alone.
+            let row = || {
+                let row = div().flex().flex_wrap().justify_end().items_center();
+                row.gap(px(8.))
+            };
+            let aside = self.aside.into_iter().map(dialog_buttons);
+            row()
                 .flex_none()
                 .pt(px(14.))
                 .pb(px(20.))
                 .px(px(24.))
-                .flex()
-                .justify_end()
-                .items_center()
-                .gap(px(8.))
-                .child(dialog_buttons(
-                    Button::quiet(part(&self.id, "cancel"), self.cancel)
-                        .on_click(move |_, window, cx| on_cancel(window, cx)),
-                ))
-                .children(footer_actions.into_iter().map(dialog_buttons))
+                .children(aside.map(|action| div().mr_auto().child(action)))
+                .child(
+                    row()
+                        .child(dialog_buttons(
+                            Button::quiet(part(&self.id, "cancel"), self.cancel)
+                                .on_click(move |_, window, cx| on_cancel(window, cx)),
+                        ))
+                        .children(footer_actions.into_iter().map(dialog_buttons)),
+                )
         });
         let on_other_key = self.on_key;
         let panel = div()

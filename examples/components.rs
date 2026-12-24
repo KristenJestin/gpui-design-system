@@ -2,28 +2,32 @@
 //! window") on one page, still, so that it can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --drawer | --menu] [--bar] [--light]
+//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --question[=<pictures>] | --drawer | --menu] [--bar] [--light]
 //! ```
 //!
-//! `--dialog` opens a form dialog, `--confirm` a confirmation, `--drawer` a detail drawer,
-//! `--menu` a list row's "⋯" menu, `--light` draws the light palette. `--bar` puts a bar of
-//! controls along the bottom and the right of the window, which the toasts keep off. Two toasts are said when the window opens: a failure, which
-//! stays, and a success, which leaves after four seconds.
+//! `--dialog` opens a form dialog, `--confirm` a confirmation, `--question` a question with several
+//! ways out about none, 1, 2, 5 or 20 pictures, `--drawer` a detail drawer, `--menu` a list row's
+//! "⋯" menu, `--light` draws the light palette. `--bar` puts a bar of controls along the bottom and
+//! the right of the window, which the toasts keep off. Two toasts are said when the window opens: a
+//! failure, which stays, and a success, which leaves after four seconds.
 
 mod shot;
+
+use std::sync::Arc;
 
 use gpui_design_system::toast::keep_off;
 use gpui_design_system::{
     Badge, Block, Button, Card, CheckState, Checkbox, Confirm, Drawer, EmptyLine, Field,
     FilterChip, FilterChips, FontRole, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader,
-    RadioChoices, SearchField, Section, Segmented, Select, SelectOption, Subpage, Switch, Toast,
-    ToastStack, Tone, Type, follow_theme, icon, palette, space, text_input, toast,
+    Question, QuestionPicture, RadioChoices, SearchField, Section, Segmented, Select, SelectOption,
+    Subpage, Switch, Toast, ToastStack, Tone, Type, follow_theme, icon, palette, space, text_input,
+    toast,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, TaskExt as _, Window, WindowBounds,
-    WindowOptions, div, px, size,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, Image, ImageFormat,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, TaskExt as _,
+    Window, WindowBounds, WindowOptions, div, px, size,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,6 +35,7 @@ enum Shown {
     Page,
     Dialog,
     Confirm,
+    Question(usize),
     Drawer,
     Menu,
 }
@@ -51,6 +56,10 @@ fn main() {
             }
             "--dialog" => Shown::Dialog,
             "--confirm" => Shown::Confirm,
+            "--question" => Shown::Question(0),
+            asks if asks.starts_with("--question=") => {
+                Shown::Question(asks["--question=".len()..].parse().unwrap())
+            }
             "--drawer" => Shown::Drawer,
             "--menu" => Shown::Menu,
             other => panic!("unknown argument {other}"),
@@ -102,6 +111,64 @@ struct Components {
     drawer: Entity<Drawer>,
     feature: Option<SharedString>,
     feature_page: Option<Entity<FeaturePage>>,
+}
+
+/// A sun over a hill, in a hue and a ratio of its own.
+fn photograph(n: usize) -> Arc<Image> {
+    let hue = n * 47 % 360;
+    let (width, height) = [(640, 480), (300, 450), (800, 300)][n % 3];
+    let (x, y, hill) = (width / 3, height / 3, height * 2 / 3);
+    let drawing = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+<rect width="{width}" height="{height}" fill="hsl({hue}, 50%, 74%)"/>
+<circle cx="{x}" cy="{y}" r="44" fill="hsl({hue}, 80%, 92%)"/>
+<path d="M0 {hill} Q{x} {y} {width} {hill} V{height} H0 Z" fill="hsl({hue}, 40%, 40%)"/>
+</svg>"#
+    );
+    Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into_bytes()))
+}
+
+/// A question about `count` pictures: with none and with 5, another way out beside the danger; a
+/// name to give to one of 2 and of 5, which is refused, and to all 20 together.
+fn question(count: usize) -> Question {
+    const NAMES: [&str; 4] = [
+        "The sea at dusk",
+        "A very long name of a photograph taken by the sea_08",
+        "Hills",
+        "Harbour, before the rain",
+    ];
+    let asked = match count {
+        2 => Some(0),
+        5 => Some(2),
+        _ => None,
+    };
+    let question = Question::new("album-close", "Close the album Summer?")
+        .pictures((0..count).map(|n| {
+            let name = NAMES[n % NAMES.len()];
+            let picture = QuestionPicture::new(n.to_string(), name, photograph(n));
+            match asked == Some(n) {
+                true => picture.asked(),
+                false => picture,
+            }
+        }))
+        .danger("Throw away", |_, _| {})
+        .on_cancel(|_, _| {});
+    let question = match count {
+        0 | 5 => question.other("copy", "Keep as a new album", |_, _| {}),
+        _ => question,
+    };
+    let sentence = "Its last changes are not kept.";
+    match count {
+        0 | 1 => question.sentence(sentence).action("Keep", |_, _| {}),
+        _ => question.named_action(
+            if count == 5 { "Sea/dusk" } else { "" },
+            |typed, _| {
+                let why = typed.contains('/').then(|| "A name has no slash".into());
+                ("Keep".into(), why)
+            },
+            |_, _, _| Ok(()),
+        ),
+    }
 }
 
 /// The page of a feature of the Subpage tile.
@@ -870,6 +937,7 @@ impl Render for Components {
                     .on_cancel(|_, _| {})
                     .into_any_element(),
             ),
+            Shown::Question(count) => Some(question(count).into_any_element()),
             _ => None,
         };
         let controls = self.controls(cx);

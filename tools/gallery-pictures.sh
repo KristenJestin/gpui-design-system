@@ -13,9 +13,9 @@ set -euo pipefail
 # One line per picture: name, example, screen, arguments, gestures, then what it is held to:
 # `whole:<width>` says the bottom of the screen is empty over that width and its right edge over
 # its upper half, `opens:<name>` that it is
-# not the picture of that name.
+# not the picture of that name; nothing, that it is drawn.
 shots() {
-  local theme light gallery components parts
+  local theme light gallery components parts count
   for theme in dark light; do
     light=
     if [ "$theme" = light ]; then light=--light; fi
@@ -34,6 +34,13 @@ shots() {
     echo "components-$theme|$components|$light||whole:700"
     echo "components-$theme-dialog|$components|--dialog $light||opens:components-$theme"
     echo "components-$theme-confirm|$components|--confirm $light||opens:components-$theme"
+    echo "components-$theme-question|$components|--question $light||opens:components-$theme"
+    for count in 1 2 5 20; do
+      echo "components-$theme-question-$count|$components|--question=$count $light||opens:components-$theme"
+    done
+    # In a window too small for the page: only a person says whether it is right.
+    echo "components-$theme-question-narrow|components|360x640|--question=2 $light||"
+    echo "components-$theme-question-low|components|700x480|--question=20 $light||"
     echo "components-$theme-drawer|$components|--drawer $light||opens:components-$theme"
     echo "components-$theme-menu|$components|--menu $light||opens:components-$theme"
     echo "components-$theme-subpage|$components|$light|click:features-review|opens:components-$theme"
