@@ -395,7 +395,8 @@ as many as fit; past `question::PICTURES_MAX`, or what the window leaves, they s
 stay in sight. `.named_action(proposed, says, on_name)` in the place of `.action` needs a name first,
 with the `says` and `on_name` of an `AskedName`: the field is under the picture that is `.asked()`,
 or under them all, and has the focus. While the main action waits, a line above the buttons says why.
-What is typed stays when it is refused or the field is left; Cancel gives it up. Each answer closes
+`.body(element)` shows what it is about when that is not a picture, `DiffLines` or a list, at the
+width of the dialog. What is typed stays when it is refused or the field is left; Cancel gives it up. Each answer closes
 nothing by itself: the application says `.open(false)`, and the focus goes back where it was.
 
 ## A text with no room
