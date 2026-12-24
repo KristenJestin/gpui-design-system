@@ -536,7 +536,7 @@ impl RenderOnce for Button {
         }
         match (held, self.on_click) {
             (Some((hold, _)), _) if !self.disabled => {
-                button = held_by(button.cursor_pointer(), hold, window);
+                button = held_by(button, hold, window);
             }
             (None, Some(on_click)) if !self.disabled => {
                 button = button.cursor_pointer().clicked(window, on_click);
@@ -562,6 +562,7 @@ fn held_by(button: Stateful<Div>, hold: Entity<Hold>, window: &mut Window) -> St
     let key_down = hold.clone();
     let key_up = hold.clone();
     button
+        .cursor_pointer()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             take_hold(&down, By::Pointer, window, cx)
         })
