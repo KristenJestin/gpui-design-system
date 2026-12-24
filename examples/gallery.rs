@@ -13,6 +13,8 @@
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--light` draws the kit's own light palette.
 
+mod shot;
+
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -78,6 +80,7 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
+            shot::prepare(window, cx);
             cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
         })
         .detach_and_log_err(cx);
