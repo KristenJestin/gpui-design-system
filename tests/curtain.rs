@@ -11,11 +11,11 @@ use gpui_kit::base::Root;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt};
 use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, Render, StatefulInteractiveElement as _, Styled, TestAppContext,
-    TestSupportExt as _, VisualTestContext, Window, div, point, px, size,
+    ParentElement, Pixels, Point, Render, Styled, TestAppContext, TestSupportExt as _,
+    VisualTestContext, Window, div, point, px, size,
 };
 
-use CurtainChange::{Changing, Done};
+use CurtainChange::Done;
 
 struct Host {
     share: f32,
@@ -218,6 +218,9 @@ fn the_line_moves_with_the_keys(cx: &mut TestAppContext) {
     assert_eq!(hundredths(&view, cx), [(true, 0), (true, 100)]);
     press("right", cx);
     assert_eq!(told(&view, cx), [], "nothing moves past the end");
+    press("shift-left", cx);
+    told(&view, cx);
+    advance(cx, PANEL * 2);
     cx.update(|window, cx| window.double_click("curtain-handle", cx));
     frame(cx);
     assert_eq!(hundredths(&view, cx), [(true, 50)], "the middle");
