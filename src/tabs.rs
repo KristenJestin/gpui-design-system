@@ -428,15 +428,7 @@ impl RenderOnce for Tabs {
                 (mark_left + mark_width).min(lefts[row] + widths[row]) - mark_left.max(lefts[row]);
             let near = (over / mark_width.max(widths[row]).max(1.)).clamp(0., 1.);
             let id = name(&tab.key, None);
-            let glyph = tab.icon.map(|glyph| {
-                div()
-                    .id(name(&tab.key, Some("icon")))
-                    .flex_none()
-                    .mr(px(ICON_GAP))
-                    .child(icon(glyph).size(px(ICON)))
-                    .test_support()
-                    .into_any_element()
-            });
+            let glyph = tab.icon.map(|glyph| (name(&tab.key, Some("icon")), glyph));
             let cut = names[row] > MAX_NAME;
             let words = if cut {
                 let words = div()
@@ -493,7 +485,7 @@ impl RenderOnce for Tabs {
                         .w(px(cross))
                         .flex()
                         .justify_center()
-                        .child(icon(Icon::Close))
+                        .child(icon(Icon::Close).text_color(p.mute))
                         .into_any_element(),
                 };
                 div()
@@ -513,11 +505,7 @@ impl RenderOnce for Tabs {
                 .items_center()
                 .pl(px(pad))
                 .when(!tab.closable, |d| d.pr(px(pad)))
-                .justify_center()
-                .children(glyph)
-                .child(words)
-                .children(count)
-                .children(close);
+                .justify_center();
             let mut element = div()
                 .id(id)
                 .flex_none()
@@ -551,13 +539,30 @@ impl RenderOnce for Tabs {
             }
             tabs.push(
                 hoverable(element, move |d, hover| {
+                    let ink = mix(mix(p.faint, p.text, hover), p.text, near);
+                    // An svg takes no colour from what is around it: it is given the words' one.
+                    let glyph = glyph.map(|(id, glyph)| {
+                        crate::seen::note_colour(&id, ink);
+                        div()
+                            .id(id)
+                            .flex_none()
+                            .mr(px(ICON_GAP))
+                            .child(icon(glyph).size(px(ICON)).text_color(ink))
+                            .test_support()
+                    });
                     d.surface(
                         Surface::new(px(6.))
                             .at(Which::Top)
                             .fill(p.hover.opacity(hover * (1. - near))),
                     )
-                    .text_color(mix(mix(p.faint, p.text, hover), p.text, near))
-                    .child(content)
+                    .text_color(ink)
+                    .child(
+                        content
+                            .children(glyph)
+                            .child(words)
+                            .children(count)
+                            .children(close),
+                    )
                 })
                 .into_any_element(),
             );

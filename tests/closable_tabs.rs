@@ -6,12 +6,13 @@ mod common;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL, TOOLTIP};
-use gpui_design_system::{Icon, Tabs};
+use gpui_design_system::seen::colour;
+use gpui_design_system::{Icon, Tabs, palette};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    Modifiers, MouseButton, ParentElement, Pixels, Render, Styled, TestAppContext,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
+    IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Render, Styled, TestAppContext,
     VisualTestContext, Window, div, point, px,
 };
 
@@ -318,4 +319,26 @@ fn with_no_width_they_ask_for_no_frame_and_the_marker_is_at_its_place_after(
         "at its place from the first frame"
     );
     assert_eq!(pending_frames(cx), 0, "nothing slides");
+}
+
+#[gpui_kit::test]
+fn an_icon_has_the_ink_of_its_words(cx: &mut TestAppContext) {
+    let (view, cx) = host(THREE.to_vec(), 1, 600., cx);
+    let (faint, text) = cx.update(|_, cx| (palette(cx).faint, palette(cx).text));
+    // The ink is a mix, computed in RGB: a rounding away from the tone of the palette.
+    let drawn = |id: &'static str, tone: Hsla| {
+        let (seen, tone) = (colour(id).unwrap().to_rgb(), tone.to_rgb());
+        assert!(
+            (seen.r - tone.r).abs() < 0.01
+                && (seen.g - tone.g).abs() < 0.01
+                && (seen.b - tone.b).abs() < 0.01,
+            "{id} is drawn in {seen:?}, not in {tone:?}"
+        );
+    };
+    drawn("docs-letter-icon", text);
+    drawn("docs-notes-icon", faint);
+    change(&view, cx, |host| host.chosen = 2);
+    advance(cx, PANEL * 2);
+    drawn("docs-letter-icon", faint);
+    drawn("docs-notes-icon", text);
 }
