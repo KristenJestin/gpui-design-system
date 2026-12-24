@@ -424,7 +424,7 @@ impl RenderOnce for ChipPicker {
             )
         });
         if motion.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let t = motion.value(now);
 

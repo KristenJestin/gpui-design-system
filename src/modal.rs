@@ -283,7 +283,7 @@ impl RenderOnce for Modal {
         }
         let motion = state.read(cx).motion;
         if motion.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         } else {
             state.update(cx, |shown, _| shown.motion.settle(now));
         }

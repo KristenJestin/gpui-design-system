@@ -832,7 +832,7 @@ impl Render for TokenField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.finish_leaving(window, cx);
         if self.moving(cx.background_executor().now()) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let field = cx.entity().downgrade();
         let label = match self.label.is_empty() {
@@ -885,7 +885,7 @@ fn field_chip(
         running,
     } = state;
     if running {
-        window.request_animation_frame();
+        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
     }
     let p = palette(cx);
     let measured = width.clone();

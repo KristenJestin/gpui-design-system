@@ -266,7 +266,7 @@ impl RenderOnce for Dropdown {
             *motion
         });
         if motion.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let t = motion.value(now);
         if t == 0.0 && !self.open {

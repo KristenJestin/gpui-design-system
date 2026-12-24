@@ -426,7 +426,7 @@ pub fn turning(id: impl Into<ElementId>, open: bool, window: &mut Window, cx: &m
     }
     let m = *angle.read(cx);
     if m.is_running(t) {
-        window.request_animation_frame();
+        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
     }
     m.value(t)
 }

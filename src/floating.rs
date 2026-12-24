@@ -109,7 +109,7 @@ impl RenderOnce for FloatingAction {
         });
         let running = shown.is_running(now);
         if running {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let t = shown.value(now);
         seen::note(&self.id, t);

@@ -202,7 +202,7 @@ impl RenderOnce for Segmented {
             (mark.slide, mark.shown, mark.scroll.clone())
         });
         if slide.is_running(now) || shown.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let at = slide.value(now);
         let shown = shown.value(now);
@@ -349,7 +349,7 @@ impl RenderOnce for Segmented {
                     let cut = inner + 2. * INSET > f32::from(bounds.size.width) + 0.5;
                     let seen = scroll.bounds().size.width > px(0.);
                     if cut && seen && chosen.is_some() && mark.read(cx).revealed != chosen {
-                        window.request_animation_frame();
+                        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
                     }
                 },
             )

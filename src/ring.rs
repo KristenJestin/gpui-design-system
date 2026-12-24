@@ -180,7 +180,7 @@ fn draw(ring: ProgressRing, around: bool, window: &mut Window, cx: &mut App) -> 
         )
     });
     if share.is_running(now) || shown.is_running(now) || (unknown && !reduce) {
-        window.request_animation_frame();
+        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
     } else {
         state.update(cx, |ring_state, _| {
             ring_state.share.settle(now);

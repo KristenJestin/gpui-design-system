@@ -64,7 +64,7 @@ impl Render for Fold {
         let now = cx.background_executor().now();
         let running = self.motion.is_running(now);
         if running {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         } else {
             self.motion.settle(now);
         }
@@ -160,7 +160,7 @@ impl RenderOnce for Enter {
         let now = cx.background_executor().now();
         let m = *state.read(cx);
         if m.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let t = m.value(now);
         div()
@@ -227,7 +227,7 @@ pub(crate) fn drive(
     });
     let running = motion.is_running(now);
     if running {
-        window.request_animation_frame();
+        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
     } else {
         state.update(cx, |shown, _| shown.motion.settle(now));
     }
@@ -512,7 +512,7 @@ pub fn changed(id: &ElementId, text: &SharedString, window: &mut Window, cx: &mu
         changed.motion
     });
     if motion.is_running(now) {
-        window.request_animation_frame();
+        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
     } else {
         state.update(cx, |changed, _| changed.motion.settle(now));
     }
@@ -581,7 +581,7 @@ impl RenderOnce for Growing {
             )
         });
         if running {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         // Measures the content's own height, laid out free of the clip. A height that is not the
         // one aimed at asks for a frame, which retargets the motion.
@@ -591,7 +591,7 @@ impl RenderOnce for Growing {
                 measured.set(seen);
                 // A height of 0 is not taken as one to aim at, so asking again would never end.
                 if seen > 0.0 && (seen - target.get()).abs() > 0.5 {
-                    window.request_animation_frame();
+                    { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
                 }
             },
             |_, _, _, _| {},

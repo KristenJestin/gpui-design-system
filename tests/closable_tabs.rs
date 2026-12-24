@@ -308,7 +308,9 @@ fn with_no_width_they_ask_for_no_frame_and_the_marker_is_at_its_place_after(
 ) {
     let (view, cx) = host(THREE.to_vec(), 2, 0., cx);
     assert_eq!(pending_frames(cx), 0, "at rest");
+    eprintln!("WIDE");
     change(&view, cx, |host| host.width = 600.);
+    eprintln!("CHANGED");
     let (tab, mark) = (bounds("docs-notes", cx), bounds("docs-marker", cx));
     assert_eq!(
         (mark.left(), mark.size.width),

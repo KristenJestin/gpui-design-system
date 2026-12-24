@@ -247,7 +247,7 @@ impl RenderOnce for Awaiting {
             )
         });
         if running {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let outer = div().id(self.id).w_full().relative();
         if !running {

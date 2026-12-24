@@ -196,7 +196,7 @@ impl RenderOnce for Subpage {
         });
         let running = motion.is_running(now);
         if running {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         } else {
             state.update(cx, |slide, _| {
                 slide.motion.settle(now);

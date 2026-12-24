@@ -433,7 +433,7 @@ impl RenderOnce for ColourPicker {
                 )
             });
         if [x, y, hue].iter().any(|motion| motion.is_running(now)) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         let (x, y, hue) = (x.value(now), y.value(now), hue.value(now));
         let colour = target.colour();

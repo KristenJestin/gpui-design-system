@@ -596,7 +596,7 @@ impl Render for Tooltip {
         let p = palette(cx);
         let now = cx.background_executor().now();
         if self.shown.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         }
         bubble(self.text.clone(), p).opacity(self.shown.value(now))
     }
@@ -694,7 +694,7 @@ impl Tip {
         }
         let now = cx.background_executor().now();
         if self.shown.is_running(now) {
-            window.request_animation_frame();
+            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
         } else {
             self.shown.settle(now);
         }
