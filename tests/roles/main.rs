@@ -5,6 +5,7 @@
 
 mod client;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use client::Client;
@@ -14,19 +15,19 @@ use gpui_design_system::{
     Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
     MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
-    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode,
-    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
-    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
-    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
-    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
+    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode, Question,
+    QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
+    ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
+    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
+    Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
     text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled, Toggled, Window, div, hsla, px,
+    AnyElement, AppContext as _, Context, Entity, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ParentElement, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled, Toggled, Window, div, hsla, px,
 };
 
 /// What the page was told, in order.
@@ -749,6 +750,57 @@ fn a_dialog_says_its_title_and_a_confirmation_that_it_is_an_alert() {
     assert_eq!(client.focused(), (Role::AlertDialog, "Remove it?".into()));
     client.click(Role::Button, "Remove");
     assert_eq!(told(&client, &view), ["close", "remove"]);
+}
+
+fn question(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    // One that never comes: the window of the client has nowhere to paint it.
+    let picture = || Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
+    vec![
+        Question::new("leave", "Close the album?")
+            .open(page.at == 1)
+            .sentence("Two pictures are not kept.")
+            .pictures([
+                QuestionPicture::new("new", "Not named yet", picture()).asked(),
+                QuestionPicture::new("sea", "The sea at dusk", picture()),
+            ])
+            .named_action(
+                "",
+                |typed, _| {
+                    let why = typed.contains('/').then(|| "A name has no slash".into());
+                    ("Keep".into(), why)
+                },
+                |_, _, _| Ok(()),
+            )
+            .danger("Throw away", tell!(cx, |_page| "throw".into()))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_screen_reader_hears_the_question_and_what_it_is_about() {
+    let (client, view) = page(question);
+    show(&client, &view, 1);
+    let dialog = client.find(Role::AlertDialog, "Close the album?");
+    assert!(dialog.node.is_modal());
+    client.find(Role::Heading, "Close the album?");
+    client.find(Role::Label, "Two pictures are not kept.");
+    client.find(Role::Image, "Not named yet");
+    client.find(Role::Image, "The sea at dusk");
+    let twice = client.try_find(Role::Label, "The sea at dusk");
+    assert!(twice.is_none(), "the name under it is the picture's");
+    assert_eq!(client.focused(), (Role::TextInput, "Name".into()));
+    client.find(Role::Status, "“Keep” needs a name.");
+    assert!(client.find(Role::Button, "Keep").node.is_disabled());
+    client.ask(
+        &client.find(Role::TextInput, "Name"),
+        Asked::SetValue,
+        value("a/b"),
+    );
+    client.settle();
+    client.find(Role::Alert, "A name has no slash");
+    client.find(Role::Button, "Cancel");
+    client.click(Role::Button, "Throw away");
+    assert_eq!(told(&client, &view), ["throw"]);
 }
 
 #[test]

@@ -97,11 +97,12 @@ impl RenderOnce for SplitButton {
         arrow.turned = Some(PI * turned);
         arrow.chosen = first.chosen;
         arrow.ghost = first.ghost;
+        arrow.outlined = first.outlined;
 
         // The line reads on what the parts are filled with.
         let filled = match first.kind {
             ButtonKind::Primary | ButtonKind::Round => Some((p.acc, p.on_acc)),
-            ButtonKind::Danger => Some((p.fail, p.on_fail)),
+            ButtonKind::Danger if !first.outlined => Some((p.fail, p.on_fail)),
             _ => None,
         };
         let rest = filled.map_or(p.line2, |(fill, ink)| mix(fill, ink, ON_FILL));

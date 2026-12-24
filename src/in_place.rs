@@ -1,10 +1,10 @@
 //! What a name typed in place shares ([`Rename`](crate::Rename),
-//! [`AskedName`](crate::AskedName)): the field takes the focus, its keys and clicks are its own,
-//! and what is refused is said under it.
+//! [`AskedName`](crate::AskedName), [`Question`](crate::Question)): the field takes the focus, its
+//! keys and clicks are its own, and what is refused is said under it.
 
 use std::ops::Range;
 
-use gpui_kit::base::input::InputState;
+use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
     Anchor, App, AppContext as _, ElementId, Entity, FocusHandle, Focusable as _,
     InteractiveElement, IntoElement, Keystroke, MouseButton, ParentElement, Pixels, Role,
@@ -12,11 +12,12 @@ use gpui_kit::{
     anchored, deferred, div, point, px,
 };
 
-use crate::a11y::Says as _;
+use crate::a11y::{Says as _, text_input};
+use crate::color::mix;
 use crate::field::follow_theme;
 use crate::layer;
-use crate::look::{Shaped as _, Surface};
-use crate::theme::palette;
+use crate::look::{Shaped as _, Surface, look};
+use crate::theme::{palette, radius};
 use crate::typography::{FontRole, Type as _};
 
 /// A field holding `value`, the part `selected` of it selected.
@@ -48,6 +49,32 @@ pub(crate) fn take_focus(
     let focus = input.focus_handle(cx);
     window.defer(cx, move |window, cx| window.focus(&focus, cx));
     had
+}
+
+/// The frame of a field for a name around its `input`, its line red as far as `red` (0 to 1).
+pub(crate) fn name_field(
+    id: ElementId,
+    input: &Entity<InputState>,
+    red: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<gpui_kit::Div> {
+    let p = palette(cx);
+    let frame = div()
+        .id(id)
+        .relative()
+        .h(look().sizes.button)
+        .px(px(9.))
+        .flex()
+        .items_center()
+        .surface(
+            Surface::new(radius::BUTTON)
+                .fill(p.field)
+                .line(mix(p.focus_line, p.fail, red)),
+        )
+        .ui_text()
+        .text_in(FontRole::Ui, 13.);
+    text_input(frame, input, "Name", window, cx).child(div().w_full().child(Input::new(input)))
 }
 
 /// Whether `key` puts text in a field.
