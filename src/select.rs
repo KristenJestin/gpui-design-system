@@ -73,6 +73,8 @@ use crate::typography::{FontRole, Type as _, lowered};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
+/// What the list's own padding and border add to its options, side to side.
+const LIST_SIDES: f32 = 10.;
 /// The tallest a list grows before it scrolls: eight options of one line.
 const LIST_MAX: f32 = 8. * 30.;
 /// What the list's frame takes beside its options (its padding, its gaps to the field, its border)
@@ -1100,10 +1102,22 @@ impl RenderOnce for Select {
             Rc::new(move |window: &mut Window, cx: &mut App| close(false, window, cx)) as Handler
         });
         let field_bounds = field_bounds.get();
+        let drawn = scroll.bounds().size.width;
         let list_width = if compact {
             Width::Fit(px(COMPACT_LIST))
         } else {
             Width::Fixed(field_bounds.size.width)
+        };
+        // A compact list is wider than its pill: against the window's right edge, it lines up with
+        // the pill's right edge instead of leaving it. Laid out, it says how wide its words make it.
+        let wide = (drawn + px(LIST_SIDES)).max(px(COMPACT_LIST));
+        let align = if compact
+            && field_bounds.left() + wide > window.viewport_size().width
+            && field_bounds.right() >= wide
+        {
+            Align::End
+        } else {
+            Align::Start
         };
         // The list opens below the field, or above it when there is no room: it is never taller
         // than the larger of the two.
@@ -1140,7 +1154,7 @@ impl RenderOnce for Select {
         root.child(list_overlay(
             &self.id,
             height,
-            Align::Start,
+            align,
             list_width,
             search.into_iter().chain([list]).collect(),
             None,
