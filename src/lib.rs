@@ -121,7 +121,7 @@ pub use interact::{
     Hoverable, dismiss_on_navigate, dismiss_top_overlay, fade, forget_overlays, hoverable,
     keys_held, open_overlay, pressable, selectable, text_region, tint,
 };
-pub use key_list::{GroupHeading, KeyList};
+pub use key_list::{GroupHeading, KeyList, ListKeys};
 pub use lines::{
     CardHead, Chip, FlatRow, FooterAction, LINE_GAP, LabelledLine, caption, lines_block,
 };
