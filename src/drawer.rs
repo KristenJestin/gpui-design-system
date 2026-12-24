@@ -130,7 +130,7 @@ impl Render for Drawer {
         }
         let p = palette(cx);
         if let Some(focus) = self.detail.clone() {
-            return self.detail_panel(focus, t, cx).test_support();
+            return self.detail_panel(focus, t, window, cx).test_support();
         }
         let offset = -self.width * (1.0 - t);
         let shadow_x = match self.side {
@@ -166,7 +166,7 @@ impl Render for Drawer {
             this.update(cx, |this, cx| this.close(cx)).ok();
         };
         if self.open {
-            open_overlay(self.id.clone(), close.clone(), cx);
+            open_overlay(self.id.clone(), close.clone(), window, cx);
         }
         let scrim = div()
             .id("drawer-scrim")
@@ -190,6 +190,7 @@ impl Drawer {
         &mut self,
         focus: FocusHandle,
         t: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let p = palette(cx);
@@ -198,7 +199,7 @@ impl Drawer {
             this.update(cx, |this, cx| this.close(cx)).ok();
         };
         if self.open {
-            open_overlay(self.id.clone(), close.clone(), cx);
+            open_overlay(self.id.clone(), close.clone(), window, cx);
         }
         let panel_id = match &self.id {
             ElementId::Name(name) => ElementId::Name(format!("{name}-panel").into()),

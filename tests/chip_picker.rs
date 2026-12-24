@@ -7,9 +7,7 @@ mod common;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, MODAL, PANEL, TOOLTIP};
-use gpui_design_system::{
-    ChipOption, ChipPicker, Modal, RemovableChip, follow_theme, forget_overlays,
-};
+use gpui_design_system::{ChipOption, ChipPicker, Modal, RemovableChip, follow_theme};
 use gpui_kit::base::input::InputState;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -40,8 +38,6 @@ struct Host {
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // As the window's root does: the overlays drawn open say so again in each frame.
-        forget_overlays(cx);
         let this = cx.entity().downgrade();
         let picker = ChipPicker::new(
             "picker",

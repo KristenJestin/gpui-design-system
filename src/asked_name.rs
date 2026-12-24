@@ -289,7 +289,7 @@ impl RenderOnce for AskedName {
             let dismiss = move |window: &mut Window, cx: &mut App| {
                 leave(&dismissed, Leave::GiveUp, window, cx)
             };
-            open_holding_overlay(id.clone(), dismiss, cx);
+            open_holding_overlay(id.clone(), dismiss, window, cx);
         }
         let red = fade(part(&id, "failed"), why.is_some(), HOVER, window, cx);
         let said = fade(part(&id, "said"), why.is_some(), HOVER, window, cx);

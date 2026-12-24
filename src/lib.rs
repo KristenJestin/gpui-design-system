@@ -136,8 +136,8 @@ pub use group::{Group, Grouped};
 pub use icons::{Icon, Icons, icon};
 pub use identity::{Identity, identity};
 pub use interact::{
-    Hoverable, dismiss_on_navigate, dismiss_top_overlay, fade, forget_overlays, hoverable,
-    keys_held, open_overlay, pressable, selectable, text_region, tint,
+    Hoverable, dismiss_on_navigate, dismiss_top_overlay, fade, hoverable, keys_held, open_overlay,
+    pressable, selectable, text_region, tint,
 };
 pub use key_list::{GroupHeading, KeyList, ListKeys};
 pub use lines::{
