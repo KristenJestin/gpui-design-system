@@ -471,6 +471,17 @@ impl RenderOnce for Split {
         let grab = px(GRAB).max(border);
         let aside = px(drawn) - (grab - border) / 2.;
         let (keys, released, pressed) = (state.clone(), state.clone(), state.clone());
+        let take = move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            // The focus stays where it was, unless the line is dragged.
+            window.prevent_default();
+            cx.stop_propagation();
+            pressed.update(cx, |state, cx| match state.usual {
+                Some(usual) if event.click_count == 2 => {
+                    state.ask(usual, true, window, cx);
+                }
+                _ => state.take(event.position, window, cx),
+            });
+        };
         let mut handle = div()
             .id(part(&self.id, "handle"))
             .named(Role::Splitter, self.label.clone())
@@ -494,20 +505,7 @@ impl RenderOnce for Split {
                 (SplitPane::Below, _) => d.left_0().right_0().bottom(aside).h(grab),
             })
             .cursor(cursor)
-            .on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, window, cx| {
-                    // The focus stays where it was, unless the line is dragged.
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    pressed.update(cx, |state, cx| match state.usual {
-                        Some(usual) if event.click_count == 2 => {
-                            state.ask(usual, true, window, cx);
-                        }
-                        _ => state.take(event.position, window, cx),
-                    });
-                },
-            )
+            .on_mouse_down(MouseButton::Left, take)
             .on_key_down(move |event, window, cx| {
                 if keys.update(cx, |state, cx| state.key(event, window, cx)) {
                     cx.stop_propagation();
