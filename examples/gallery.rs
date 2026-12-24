@@ -13,6 +13,8 @@
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--light` draws the kit's own light palette.
 
+mod shot;
+
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -78,6 +80,7 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
+            shot::prepare(window, cx);
             cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
         })
         .detach_and_log_err(cx);
@@ -672,9 +675,10 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(list)
+                    // The list comes last: open, it covers none of the picture it changes.
                     .child(img(self.landscapes[shown].clone()).w(px(96.)).h(px(72.)))
-                    .child(LANDSCAPES[shown]),
+                    .child(LANDSCAPES[shown])
+                    .child(list),
             )
             .into_any_element()
     }
@@ -1180,7 +1184,7 @@ impl Render for Gallery {
                     .child(self.popover.clone()),
             )
             .child(
-                div().flex().gap(px(10.)).children(
+                div().w(px(340.)).flex().flex_wrap().gap(px(10.)).children(
                     Icon::ALL
                         .iter()
                         .map(|&glyph| icon(glyph).size(px(16.)).text_color(p.mute)),
@@ -1979,13 +1983,14 @@ impl Render for Gallery {
                     div()
                         .absolute()
                         .top(px(18.))
-                        .left(px(150.))
+                        .left(px(282.))
                         .size(px(36.))
                         .rounded_full()
                         .bg(sun),
                 )
                 .child(hill(-30., 190.))
                 .child(hill(120., 130.))
+                .child(hill(400., 170.))
         };
         let curtain = Curtain::new("g-curtain", "Place of the line", self.curtain)
             .before(drawing(p.card, p.wait, p.mute))

@@ -56,6 +56,63 @@ jobs:
       - run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --locked --no-default-features
 
+  # Pictures of the examples, for a person to look at (tools/gallery-pictures.sh). A job of its
+  # own, so that `verify` is not waited on for them. It fails when an example does not start, and
+  # never for how a picture looks. Nothing is built when nothing drawn changed.
+  gallery:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Whether what is drawn changed
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out merged into its base, which is the first parent. Of a
+          # branch, only its pull request is drawn: a push of it would draw it twice.
+          case "$EVENT:$GITHUB_REF_NAME" in
+            pull_request:*) tools/drawn.sh HEAD^1 HEAD ;;
+            push:main) tools/drawn.sh "$BEFORE" HEAD ;;
+            *) echo drawn=false ;;
+          esac | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.drawn == 'true'
+        run: rustup show active-toolchain || rustup toolchain install stable
+      # The dependencies are those `verify` builds: its cache is read, and none is added.
+      - if: steps.scope.outputs.drawn == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: verify
+          save-if: false
+      # A compositor without a screen, and lavapipe, the Vulkan driver that runs on the processor.
+      - name: System packages
+        if: steps.scope.outputs.drawn == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libvulkan1 mesa-vulkan-drivers sway grim fonts-dejavu-core
+      - if: steps.scope.outputs.drawn == 'true'
+        run: cargo build --examples --locked --features chart
+      - name: Pictures
+        if: steps.scope.outputs.drawn == 'true'
+        # The width the driver takes from the processor changes the picture: that of Ubuntu 22.04
+        # draws black stripes over textures with 128.
+        run: LP_NATIVE_VECTOR_WIDTH=256 tools/gallery-pictures.sh target/debug/examples target/gallery
+      - if: ${{ !cancelled() && steps.scope.outputs.drawn == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-pictures
+          path: target/gallery
+          retention-days: 14
+          if-no-files-found: ignore
+
   # `plan` runs the branch's scripts with a token that can only read: it computes the version and
   # the notes of what is pushed. `publish`, once `verify` passed on that commit, runs none of it
   # and alone may write the releases and the tags.

@@ -1174,6 +1174,24 @@ cargo run --example list_parts
 
 The tests run on GPUI's test platform and open no window.
 
+## Pictures of the examples
+
+A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the three examples,
+in both themes: each page whole, and what only shows itself after a gesture drawn open. The `gallery`
+job of the run makes them in a compositor without a screen, and keeps them for 14 days:
+
+```
+gh run download <run> -n gallery-pictures -D <folder>
+```
+
+They are for a person to look at: nothing compares them, and no pixel refuses a pull request. The
+job is red when an example does not start, a gesture finds nothing, what was to open changed
+nothing, or a page is longer than its screen.
+
+`tools/gallery-pictures.sh` holds the list of the pictures, and runs on CI only. A new component is
+added to an example; one that opens by a gesture also gets its line in that list, naming the ids to
+click or to point at.
+
 ## Licence
 
 AGPL-3.0-only (see `LICENSE`). The bundled Geist and Geist Mono fonts are under the SIL Open Font

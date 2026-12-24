@@ -3,11 +3,14 @@
 //! changed and a folded line for the rest.
 //!
 //! ```text
-//! cargo run --example list_parts [-- --light]
+//! cargo run --example list_parts [-- --open] [--light]
 //! ```
 //!
 //! Click a row to unfold it, a header to fold its group, "Move" to send a row to the next group,
-//! "Pick" to add it to the selection.
+//! "Pick" to add it to the selection. `--open` starts with a row unfolded, two picked and the
+//! folded line open.
+
+mod shot;
 
 use std::collections::HashSet;
 
@@ -39,7 +42,14 @@ const ROWS: [(&str, &str, &str); 5] = [
 ];
 
 fn main() {
-    let light = std::env::args().skip(1).any(|arg| arg == "--light");
+    let (mut light, mut open) = (false, false);
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--light" => light = true,
+            "--open" => open = true,
+            other => panic!("unknown argument {other}"),
+        }
+    }
     gpui_kit::application().with_assets(Icons).run(move |cx| {
         gpui_design_system::init(Identity::new("List parts"), cx);
         if light {
@@ -56,7 +66,11 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Page::new())).detach_and_log_err(cx);
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            shot::prepare(window, cx);
+            cx.new(|_| Page::new(open))
+        })
+        .detach_and_log_err(cx);
     });
 }
 
@@ -71,14 +85,18 @@ struct Page {
 }
 
 impl Page {
-    fn new() -> Self {
+    fn new(open: bool) -> Self {
         Self {
             rows: ROWS.to_vec(),
             grouped: Grouped::new("tools"),
-            unfolded: HashSet::new(),
+            unfolded: HashSet::from_iter(open.then_some(3)),
             folded: HashSet::new(),
-            picked: HashSet::new(),
-            rest: false,
+            picked: if open {
+                HashSet::from([0, 2])
+            } else {
+                HashSet::new()
+            },
+            rest: open,
         }
     }
 }

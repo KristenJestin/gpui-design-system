@@ -2,13 +2,17 @@
 //! window") on one page, still, so that it can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --drawer | --menu] [--light]
+//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --drawer | --menu] [--bar] [--light]
 //! ```
 //!
 //! `--dialog` opens a form dialog, `--confirm` a confirmation, `--drawer` a detail drawer,
-//! `--menu` a list row's "⋯" menu, `--light` draws the light palette. Two toasts are said when the window opens: a failure, which
+//! `--menu` a list row's "⋯" menu, `--light` draws the light palette. `--bar` puts a bar of
+//! controls along the bottom and the right of the window, which the toasts keep off. Two toasts are said when the window opens: a failure, which
 //! stays, and a success, which leaves after four seconds.
 
+mod shot;
+
+use gpui_design_system::toast::keep_off;
 use gpui_design_system::{
     Badge, Block, Button, Card, CheckState, Checkbox, Confirm, Drawer, EmptyLine, Field,
     FilterChip, FilterChips, FontRole, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader,
@@ -34,10 +38,15 @@ enum Shown {
 fn main() {
     let mut shown = Shown::Page;
     let mut light = false;
+    let mut bar = false;
     for arg in std::env::args().skip(1) {
         shown = match arg.as_str() {
             "--light" => {
                 light = true;
+                shown
+            }
+            "--bar" => {
+                bar = true;
                 shown
             }
             "--dialog" => Shown::Dialog,
@@ -64,7 +73,8 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| Components::new(shown, window, cx))
+            shot::prepare(window, cx);
+            cx.new(|cx| Components::new(shown, bar, window, cx))
         })
         .detach_and_log_err(cx);
     });
@@ -72,6 +82,8 @@ fn main() {
 
 struct Components {
     shown: Shown,
+    /// Whether bars of controls are along the bottom and the right.
+    bar: bool,
     toasts: Entity<ToastStack>,
     header_menu: Entity<Menu>,
     row_menus: Vec<Entity<Menu>>,
@@ -183,7 +195,7 @@ impl Render for RunDetail {
 }
 
 impl Components {
-    fn new(shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(shown: Shown, bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let toasts = cx.new(ToastStack::new);
         let header_menu = cx.new(|cx| {
             Menu::new("page-more", "More", cx)
@@ -246,6 +258,7 @@ impl Components {
         });
         Self {
             shown,
+            bar,
             toasts,
             header_menu,
             row_menus,
@@ -862,6 +875,33 @@ impl Render for Components {
         let controls = self.controls(cx);
         let review = self.review(cx);
         let subpage = self.subpage(cx);
+        let taken = px(56.);
+        if self.bar {
+            keep_off(taken, taken, cx);
+        }
+        let bars = self.bar.then(|| {
+            let bar = div().absolute().bg(p.side).border_color(p.line);
+            let bottom = bar
+                .left_0()
+                .right(taken)
+                .bottom_0()
+                .h(taken)
+                .border_t_1()
+                .flex()
+                .items_center()
+                .px(px(16.))
+                .child("A bar of controls");
+            let right = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(taken)
+                .bg(p.side)
+                .border_l_1()
+                .border_color(p.line);
+            [bottom, right]
+        });
         div()
             .size_full()
             .relative()
@@ -884,6 +924,7 @@ impl Render for Components {
                     .child(controls)
                     .child(review),
             )
+            .children(bars.into_iter().flatten())
             .child(self.drawer.clone())
             .children(overlay)
             .child(self.toasts.clone())
