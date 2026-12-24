@@ -1487,7 +1487,7 @@ fn the_cross_of_a_tab_is_a_button_a_client_presses() {
     assert_eq!(told(&client, &view), ["close 1"]);
 }
 
-fn long(page: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
+fn long_list(page: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
     let list = KeyList::new("inbox", "Messages", &page.scroll, px(200.)).uniform_rows(
         20_000,
         px(40.),
@@ -1499,7 +1499,7 @@ fn long(page: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
 
 #[test]
 fn a_long_key_list_says_its_name_and_how_many_rows_it_has() {
-    let (client, _) = page(long);
+    let (client, _) = page(long_list);
     let list = client.find(Role::List, "Messages");
     assert_eq!(list.node.size_of_set(), Some(20_000));
     client.find(Role::ListItem, "Message 0");
