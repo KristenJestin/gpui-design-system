@@ -10,15 +10,15 @@ use std::time::Duration;
 use client::Client;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
-    ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, EmptyState, Field,
-    FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon, KeyList,
-    LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal,
-    ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing,
-    QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
-    ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
-    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
-    text_input,
+    ColourChange, ColourPicker, ColourRow, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown,
+    EmptyState, Field, FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon,
+    KeyList, LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem,
+    Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress,
+    ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
+    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
+    Slider, Split, SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs,
+    Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding,
+    follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -853,6 +853,51 @@ fn a_colour_is_read_and_its_hex_set_and_a_picker_s_chips_are_a_list() {
     let needs = client.find(Role::TextInput, "Needs");
     client.ask(&needs, Asked::Focus, None);
     client.find(Role::MenuItem, "db");
+}
+
+fn colours(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        ColourRow::new("label", "Label", page.tint, page.on)
+            .on_toggle(tell!(cx, |page, open| {
+                page.on = open;
+                format!("open {open}")
+            }))
+            .on_change(tell!(cx, |page, change| {
+                page.tint = change.value();
+                match change {
+                    ColourChange::Changing(_) => "changing".into(),
+                    ColourChange::Done(_) => "done".into(),
+                    ColourChange::Cancelled(_) => "cancelled".into(),
+                }
+            }))
+            .into_any_element(),
+        ColourRow::new("others", "Others", page.tint, false)
+            .mixed("Mixed")
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_colour_row_says_its_value_whether_it_is_unfolded_and_mixed() {
+    let (client, view) = page(colours);
+    let row = || client.find(Role::Button, "Label");
+    assert_eq!(row().node.value(), Some("#40bfbf"));
+    assert_eq!(row().node.is_expanded(), Some(false));
+    let others = client.find(Role::Button, "Others");
+    assert_eq!(others.node.value(), Some("Mixed"));
+
+    client.ask(&row(), Asked::Expand, None);
+    assert_eq!(row().node.is_expanded(), Some(true));
+    client.find(Role::Slider, "Saturation and brightness");
+    let hex = client.find(Role::TextInput, "Hex");
+    client.ask(&hex, Asked::SetValue, value("#ff0000"));
+    assert_eq!(row().node.value(), Some("#ff0000"));
+    client.ask(&row(), Asked::Collapse, None);
+    assert_eq!(row().node.is_expanded(), Some(false));
+    assert_eq!(
+        told(&client, &view),
+        ["open true", "changing", "done", "open false"]
+    );
 }
 
 #[test]
