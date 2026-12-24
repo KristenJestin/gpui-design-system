@@ -18,14 +18,14 @@ use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, CutText, DotKind,
-    Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
-    ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress,
-    ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, Segmented,
-    Select, SelectOption, SetHere, Shadow, Side, Sizes, Split, SplitPane, StripHandle, Swatch,
-    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter,
-    follow_theme, icon, meta, palette, section_label, selectable, text_input, tree_children,
-    typography,
+    Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourPicker, Corners,
+    CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
+    Identity, KeyList, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece,
+    Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea,
+    ScrollStrip, Segmented, Select, SelectOption, SetHere, Shadow, Side, Sizes, Split, SplitPane,
+    StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeRow,
+    Type, Typeset, carrying, enter, follow_theme, icon, meta, palette, presence, section_label,
+    selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -182,7 +182,16 @@ struct Gallery {
     photo: usize,
     photo_from: usize,
     photos_at: ScrollHandle,
+    /// The albums the photographs are carried to, and how many each has.
+    carried_to: Vec<(SharedString, usize)>,
 }
+
+/// The photographs that are carried: how many.
+#[derive(Clone)]
+struct Photographs(usize);
+
+/// How many photographs an album holds.
+const FULL: usize = 500;
 
 /// The tabs: the first is never closed.
 const DOCUMENTS: [(&str, &str); 4] = [
@@ -451,6 +460,11 @@ impl Gallery {
             photo: 1,
             photo_from: 1,
             photos_at: ScrollHandle::new(),
+            carried_to: vec![
+                ("Beach".into(), 12),
+                ("Mountains".into(), 48),
+                ("Full album".into(), FULL),
+            ],
             thinking,
             open_fold,
             shut_fold,
@@ -601,13 +615,24 @@ impl Gallery {
                             true => photo.flex_col().child(picture.w_full().h(px(72.))),
                             false => photo.items_center().child(picture.w(px(34.)).h_full()),
                         })
-                        .child(div().text_in(FontRole::Ui, 12.).child(name));
-                    selectable(photo, chosen.contains(&n), move |photo, hover, chosen| {
-                        photo
-                            .rounded(px(8.))
-                            .bg(p.hover.opacity(hover * (1. - chosen)))
-                            .when(chosen > 0., |photo| photo.bg(p.card2.opacity(chosen)))
-                    })
+                        .child(div().text_in(FontRole::Ui, 12.).child(name.clone()));
+                    // The chosen ones go together, another one alone.
+                    let several = if chosen.contains(&n) { chosen.len() } else { 1 };
+                    let label = match several {
+                        1 => name,
+                        _ => "Photographs".into(),
+                    };
+                    let photo =
+                        selectable(photo, chosen.contains(&n), move |photo, hover, chosen| {
+                            photo
+                                .rounded(px(8.))
+                                .bg(p.hover.opacity(hover * (1. - chosen)))
+                                .when(chosen > 0., |photo| photo.bg(p.card2.opacity(chosen)))
+                        });
+                    Carry::new(("g-photo-take", n), Photographs(several), label)
+                        .count(several)
+                        .size_full()
+                        .child(photo)
                 },
             );
         let list = if tiles {
@@ -624,6 +649,54 @@ impl Gallery {
         panel("Photographs, by month", cx)
             .child(list)
             .child(div().flex().child(turn))
+            .child(self.album_places(cx))
+    }
+
+    /// What the photographs are carried to. A new album is there only while some are.
+    fn album_places(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let this = cx.entity().downgrade();
+        let mut albums = div()
+            .flex()
+            .flex_col()
+            .children(
+                self.carried_to
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (name, count))| {
+                        let (this, count) = (this.clone(), *count);
+                        CarryPlace::new(("g-carry-album-place", n))
+                            .takes(
+                                move |photos: &Photographs, _| count + photos.0 <= FULL,
+                                move |photos: &Photographs, _, cx| {
+                                    this.update(cx, |gallery, cx| {
+                                        gallery.carried_to[n].1 += photos.0;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                },
+                            )
+                            .child(
+                                ListRow::new(("g-carry-album", n), name.clone())
+                                    .trailing(meta(count.to_string(), cx)),
+                            )
+                    }),
+            );
+        let new = CarryPlace::new("g-carry-album-new-place")
+            .takes(
+                |_: &Photographs, _| true,
+                move |photos: &Photographs, _, cx| {
+                    this.update(cx, |gallery, cx| {
+                        let name = format!("Album {}", gallery.carried_to.len() + 1);
+                        gallery.carried_to.push((name.into(), photos.0));
+                        cx.notify();
+                    })
+                    .ok();
+                },
+            )
+            .child(ListRow::new("g-carry-album-new", "New album").leading(icon(Icon::Plus)));
+        let carried = carrying::<Photographs>(cx).is_some();
+        albums = albums.child(presence("g-carry-album-coming", carried, new));
+        panel("Albums: carry photographs to one", cx).child(albums)
     }
 }
 

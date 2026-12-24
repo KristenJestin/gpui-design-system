@@ -10,6 +10,7 @@ pub mod appearance;
 pub mod bulk_bar;
 pub mod button;
 pub mod card;
+pub mod carry;
 #[cfg(feature = "chart")]
 pub mod chart;
 pub mod checkbox;
@@ -93,6 +94,7 @@ pub use appearance::{Appearance, DesktopTheme, Source};
 pub use bulk_bar::BulkBar;
 pub use button::{Badge, Button, ButtonKind, Tooltip, tipped};
 pub use card::{Block, Card};
+pub use carry::{Carry, CarryPlace, carrying};
 #[cfg(feature = "chart")]
 pub use chart::{Chart, ChartData, ChartTable, Series};
 pub use checkbox::{CheckState, Checkbox};

@@ -651,6 +651,51 @@ let list = if tiles { list.tiles(px(150.), px(4.)) } else { list };
   and draws them so; `.chosen(..)` stays the one the keys are on, which has the ring. A click is the
   row's own, whose event says the same (`event.modifiers()`).
 
+## Carried from one list to another
+
+What a row stands for is taken from it with `Carry` and dropped on a `CarryPlace`: photographs on an
+album, documents on a folder.
+
+```rust
+// In a list, around each row (or tile, with `.size_full()`), whose click goes on working.
+Carry::new(("take", id), Photos(chosen.clone()), "3 photographs")
+    .count(3)
+    .child(ListRow::new(id, name).on_click(f))
+
+// Around what takes it: a row above all, any element.
+CarryPlace::new(("album", id))
+    .takes(
+        move |photos: &Photos, _| photos.album != id,          // whether it takes these
+        move |photos: &Photos, window, cx| { /* they were dropped here */ },
+    )
+    .child(ListRow::new(id, album))
+
+// A place that is there only meanwhile.
+presence("new-album", carrying::<Photos>(cx).is_some(), CarryPlace::new("new").takes(..).child(..))
+```
+
+- What is carried is of any type of the application's that is cloned at little cost (a key, a shared
+  list of keys): it is given for each row that is drawn. A place takes the types it names, one
+  `.takes(..)` for each.
+- **It is taken** once the pressed pointer has moved more than 4 px. A small card follows the pointer
+  with the name given and, for several, how many. The application is not told: it reads `carrying`
+  as it draws, the window being drawn again when that changes.
+- **The place under the pointer** that takes it is lit over `HOVER`. One that refuses shows nothing
+  and the cursor says no. Of two, one inside the other, the inner one answers, also to refuse.
+- **Given up**: by Escape, a release anywhere else (where it was taken from too), a window that loses
+  the pointer or the focus. The card goes back to where it was taken from over `PANEL`, and nobody
+  is told.
+- **A list that is longer than its view** (a `KeyList`, any `ScrollArea`) scrolls while something is
+  held within 36 px of its top or its bottom, faster nearer the edge.
+- With reduced motion the card, the light and the way back jump; the list still scrolls, as it
+  follows the hand.
+- **The keyboard does not carry, nor does a screen reader: the application must give the same by a
+  menu or a key** ("Move to…").
+
+It is GPUI's own drag and drop underneath, so a drag that the application makes with `.on_drag` is taken
+by a `CarryPlace` of its type too, without the card, the light and the rest. `Reorderable` stays the one
+for the order inside a list.
+
 ## A line between two panes
 
 `Split::new(id, label, size).pane(list).rest(message)` is two panes side by side and the line that
