@@ -18,7 +18,7 @@ use std::rc::Rc;
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement, IntoElement, MouseButton, ParentElement, Role,
+    Focusable as _, InteractiveElement, IntoElement, Keystroke, MouseButton, ParentElement, Role,
     SharedString, StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt, Window,
     anchored, deferred, div, point, px,
 };
@@ -199,6 +199,16 @@ fn start(
     }
 }
 
+/// Whether `key` puts text in a field.
+fn types(key: &Keystroke) -> bool {
+    !key.modifiers.control
+        && !key.modifiers.platform
+        && key
+            .key_char
+            .as_ref()
+            .is_some_and(|text| !text.chars().any(char::is_control))
+}
+
 /// What a row draws of its renaming: the field in place of its title while its name is changed,
 /// and the ring, which stays over the title while it fades out.
 pub(crate) struct Renaming {
@@ -293,13 +303,15 @@ pub(crate) fn renaming(
         window,
         cx,
     )
-    // The field's clicks and keys are its own: the row is not clicked, the list's keys wait.
+    // The field's clicks and keys are its own: the row is not clicked, the list's keys wait. A key
+    // that types goes on: stopped, its text would never reach the field.
     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     .on_click(|_, _, cx| cx.stop_propagation())
     .on_key_down(move |event, window, cx| {
         match event.keystroke.key.as_str() {
             "tab" => return,
             "escape" => leave(&escape, Leave::Escape, window, cx),
+            _ if types(&event.keystroke) => return,
             _ => {}
         }
         cx.stop_propagation();
