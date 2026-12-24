@@ -749,6 +749,36 @@ The value is the application's: `.on_change(f)` is told `NumberChange::Changing(
 an arrow or the wheel is at it, then one `NumberChange::Done(v)`, which is what to keep. A number
 typed is only `Done`.
 
+## A value on a line
+
+`Slider::new(id, label, value, 0.0..=1.0)` is a value in a range, on a line with the value written
+beside it:
+
+```rust
+Slider::new("opacity", "Opacity", opacity, 0.0..=1.0)
+    .step(0.01)
+    .mark(started_at)          // a notch, on which a drag stops lightly
+    .written(
+        |value| format!("{:.0} %", value * 100.),
+        |typed| typed.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.),
+    )
+    .on_change(|change, _, _| match change {
+        NumberChange::Changing(value) => { /* follow */ }
+        NumberChange::Done(value) => { /* keep: one step of an undo */ }
+    })
+```
+
+- A press anywhere on the row takes the value there and goes on as a drag, followed outside of
+  the window too. The wheel changes nothing.
+- One stop of the Tab key: the arrows move by a step, with Shift by ten, as Page Up and Page Down
+  do; Home and End go to the ends. A key held is one change, `Done` as it is let go.
+- A click on the value, or Enter, types it: Enter or leaving the field takes it, Escape leaves it,
+  a comma is a point, and what is no number changes nothing.
+- `.mixed("Mixed")` for several things that do not agree: no knob, the word instead of the value,
+  and any change gives one value.
+- The knob glides over `PANEL` to a value the hand did not drag (at once with reduced motion) and
+  follows a drag at once.
+
 ## A ring of progress
 
 `ProgressRing::new(id, share)` and `ProgressRing::unknown(id)` are drawn alone, 14 px (a line of
@@ -801,6 +831,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected |
 | `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
+| `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |

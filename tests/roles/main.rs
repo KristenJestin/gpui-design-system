@@ -15,7 +15,7 @@ use gpui_design_system::{
     LabelledLine, ListCard, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
     ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode,
     QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
-    SearchField, Section, Segmented, Select, SelectOption, SetHere, Split, SplitChange,
+    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
     StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
     TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
 };
@@ -1584,4 +1584,42 @@ fn a_line_between_panes_is_a_splitter_that_says_its_size_and_a_client_moves_it()
     );
     assert_eq!(line().node.numeric_value(), Some(500.));
     assert_eq!(told(&client, &view), ["320", "300", "500"]);
+}
+
+// ── A slider ───────────────────────────────────────────────────────────────────────────────────
+
+fn sliders(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let slider = Slider::new("amount", "Amount", page.at as f64, 0.0..=10.)
+        .written(|value| format!("{value} of 10"), |text| text.parse().ok())
+        .on_change(tell!(cx, |page, change| {
+            page.at = change.value() as usize;
+            format!("{change:?}")
+        }));
+    let mixed = Slider::new("others", "Others", 0., 0.0..=10.).mixed("Mixed");
+    vec![
+        div().w(px(300.)).child(slider).into_any_element(),
+        div().w(px(300.)).child(mixed).into_any_element(),
+    ]
+}
+
+#[test]
+fn a_slider_says_its_value_and_range_and_a_client_moves_it() {
+    let (client, view) = page(sliders);
+    let line = || client.find(Role::Slider, "Amount");
+    assert_eq!(line().node.numeric_value(), Some(0.));
+    assert_eq!(line().node.min_numeric_value(), Some(0.));
+    assert_eq!(line().node.max_numeric_value(), Some(10.));
+    assert_eq!(line().node.value(), Some("0 of 10"));
+    client.find(Role::Button, "Edit Amount");
+    client.ask(&line(), Asked::Increment, None);
+    client.ask(
+        &line(),
+        Asked::SetValue,
+        Some(ActionData::NumericValue(40.)),
+    );
+    assert_eq!(line().node.numeric_value(), Some(10.));
+    assert_eq!(told(&client, &view), ["Done(1.0)", "Done(10.0)"]);
+    let mixed = client.find(Role::Slider, "Others");
+    assert_eq!(mixed.node.numeric_value(), None);
+    assert_eq!(mixed.node.value(), Some("Mixed"));
 }

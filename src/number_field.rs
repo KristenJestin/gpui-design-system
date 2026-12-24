@@ -69,23 +69,23 @@ type OnChange = Rc<dyn Fn(NumberChange, &mut Window, &mut App) + 'static>;
 
 /// The limits of a number and how it moves and reads.
 #[derive(Clone, Copy)]
-struct Scale {
-    min: f64,
-    max: f64,
-    step: f64,
-    decimals: usize,
+pub(crate) struct Scale {
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) step: f64,
+    pub(crate) decimals: usize,
 }
 
 impl Scale {
     /// `value` rounded to the decimals and held within the limits.
-    fn fit(&self, value: f64) -> f64 {
+    pub(crate) fn fit(&self, value: f64) -> f64 {
         let by = 10f64.powi(self.decimals as i32);
         let rounded = (value * by).round() / by;
         let value = if rounded.is_finite() { rounded } else { value };
         value.max(self.min).min(self.max)
     }
 
-    fn text(&self, value: f64) -> String {
+    pub(crate) fn text(&self, value: f64) -> String {
         // Never "-0".
         let value = if value == 0.0 { 0.0 } else { value };
         format!("{value:.*}", self.decimals)
@@ -93,12 +93,12 @@ impl Scale {
 }
 
 /// A number typed: a comma is a point.
-fn read(text: &str) -> Option<f64> {
+pub(crate) fn read(text: &str) -> Option<f64> {
     let number: f64 = text.trim().replace(',', ".").parse().ok()?;
     number.is_finite().then_some(number)
 }
 
-fn decimals_of(step: f64) -> usize {
+pub(crate) fn decimals_of(step: f64) -> usize {
     let text = format!("{step}");
     let decimals = text.split_once('.').map_or(0, |(_, after)| after.len());
     decimals.min(MAX_DECIMALS)

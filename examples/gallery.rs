@@ -22,10 +22,10 @@ use gpui_design_system::{
     CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
     Identity, KeyList, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece,
     Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea,
-    ScrollStrip, Segmented, Select, SelectOption, SetHere, Shadow, Side, Sizes, Split, SplitPane,
-    StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeRow,
-    Type, Typeset, carrying, enter, follow_theme, icon, meta, palette, presence, section_label,
-    selectable, text_input, tree_children, typography,
+    ScrollStrip, Segmented, Select, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split,
+    SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText,
+    TreeRow, Type, Typeset, carrying, enter, follow_theme, icon, meta, palette, presence,
+    section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -67,7 +67,7 @@ fn main() {
                 cx,
             );
         }
-        let bounds = Bounds::centered(None, size(px(1720.), px(800.)), cx);
+        let bounds = Bounds::centered(None, size(px(1720.), px(980.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
             ..Default::default()
@@ -163,6 +163,9 @@ struct Gallery {
     /// The span chosen, if any, and the delay of the number field.
     span: Option<usize>,
     delay: f64,
+    /// The share of the sliders, and whether the mixed one has been given one value.
+    share: f64,
+    agreed: bool,
     /// The documents open in the tabs, and the one shown.
     documents: Vec<(&'static str, &'static str)>,
     document: usize,
@@ -447,6 +450,8 @@ impl Gallery {
             strip: StripHandle::default(),
             span: None,
             delay: 200.,
+            share: 0.5,
+            agreed: false,
             documents: DOCUMENTS.to_vec(),
             document: 1,
             message: 1,
@@ -956,6 +961,42 @@ impl Render for Gallery {
                             .size(px(32.))
                             .label("Waiting"),
                     ),
+            );
+
+        // A value on a line: plain, away from where it started, mixed, disabled and narrow.
+        let share = |id: &'static str, label: &'static str| {
+            let this = cx.entity().downgrade();
+            Slider::new(id, label, self.share, 0.0..=1.0)
+                .step(0.01)
+                .written(
+                    |value| format!("{:.0} %", value * 100.),
+                    |typed| {
+                        let typed = typed.trim_end_matches('%').trim();
+                        typed.parse::<f64>().ok().map(|value| value / 100.)
+                    },
+                )
+                .on_change(move |change, _, cx| {
+                    this.update(cx, |gallery, cx| {
+                        gallery.share = change.value();
+                        gallery.agreed = true;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+        };
+        let mixed = share("g-share-mixed", "Share of several");
+        let sliders = panel("Slider", cx)
+            .child(share("g-share", "Share"))
+            .child(share("g-share-marked", "Share with its start").mark(0.5))
+            .child(match self.agreed {
+                true => mixed,
+                false => mixed.mixed("Mixed"),
+            })
+            .child(share("g-share-disabled", "Share, disabled").disabled(true))
+            .child(
+                div()
+                    .w(px(130.))
+                    .child(share("g-share-narrow", "Share, narrow")),
             );
 
         // Nothing done, a part, and all of it.
@@ -1522,6 +1563,7 @@ impl Render for Gallery {
                             .child(tree)
                             .child(progress)
                             .child(choices)
+                            .child(sliders)
                             .child(buttons),
                     )
                     .child(
