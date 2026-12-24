@@ -21,13 +21,13 @@ use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourPicker, Corners,
     CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
-    Identity, KeyList, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField,
-    Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
-    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
-    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy,
-    icon, meta, palette, presence, section_label, selectable, text_input, tree_children,
-    typography,
+    Identity, KeyList, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, MarkdownField,
+    NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
+    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
+    SetHere, Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs,
+    Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -182,6 +182,8 @@ struct Gallery {
     messages: ScrollHandle,
     /// The width of the list beside a message, as the line between them leaves it.
     split: Pixels,
+    /// A text written where it is read.
+    note: Entity<MarkdownField>,
     /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
     letters: usize,
     letter: usize,
@@ -352,6 +354,10 @@ impl Gallery {
                 "running",
             ),
         ];
+        let note = cx.new(|cx| {
+            let text = "## The harbor\n\nOpen **every day** from 9.\n\n- The pier\n- The lamp\n";
+            MarkdownField::new("g-note", "Note", text, cx)
+        });
         let thinking = cx.new(|cx| PulsingLabel::new("Thinking", true, cx));
         let steps = cx.new(|_| Steps);
         let open_fold = cx.new(|_| Fold::new("fold-open", steps.clone(), true));
@@ -477,6 +483,7 @@ impl Gallery {
             message: 1,
             messages: ScrollHandle::new(),
             split: px(150.),
+            note,
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
@@ -1550,6 +1557,9 @@ impl Render for Gallery {
                 ),
             );
 
+        // A text that is written where it is read.
+        let note = panel("Text in place", cx).child(div().h(px(220.)).child(self.note.clone()));
+
         // A list of messages beside one of them: the line between them is dragged.
         let this = cx.entity().downgrade();
         let split = Split::new("g-split", "Width of the list", self.split)
@@ -1648,7 +1658,8 @@ impl Render for Gallery {
                             .child(approval)
                             .child(diff)
                             .child(folds)
-                            .child(split_line),
+                            .child(split_line)
+                            .child(note),
                     )
                     .child(tabs_and_lists),
             )

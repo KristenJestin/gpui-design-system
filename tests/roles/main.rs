@@ -12,12 +12,13 @@ use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, EmptyState, Field,
     FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon, KeyList,
-    LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal,
-    ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing,
-    QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
-    ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
-    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
+    LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, MarkdownField, Menu,
+    MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress,
+    ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
+    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
+    Slider, Split, SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs,
+    Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme,
+    palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1628,6 +1629,29 @@ fn a_key_list_is_a_named_list_and_an_empty_state_a_named_group() {
 }
 
 // ── A line between two panes ───────────────────────────────────────────────────────────────────
+
+struct Written(Entity<MarkdownField>);
+
+impl Render for Written {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.0.clone())
+    }
+}
+
+#[test]
+fn a_text_written_in_place_is_a_field_that_says_its_markdown() {
+    let (client, view) = Client::attached(|_, cx| {
+        Written(cx.new(|cx| MarkdownField::new("note", "Note", "**Open** at 9.\n", cx)))
+    });
+    let said = client.find(Role::MultilineTextInput, "Note");
+    assert_eq!(said.node.value(), Some("**Open** at 9.\n"));
+    client.update(|_, cx| {
+        let field = view.read(cx).0.clone();
+        field.update(cx, |field, cx| field.set_editable(false, cx));
+    });
+    client.settle();
+    client.find(Role::Document, "Note");
+}
 
 fn panes(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     let width = 300. + page.at as f32;

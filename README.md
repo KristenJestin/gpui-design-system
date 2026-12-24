@@ -765,6 +765,18 @@ for the order inside a list.
 
 ## A line between two panes
 
+`MarkdownField::new(id, label, text, cx)` is an entity: a Markdown text drawn as a page and written
+where it is read, with no mode to enter. A click puts the caret, and what is typed goes into the
+Markdown there: what is not touched stays as its author wrote it. Enter makes a passage of the same
+kind (the next item of a list), Backspace at the start of one takes its mark, then joins it to the
+one before; the arrows go by what is seen, a table's cells included; copy, cut, paste, undo and redo
+have their usual keys. `MarkdownFieldEvent::Changed` says that the user changed it, `.text()` gives
+the Markdown, `set_text(..)` puts another in place with the caret in its passage, `set_editable(false)`
+leaves it to be read and copied. Around its passages (`.passages()`): `set_marked(..)` draws a line in
+the margin, `set_lit(..)` a fill that fades, `set_under(..)` an element of the application under one,
+which unfolds and folds away; `go_to(passage)` scrolls there. A long text builds what is in sight, and
+the caret does not blink: at rest it asks for no frame.
+
 `Split::new(id, label, size).pane(list).rest(message)` is two panes side by side and the line that
 is dragged between them. The size is the sized pane's width, the application's:
 `.on_resize(f)` is told `SplitChange::Changing(size)` while the line moves, then one
@@ -931,6 +943,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
 | `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
 | `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
+| `MarkdownField` | multiline text input; a document when it is only read | its name, its Markdown; the line in its margin says its label |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
