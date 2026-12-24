@@ -21,7 +21,7 @@ use gpui_kit::{
     AccessibleAction, Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
     Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
-    TestSupportExt, Window, anchored, deferred, div, point, px,
+    TestSupportExt, Transformation, Window, anchored, deferred, div, point, px, radians,
 };
 
 use crate::a11y::Says as _;
@@ -85,25 +85,46 @@ pub(crate) fn dialog_buttons(buttons: impl IntoElement) -> impl IntoElement {
     })
 }
 
+/// Which part of a [`SplitButton`](crate::SplitButton) a button is: it is square where it meets
+/// the other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Joined {
+    First,
+    /// The arrow, `narrow` after an icon button.
+    Last {
+        narrow: bool,
+    },
+}
+
+/// The arrow of a split button after its line, after a text button and after an icon button.
+const ARROW: f32 = 27.;
+const ARROW_NARROW: f32 = 19.;
+
+/// How far past its own edges a joined part is clipped: its shadow's room.
+const SPILL: f32 = 4.;
+
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct Button {
-    id: ElementId,
-    kind: ButtonKind,
+    pub(crate) id: ElementId,
+    pub(crate) kind: ButtonKind,
     label: Option<SharedString>,
     icon: Option<Icon>,
     tooltip: Option<SharedString>,
     tooltip_hidden: bool,
     badge: Option<Badge>,
     ring: Option<ProgressRing>,
-    focus: Option<FocusHandle>,
-    full_width: bool,
-    disabled: bool,
-    chosen: Option<bool>,
+    pub(crate) focus: Option<FocusHandle>,
+    pub(crate) full_width: bool,
+    pub(crate) disabled: bool,
+    pub(crate) chosen: Option<bool>,
     expanded: Option<bool>,
-    ghost: bool,
-    outlined: bool,
+    pub(crate) ghost: bool,
+    pub(crate) joined: Option<Joined>,
+    /// How far the icon is turned, in radians.
+    pub(crate) turned: Option<f32>,
+    pub(crate) outlined: bool,
     icon_only: bool,
     no_stop: bool,
     on_click: Option<OnClick>,
@@ -127,6 +148,8 @@ impl Button {
             chosen: None,
             expanded: None,
             ghost: false,
+            joined: None,
+            turned: None,
             outlined: false,
             icon_only: false,
             no_stop: false,
@@ -216,6 +239,13 @@ impl Button {
     /// Faded, and a click does nothing.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// On or off: filled with the accent when on, the fill moving over
+    /// [`PANEL`](crate::motion::PANEL).
+    pub fn chosen(mut self, chosen: bool) -> Self {
+        self.chosen = Some(chosen);
         self
     }
 
@@ -342,7 +372,7 @@ impl RenderOnce for Button {
             ButtonKind::Danger if self.outlined => Some((p.fail.opacity(0.45), p.fail)),
             _ => None,
         };
-        let border = border.map(|(rest, hovered)| mix(rest, hovered, now.hover));
+        let mut border = border.map(|(rest, hovered)| mix(rest, hovered, now.hover));
         let hover_bg = match self.kind {
             ButtonKind::Primary | ButtonKind::Round => mix(p.acc, p.on_acc, 0.08),
             ButtonKind::Danger if self.outlined => p.fail_bg,
@@ -362,6 +392,10 @@ impl RenderOnce for Button {
             } else {
                 background = mix(background, p.acc, t);
                 ink_now = mix(ink_now, p.on_acc, t);
+                // Chosen by its owner, its border goes with the fill.
+                if self.chosen.is_some() {
+                    border = border.map(|line| mix(line, p.acc, t));
+                }
             }
         }
         // GPUI cannot scale an element: pressing shrinks the background layer instead, or, with
@@ -390,6 +424,66 @@ impl RenderOnce for Button {
         } else {
             Surface::new(radius::BUTTON)
         };
+        // A joined part's surface goes on past the seam, where it is cut off: square there, and
+        // without a border.
+        let joined = self.joined;
+        let past = px(f32::from(radius::BUTTON) + SPILL);
+        let (before, after) = match joined {
+            None => (px(0.), px(0.)),
+            Some(Joined::First) => (px(0.), past),
+            Some(Joined::Last { .. }) => (past, px(0.)),
+        };
+        let mut layers = Vec::new();
+        if let Some(shadow) = shadow {
+            layers.push(
+                div()
+                    .id(part("shadow"))
+                    .absolute()
+                    .top(shadow.y)
+                    .bottom(-shadow.y)
+                    .left(shadow.x - before)
+                    .right(-shadow.x - after)
+                    .surface(shape.fill(shadow.color.of(&p)))
+                    .test_support()
+                    .into_any_element(),
+            );
+        }
+        layers.push(
+            div()
+                .id(part("surface"))
+                .absolute()
+                .top(inset + dy)
+                .bottom(inset - dy)
+                .left(inset + dx - before)
+                .right(inset - dx - after)
+                .when(self.kind == ButtonKind::Float, |d| d.float_shadow())
+                .surface(shape.fill(background).line_some(border))
+                .test_support()
+                .into_any_element(),
+        );
+        if let Some(joined) = joined {
+            let spill = px(-SPILL);
+            let first = joined == Joined::First;
+            layers = vec![
+                div()
+                    .absolute()
+                    .top(spill)
+                    .bottom(spill)
+                    .left(if first { spill } else { px(0.) })
+                    .right(if first { px(0.) } else { spill })
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(-spill)
+                            .bottom(-spill)
+                            .left(if first { -spill } else { px(0.) })
+                            .right(if first { px(0.) } else { -spill })
+                            .children(layers),
+                    )
+                    .into_any_element(),
+            ];
+        }
         let mut button = div()
             .id(self.id.clone())
             .named(Role::Button, accessible)
@@ -407,31 +501,7 @@ impl RenderOnce for Button {
             .text_in(FontRole::Control, 13.)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
-            .when_some(shadow, |d, shadow| {
-                d.child(
-                    div()
-                        .id(part("shadow"))
-                        .absolute()
-                        .top(shadow.y)
-                        .bottom(-shadow.y)
-                        .left(shadow.x)
-                        .right(-shadow.x)
-                        .surface(shape.fill(shadow.color.of(&p)))
-                        .test_support(),
-                )
-            })
-            .child(
-                div()
-                    .id(part("surface"))
-                    .absolute()
-                    .top(inset + dy)
-                    .bottom(inset - dy)
-                    .left(inset + dx)
-                    .right(inset - dx)
-                    .when(self.kind == ButtonKind::Float, |d| d.float_shadow())
-                    .surface(shape.fill(background).line_some(border))
-                    .test_support(),
-            );
+            .children(layers);
         // Disabled while it has the focus (what it does is under way), it keeps it.
         let focus = match stop {
             true => focus.map(|focus| focus.tab_stop(!self.disabled)),
@@ -456,6 +526,10 @@ impl RenderOnce for Button {
             );
         }
         button = match self.kind {
+            _ if matches!(joined, Some(Joined::Last { .. })) => {
+                let narrow = joined == Some(Joined::Last { narrow: true });
+                button.w(px(if narrow { ARROW_NARROW } else { ARROW }))
+            }
             ButtonKind::Icon => button.w(sizes.icon_button),
             ButtonKind::Round => button.w(sizes.button),
             ButtonKind::Float => button.w(sizes.float_button),
@@ -472,12 +546,17 @@ impl RenderOnce for Button {
         }
         if let Some(glyph) = self.icon {
             let size = match self.kind {
+                _ if self.turned.is_some() => 12.,
                 ButtonKind::Icon => 15.,
                 ButtonKind::Round | ButtonKind::Float => 14.,
                 _ => 14.,
             };
+            let mut drawn = icon(glyph);
+            if let Some(turned) = self.turned {
+                drawn = drawn.with_transformation(Transformation::rotate(radians(turned)));
+            }
             button = button.child(
-                icon(glyph)
+                drawn
                     .id(glyph.glyph_id())
                     .size(px(size * glyph.scale()))
                     .text_color(ink_now)

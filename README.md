@@ -339,6 +339,25 @@ clicks or F2 ask to rename (`KeyList::on_rename` for a list that has the focus),
 becomes a field at its place, selected, or up to a part (`.select_before(".jpg")`). Enter and
 leaving keep, Escape gives up, an `Err` of `on_keep` is said under the field, which stays.
 
+## A button with an arrow of its own
+
+`SplitButton::new(first, name, open, toggle)`: `first` is a `Button` of any kind, which does the
+usual thing, and the arrow at its end, named `name`, opens the list of the others. One shape, one
+line between the two parts; each is a stop of the Tab key, and the down arrow on the first opens
+too. `open` and `toggle` are what a `Popover` or a `PointedList` gives its trigger:
+
+```rust
+Popover::new("compare", |open, toggle, _, _| {
+    let before = Button::secondary("before", "Before").on_hold(|held, _, cx| { /* … */ });
+    SplitButton::new(before, "Compare with", open, toggle).into_any_element()
+}, content, cx)
+```
+
+A menu draws it itself: `Menu::new("kinds", "Other kinds", cx).split(|_, _| Button::primary("new",
+"New"))`. What opens hangs from the whole shape and is as wide as it at least. The first part may
+be held (`on_hold`) or chosen (`Button::chosen`, which fills the arrow too); disabled, it leaves
+the arrow.
+
 ## A name asked in the place of a button
 
 `AskedName::new(id, asking, on_done, says, on_name)` goes around the place a button needing a name

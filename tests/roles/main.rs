@@ -1963,3 +1963,23 @@ fn a_slider_says_its_value_and_range_and_a_client_moves_it() {
     assert_eq!(mixed.node.numeric_value(), None);
     assert_eq!(mixed.node.value(), Some("Mixed"));
 }
+
+// ── A button with an arrow of its own ──────────────────────────────────────────────────────────
+
+fn split(_: &Page, window: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let menu = window.use_keyed_state("split-menu", cx, |_, cx| {
+        cx.new(|cx| {
+            Menu::new("split-list", "Other ways", cx)
+                .split(|_, _| Button::secondary("split", "Run"))
+        })
+    });
+    vec![menu.read(cx).clone().into_any_element()]
+}
+
+#[test]
+fn the_arrow_of_a_split_button_says_whether_what_it_opens_is_open() {
+    let (client, _) = page(split);
+    client.find(Role::Button, "Run");
+    let arrow = client.find(Role::Button, "Other ways").node;
+    assert_eq!(arrow.is_expanded(), Some(false));
+}

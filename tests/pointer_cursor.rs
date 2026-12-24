@@ -178,7 +178,7 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/menu.rs",
-        ".on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)));",
+        ".on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)))",
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
@@ -205,6 +205,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "src/tabs.rs",
         ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
         "keeps a press from focusing the tabs: each tab shows its own hand",
+    ),
+    (
+        "src/split_button.rs",
+        ".on_click(move |_, window, cx| click.call(window, cx));",
+        "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
         "src/line.rs",

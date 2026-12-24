@@ -26,6 +26,8 @@ shots() {
     echo "gallery-$theme-chip-menu|$gallery|--menu $light||opens:gallery-$theme"
     echo "gallery-$theme-select|$gallery|$light|click:g-album|opens:gallery-$theme"
     echo "gallery-$theme-pointed-list|$gallery|$light|click:g-landscapes-trigger hover:g-landscapes-Dawn hover:g-landscapes-Noon|opens:gallery-$theme"
+    echo "gallery-$theme-split-popover|$gallery|$light|click:g-split-before-arrow|opens:gallery-$theme"
+    echo "gallery-$theme-split-menu|$gallery|$light|click:g-split-new-arrow|opens:gallery-$theme"
     echo "gallery-$theme-asked-name|$gallery|$light|click:g-keep-ask|opens:gallery-$theme"
     echo "gallery-$theme-custom-colour|$gallery|$light|click:g-swatch-custom|opens:gallery-$theme"
     echo "gallery-$theme-colour-row|$gallery|$light|click:g-ink|opens:gallery-$theme"

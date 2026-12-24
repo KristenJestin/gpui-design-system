@@ -78,6 +78,8 @@ fn what_opens_by_a_gesture_is_drawn_open() {
         "gallery-select",
         "gallery-pointed-list",
         "gallery-asked-name",
+        "gallery-split-popover",
+        "gallery-split-menu",
         "gallery-custom-colour",
         "gallery-colour-row",
         "components-dialog",

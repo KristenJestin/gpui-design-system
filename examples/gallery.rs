@@ -26,13 +26,13 @@ use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
     FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow,
-    Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
-    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
-    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
-    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
-    tree_children, typography,
+    MachineMark, MachineState, MarkSize, Menu, MenuItem, NumberField, Piece, PointedList,
+    PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
+    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
+    SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
+    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset,
+    carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable,
+    text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -175,6 +175,9 @@ struct Gallery {
     /// Whether the button that is held shows what was before, and its focus.
     before: bool,
     before_focus: FocusHandle,
+    /// The split buttons: one whose arrow opens a popover, those whose arrow opens a menu.
+    compared: Entity<Popover>,
+    splits: Vec<Entity<Menu>>,
     picked: Vec<SharedString>,
     /// The swatch chosen, and the custom colour once one is picked (then the chosen one).
     swatch: usize,
@@ -487,7 +490,66 @@ impl Gallery {
             let focus = picker_input.focus_handle(cx);
             window.focus(&focus, cx);
         }
+        let gallery = cx.entity().downgrade();
+        let compared = cx.new(|cx| {
+            Popover::new(
+                "g-compare",
+                move |open, toggle, _, _| {
+                    let gallery = gallery.clone();
+                    let held = Button::secondary("g-split-before", "Before").on_hold(
+                        move |held: &bool, _, cx| {
+                            gallery
+                                .update(cx, |gallery, cx| {
+                                    gallery.before = *held;
+                                    cx.notify();
+                                })
+                                .ok();
+                        },
+                    );
+                    SplitButton::new(held, "Compare with", open, toggle).into_any_element()
+                },
+                |_, _| {
+                    div()
+                        .children(
+                            [
+                                ("g-compare-first", "The first version"),
+                                ("g-compare-last", "The last one kept"),
+                                ("g-compare-other", "Another one…"),
+                            ]
+                            .map(|(id, label)| MenuItem::new(id, label).on_click(|_, _| {})),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            )
+            .align(Align::Start)
+        });
+        // Each a button with an arrow of its own that opens a menu.
+        let splits = [
+            ("g-split-new", "New item", 0),
+            ("g-split-pinned", "Pinned", 1),
+            ("g-split-publish", "Publish", 2),
+            ("g-split-export", "Export", 3),
+            ("g-split-bell", "Notify", 4),
+        ]
+        .map(|(id, label, kind)| {
+            cx.new(|cx| {
+                Menu::new(format!("{id}-list"), "Other ways", cx)
+                    .split(move |_, _| match kind {
+                        0 => Button::primary(id, label).leading(Icon::Plus),
+                        1 => Button::secondary(id, label).chosen(true),
+                        2 => Button::secondary(id, label).disabled(true),
+                        3 => Button::quiet(id, label),
+                        _ => Button::icon(id, Icon::Bell, label),
+                    })
+                    .align(Align::Start)
+                    .entry(format!("{id}-first"), "From a model", None, |_, _| {})
+                    .entry(format!("{id}-second"), "From a copy", None, |_, _| {})
+            })
+        });
         Self {
+            compared,
+            splits: splits.into(),
             albums: vec!["Summer by the sea".into(), "Portraits".into()],
             album: None,
             album_focus: cx.focus_handle(),
@@ -1113,6 +1175,16 @@ impl Render for Gallery {
                     .child(Button::secondary("b-folder", "New folder").leading(Icon::Plus))
                     .child(Button::quiet("b-deny", "Deny"))
                     .child(Button::primary("b-once", "Allow once")),
+            )
+            .child(
+                // A button with an arrow of its own: every kind, chosen, its action disabled.
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(self.compared.clone())
+                    .children(self.splits.iter().cloned()),
             )
             .child(
                 // Held down, by the pointer or by Space or Enter on its focus.
