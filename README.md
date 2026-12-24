@@ -873,6 +873,34 @@ the size then a height.
 - A key, two clicks or a size the application changes glide over `PANEL` (at once with reduced
   motion); a drag and limits that change are followed at once.
 
+## A line carried across two versions of a picture
+
+`Curtain::new(id, label, share).before(one).after(other)` lays two versions of a picture one over
+the other: the first shows on the left of a line, the second on its right. Both keep the bounds of
+the whole and are only clipped, so nothing is laid out again as the line moves; a `Split` gives
+each side its own room, which is another thing. The place of the line is the application's, a share
+of the width from 0 to 1: `.on_move(f)` is told `CurtainChange::Changing(share)` while it is
+carried, then one `CurtainChange::Done(share)`, which is what to keep.
+
+```rust
+Curtain::new("versions", "Place of the line", self.share)
+    .before(draft)
+    .after(finished)
+    .names("Draft", "Final")
+    .on_move(move |change, _, cx| keep(change.share(), cx));
+```
+
+- Only the line, its knob and a 28 px band around them take the pointer (`<id>-handle`): a press
+  anywhere else goes to the side that shows there. A drag of the line is followed as a `Split`'s:
+  everywhere, a release outside of the window ends it, Escape gives back the place from before.
+- One stop of the Tab key: the arrows move it by a hundredth (Shift: ten), Home and End go to the
+  edges, two clicks give the middle back.
+- The line is white between two dark edges in every theme, to be seen on any picture.
+- `.names(..)` writes what the sides are called in the bottom corners; each fades while the line
+  is over it.
+- A key, two clicks or a place the application changes glide over `PANEL` (at once with reduced
+  motion); a drag is followed at once.
+
 ## A page with nothing to show
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
@@ -1067,6 +1095,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `ColourRow` | button, and its value read | the colour or the word for several, expanded |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
+| `Curtain` | slider | the place of the line, in percent; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |

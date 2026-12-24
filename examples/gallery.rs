@@ -22,15 +22,15 @@ use std::time::Duration;
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
-    ColourPicker, ColourRow, Corners, CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole,
-    Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look, MachineMark,
-    MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow, Pointing, Popover,
-    Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip,
-    SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes,
-    Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField,
-    TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy,
-    icon, meta, palette, presence, section_label, selectable, text_input, tree_children,
-    typography,
+    ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
+    FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
+    MachineMark, MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow,
+    Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
+    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
+    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -198,6 +198,8 @@ struct Gallery {
     messages: ScrollHandle,
     /// The width of the list beside a message, as the line between them leaves it.
     split: Pixels,
+    /// Where the line across the two versions of the drawing is, as a share of its width.
+    curtain: f32,
     /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
     letters: usize,
     letter: usize,
@@ -510,6 +512,7 @@ impl Gallery {
             message: 1,
             messages: ScrollHandle::new(),
             split: px(150.),
+            curtain: 0.5,
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
@@ -1902,6 +1905,47 @@ impl Render for Gallery {
             ),
         );
 
+        // Two versions of a drawing, and the line carried across them.
+        let this = cx.entity().downgrade();
+        let drawing = |sky, sun, ground| {
+            let hill = |left: f32, size: f32| {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .bottom(px(-size / 2.))
+                    .size(px(size))
+                    .rounded_full()
+                    .bg(ground)
+            };
+            div()
+                .size_full()
+                .relative()
+                .bg(sky)
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(18.))
+                        .left(px(150.))
+                        .size(px(36.))
+                        .rounded_full()
+                        .bg(sun),
+                )
+                .child(hill(-30., 190.))
+                .child(hill(120., 130.))
+        };
+        let curtain = Curtain::new("g-curtain", "Place of the line", self.curtain)
+            .before(drawing(p.card, p.wait, p.mute))
+            .after(drawing(p.acc, p.on_acc, p.ok))
+            .names("Draft", "Final")
+            .on_move(move |change, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.curtain = change.share();
+                    cx.notify();
+                })
+                .ok();
+            });
+        let curtain = panel("Curtain", cx).child(div().h(px(150.)).child(curtain));
+
         div()
             .size_full()
             .relative()
@@ -1962,7 +2006,8 @@ impl Render for Gallery {
                             .child(approval)
                             .child(diff)
                             .child(folds)
-                            .child(split_line),
+                            .child(split_line)
+                            .child(curtain),
                     )
                     .child(tabs_and_lists),
             )
