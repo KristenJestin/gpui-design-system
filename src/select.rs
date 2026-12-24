@@ -411,10 +411,12 @@ impl RenderOnce for Select {
                 s.fade.settle(now);
                 // A list laid out for the first time has no scroll yet, and GPUI drops the request
                 // then: it is asked again until the list has been laid out once.
-                if s.open && s.reveal {
-                    if let Some(&row) = rows.get(s.active) {
-                        s.scroll.scroll_to_item(row);
-                    }
+                // A list with no option has no height to wait for.
+                if s.open
+                    && s.reveal
+                    && let Some(&row) = rows.get(s.active)
+                {
+                    s.scroll.scroll_to_item(row);
                     s.reveal = s.scroll.bounds().size.height == px(0.);
                     if s.reveal {
                         window.request_animation_frame();

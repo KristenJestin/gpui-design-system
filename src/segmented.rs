@@ -340,13 +340,15 @@ impl RenderOnce for Segmented {
         let keys = on_choose.clone().filter(|_| !disabled);
         let (watch, on_wheel) = keeps_wheel(&scroll, window.line_height());
         // Without the room, a frame more brings the chosen one into sight, once it is measured.
+        // With no width at all there is no sight to bring it into: no frame would end the wait.
         let measure = {
-            let mark = mark.clone();
+            let (mark, scroll) = (mark.clone(), scroll.clone());
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, cx| {
                     let cut = inner + 2. * INSET > f32::from(bounds.size.width) + 0.5;
-                    if cut && chosen.is_some() && mark.read(cx).revealed != chosen {
+                    let seen = scroll.bounds().size.width > px(0.);
+                    if cut && seen && chosen.is_some() && mark.read(cx).revealed != chosen {
                         window.request_animation_frame();
                     }
                 },
