@@ -587,7 +587,8 @@ fn a_tree_row_is_indented_by_its_level_and_keeps_the_place_of_a_chevron(cx: &mut
     assert_eq!(row.size.height, px(ROW));
 
     // A click where its chevron would be folds nothing.
-    cx.update(|window, cx| window.click(toggle_id(at(2)), cx));
+    let place = bounds(toggle_id(at(2)), cx).center();
+    cx.simulate_click(place, Modifiers::none());
     assert!(folds(&view, cx).is_empty());
     cx.update(|window, cx| window.click(toggle_id(at(1)), cx));
     frame(cx);
