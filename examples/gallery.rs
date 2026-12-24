@@ -2001,6 +2001,7 @@ impl Render for Gallery {
                     EmptyState::new("g-empty", Icon::File, "No document yet")
                         .line("Write one, or bring one from a folder.")
                         .line("What you write is saved as you go.")
+                        .selectable()
                         .action(Button::primary("g-empty-new", "New document"))
                         .action(Button::secondary("g-empty-open", "Open a folder")),
                 ),

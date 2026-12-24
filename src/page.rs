@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -19,6 +20,7 @@ use crate::button::Button;
 use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
 use crate::ids::part as part_of;
+use crate::interact::text_region;
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::reveal::enter;
@@ -427,6 +429,7 @@ pub struct EmptyState {
     glyph: Icon,
     title: SharedString,
     lines: Vec<SharedString>,
+    is_selectable: bool,
     actions: Vec<AnyElement>,
 }
 
@@ -437,8 +440,16 @@ impl EmptyState {
             glyph,
             title: title.into(),
             lines: Vec::new(),
+            is_selectable: false,
             actions: Vec::new(),
         }
+    }
+
+    /// Its lines are selected with the pointer, to be copied: for what someone looks up or passes
+    /// on, as an error. The window needs the `Root` of gpui-kit, as for any selectable text.
+    pub fn selectable(mut self) -> Self {
+        self.is_selectable = true;
+        self
     }
 
     /// A line of text under the title, one or two; a third is a defect: it panics.
@@ -472,6 +483,7 @@ impl RenderOnce for EmptyState {
             .justify_center()
             .child(icon(self.glyph).size(px(32.)).text_color(p.faint))
             .test_support();
+        let is_selectable = self.is_selectable;
         let title = div()
             .id(part("title"))
             .says_again(self.title.clone())
@@ -484,11 +496,22 @@ impl RenderOnce for EmptyState {
             .into_iter()
             .enumerate()
             .map(|(n, line)| {
+                let id = part(&format!("line-{n}"));
+                if !is_selectable {
+                    let line = div().id(id).says(line.clone()).child(line).test_support();
+                    return line.into_any_element();
+                }
+                let text = SelectableText::new(part(&format!("line-{n}-text")), line.clone())
+                    .document_order(n as u64)
+                    .selection_color(p.sel);
+                // A selection does not know of centred lines: the box is as wide as its words,
+                // and is centred instead.
+                let words = text_region(id).says(line).min_w_0().text_left().child(text);
                 div()
-                    .id(part(&format!("line-{n}")))
-                    .says(line.clone())
-                    .child(line)
-                    .test_support()
+                    .flex()
+                    .justify_center()
+                    .child(words.test_support())
+                    .into_any_element()
             })
             .collect();
         let actions = (!self.actions.is_empty()).then(|| {
