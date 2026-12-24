@@ -753,10 +753,8 @@ fn a_dialog_says_its_title_and_a_confirmation_that_it_is_an_alert() {
 }
 
 fn question(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
-    let picture = || {
-        let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>"#;
-        Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into()))
-    };
+    // One that never comes: the window of the client has nowhere to paint it.
+    let picture = || Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
     vec![
         Question::new("leave", "Close the album?")
             .open(page.at == 1)

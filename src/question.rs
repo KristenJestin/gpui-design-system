@@ -32,8 +32,8 @@
 //!
 //! Its parts, for a test: those of a [`Modal`], the main action `<id>-action`, the danger
 //! `<id>-danger`, another way out `<id>-<key>`, the pictures `<id>-pictures` (a
-//! [`ScrollArea`]) and each of them `<id>-picture-<key>`, its name `<id>-picture-<key>-name`, the
-//! field `<id>-field`, and why the main action waits `<id>-waits`, how far it is shown being in
+//! [`ScrollArea`]) and each of them `<id>-picture-<key>`, itself `<id>-picture-<key>-image`,
+//! its name `<id>-picture-<key>-name`, the field `<id>-field`, and why the main action waits `<id>-waits`, how far it is shown being in
 //! [`seen`](crate::seen).
 
 use std::rc::Rc;
@@ -361,15 +361,16 @@ fn pictures(
     let room = window.viewport_size().height - AROUND;
     let room = room.clamp(PICTURES_MIN, PICTURES_MAX);
     // A row is never taller than what shows it.
-    let height = |width: Pixels| {
-        let column = (width - gap * (columns - 1) as f32) / columns as f32;
+    let column = |width: Pixels| (width - gap * (columns - 1) as f32) / columns as f32;
+    let height = |column: Pixels| {
         let tallest = PICTURE_TALLEST.min(room - under - name_height);
         (column * 0.75).min(tallest)
     };
-    let row = height(width) + under + name_height;
+    let row = height(column(width)) + under + name_height;
     let scrolls = row * rows as f32 + gap * (rows - 1) as f32 > room;
     let bar = if scrolls { BAR_ROOM } else { px(0.) };
-    let height = height(width - bar);
+    let column = column(width - bar);
+    let height = height(column);
 
     let mut tiles = pictures
         .into_iter()
@@ -381,10 +382,10 @@ fn pictures(
                 .w_full()
                 .h(height)
                 .surface(Surface::new(px(7.)).fill(p.card2));
-            // In pixels: a height of 100% gives way to the picture's own ratio.
+            // With no ratio of its own, it takes the picture's, whatever height it is given.
             let mut image = img(picture.source)
-                .w_full()
-                .h(height)
+                .size_full()
+                .aspect_ratio(column / height)
                 .object_fit(ObjectFit::Contain);
             // A clip is square: the picture has the corners of its place.
             image.style().corner_radii = place.style().corner_radii.clone();
@@ -407,7 +408,11 @@ fn pictures(
                 .flex()
                 .flex_col()
                 .gap(under)
-                .child(place.child(image).test_support())
+                .child(
+                    place
+                        .child(image.id(part(&id, "image")).test_support())
+                        .test_support(),
+                )
                 .child(name)
         })
         .collect::<Vec<_>>()

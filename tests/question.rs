@@ -370,6 +370,11 @@ fn many_pictures_stay_in_the_dialog(cx: &mut TestAppContext) {
                 let same = near(at.size.width, first.size.width)
                     && near(at.size.height, first.size.height);
                 assert!(same, "{case}: whatever its ratio");
+                let image = s.at(&format!("leave-picture-{n}-image"));
+                assert!(
+                    near(image.top(), at.top()) && near(image.bottom(), at.bottom()),
+                    "{case}: {n} keeps off its name"
+                );
             }
             let last = s.at(&format!("leave-picture-{}", count - 1));
             let scrolls = last.bottom() > area.bottom();
