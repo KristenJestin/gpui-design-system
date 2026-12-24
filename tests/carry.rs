@@ -8,11 +8,12 @@ use std::time::Duration;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{Carry, CarryPlace, KeyList, ListRow, carrying, presence, seen};
+use gpui_kit::base::Root;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt};
 use gpui_kit::{
-    Bounds, Context, CursorStyle, Entity, IntoElement, Modifiers, MouseButton, MouseExitEvent,
-    ParentElement, Pixels, Point, Render, ScrollHandle, Styled, TestAppContext, VisualTestContext,
-    Window, div, point, px,
+    AppContext as _, Bounds, Context, CursorStyle, Entity, IntoElement, Modifiers, MouseButton,
+    MouseExitEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Styled, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 
 const PHOTOS: usize = 40;
@@ -107,15 +108,21 @@ impl Render for Host {
     }
 }
 
+impl Host {
+    fn new() -> Self {
+        Self {
+            scroll: ScrollHandle::new(),
+            chosen: 0,
+            several: 1,
+            clicks: Vec::new(),
+            told: Vec::new(),
+        }
+    }
+}
+
 fn host(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
     init(cx);
-    let (view, cx) = cx.add_window_view(|_, _| Host {
-        scroll: ScrollHandle::new(),
-        chosen: 0,
-        several: 1,
-        clicks: Vec::new(),
-        told: Vec::new(),
-    });
+    let (view, cx) = cx.add_window_view(|_, _| Host::new());
     frame(cx);
     advance(cx, PANEL * 2);
     (view, cx)
@@ -465,7 +472,13 @@ fn a_place_that_moves_under_a_still_pointer_is_found(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_keys_of_the_list_go_on_and_carry_nothing(cx: &mut TestAppContext) {
-    let (view, cx) = host(cx);
+    init(cx);
+    // In the root of an application's window, which moves the focus with Tab.
+    let view = cx.new(|_| Host::new());
+    let inside = view.clone();
+    let (_, cx) = cx.add_window_view(|window, cx| Root::new(inside, window, cx));
+    frame(cx);
+    advance(cx, PANEL * 2);
     for key in ["tab", "down", "down", "space", "enter"] {
         cx.update(|window, cx| window.press(key, cx));
         frame(cx);
