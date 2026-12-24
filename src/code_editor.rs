@@ -165,12 +165,8 @@ impl EditorLineNumberRenderer for Numbers {
     ) -> ShapedLine {
         let label = SharedString::from(number.to_string());
         let run = TextRun {
-            len: label.len(),
-            font: text.font(),
             color: if is_active { self.here } else { self.ink },
-            background_color: None,
-            underline: None,
-            strikethrough: None,
+            ..text.to_run(label.len())
         };
         let size = text.font_size.to_pixels(window.rem_size());
         window.text_system().shape_line(label, size, &[run], None)
@@ -729,9 +725,9 @@ fn bars(context: EditorScrollbarContext, _: &mut Window, cx: &mut App) -> AnyEle
         .mode(ScrollbarMode::Always)
         .styles(|styles| {
             styles
-                .track(|track| track.bg(clear).border_color(clear).width(space::SM))
-                .track_hover(|track| track.bg(clear).border_color(clear).width(space::SM))
-                .track_active(|track| track.bg(clear).border_color(clear).width(space::SM))
+                .track(|track| track.bg(clear).width(space::SM))
+                .track_hover(|track| track.bg(clear).width(space::SM))
+                .track_active(|track| track.bg(clear).width(space::SM))
                 .thumb(bar(p.faint.opacity(0.5)))
                 .thumb_hover(bar(p.faint.opacity(0.8)))
                 .thumb_active(bar(p.faint))
