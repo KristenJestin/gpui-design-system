@@ -18,13 +18,14 @@ use std::path::PathBuf;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
-    Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
-    EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
+    Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, CutText, DotKind,
+    Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
     ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress,
-    ProgressRing, PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere,
-    Shadow, Side, Sizes, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter, follow_theme, icon, meta,
-    palette, section_label, selectable, text_input, tree_children, typography,
+    ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, Segmented,
+    Select, SelectOption, SetHere, Shadow, Side, Sizes, Split, SplitPane, StripHandle, Swatch,
+    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter,
+    follow_theme, icon, meta, palette, section_label, selectable, text_input, tree_children,
+    typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -135,6 +136,10 @@ struct Member {
 }
 
 struct Gallery {
+    /// The albums a list adds to, the one chosen, and the row being renamed.
+    albums: Vec<SharedString>,
+    album: Option<usize>,
+    renaming: Option<usize>,
     members: Vec<Member>,
     thinking: Entity<PulsingLabel>,
     open_fold: Entity<Fold>,
@@ -418,6 +423,9 @@ impl Gallery {
             window.focus(&focus, cx);
         }
         Self {
+            albums: vec!["Summer by the sea".into(), "Portraits".into()],
+            album: None,
+            renaming: None,
             members,
             picker_input,
             name_input,
@@ -475,6 +483,76 @@ impl Gallery {
             self.photo_from = n;
         }
         cx.notify();
+    }
+
+    /// A choice that is mixed and takes a new name, names changed in place, and texts with no
+    /// room.
+    fn names(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (chosen, added) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let options = self
+            .albums
+            .iter()
+            .map(|name| SelectOption::new(name.clone(), name.clone()));
+        let mut album = Select::new("g-album", options, self.album.unwrap_or(0))
+            .searchable("Search albums")
+            .on_choose(move |index, _, cx| {
+                chosen
+                    .update(cx, |gallery, cx| {
+                        gallery.album = Some(index);
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .on_add(move |name, _, cx| {
+                if name.contains('/') {
+                    return Err("A name has no slash".into());
+                }
+                added
+                    .update(cx, |gallery, cx| {
+                        gallery.album = Some(gallery.albums.len());
+                        gallery.albums.push(name);
+                        cx.notify();
+                    })
+                    .ok();
+                Ok(())
+            });
+        if self.album.is_none() {
+            album = album.mixed("Mixed");
+        }
+        let rows = self.albums.iter().enumerate().map(|(n, name)| {
+            let (edits, keeps) = (cx.entity().downgrade(), cx.entity().downgrade());
+            let rename = Rename::new(
+                self.renaming == Some(n),
+                move |on, _, cx| {
+                    edits
+                        .update(cx, |gallery, cx| {
+                            gallery.renaming = on.then_some(n);
+                            cx.notify();
+                        })
+                        .ok();
+                },
+                move |typed, _, cx| {
+                    if typed.is_empty() {
+                        return Err("A name is needed".into());
+                    }
+                    keeps
+                        .update(cx, |gallery, cx| {
+                            gallery.albums[n] = typed;
+                            cx.notify();
+                        })
+                        .ok();
+                    Ok(())
+                },
+            );
+            ListRow::new(SharedString::from(format!("g-album-row-{n}")), name.clone())
+                .rename(rename)
+        });
+        let long = "A very long name of a photograph taken by the sea_08";
+        panel("Names", cx)
+            .child(album)
+            .children(rows)
+            .child(CutText::new("g-cut", long).keep("_08"))
+            .child(CutText::new("g-cut-lines", long).keep("_08").two_lines())
     }
 
     /// A long list in groups, as tiles or as rows.
@@ -1349,7 +1427,8 @@ impl Render for Gallery {
                             .child(inline_tokens)
                             .child(scroll_area)
                             .child(scroll_strip)
-                            .child(qr_code),
+                            .child(qr_code)
+                            .child(self.names(cx)),
                     )
                     .child(
                         div()
