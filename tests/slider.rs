@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{advance, init, init_as, pending_frames};
+use common::{advance, flick, init, init_as, pending_frames};
 use gpui_design_system::appearance::{self, Appearance, Source};
 use gpui_design_system::color::contrast;
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -26,6 +26,7 @@ struct Host {
     mark: Option<f64>,
     mixed: bool,
     disabled: bool,
+    gone: bool,
     percent: bool,
     width: f32,
     told: Vec<NumberChange>,
@@ -68,7 +69,11 @@ impl Render for Host {
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .child(div().track_focus(&self.other).h(px(20.)))
-                .child(div().w(px(self.width)).child(slider))
+                .child(
+                    div()
+                        .w(px(self.width))
+                        .children((!self.gone).then_some(slider)),
+                )
                 .child(div().h(px(600.)))
                 .test_support(),
         )
@@ -89,6 +94,7 @@ fn window(value: f64, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTest
             mark: None,
             mixed: false,
             disabled: false,
+            gone: false,
             percent: false,
             width: 300.,
             told: Vec::new(),
@@ -258,6 +264,28 @@ fn a_line_disabled_under_a_drag_says_where_it_ended(cx: &mut TestAppContext) {
     set(&view, cx, |host| host.disabled = true);
     assert_eq!(told(&view, cx), [Changing(60.), Done(60.)]);
     assert!(!drawn("s-sheet", cx));
+}
+
+#[gpui_kit::test]
+fn a_press_and_a_release_in_the_same_update_end_the_gesture(cx: &mut TestAppContext) {
+    let (view, cx) = host(50., cx);
+    let spot = at(30., cx);
+    flick(spot, spot, cx);
+    assert_eq!(told(&view, cx), [Changing(30.), Done(30.)]);
+    frame(cx);
+    assert!(!drawn("s-sheet", cx));
+    let past = at(70., cx);
+    cx.simulate_mouse_move(past, None, Default::default());
+    assert_eq!(told(&view, cx), [], "done once");
+}
+
+#[gpui_kit::test]
+fn a_slider_that_goes_while_held_says_where_it_ended(cx: &mut TestAppContext) {
+    let (view, cx) = host(50., cx);
+    down(at(60., cx), cx);
+    set(&view, cx, |host| host.gone = true);
+    frame(cx);
+    assert_eq!(told(&view, cx), [Changing(60.), Done(60.)]);
 }
 
 #[gpui_kit::test]
