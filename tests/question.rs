@@ -398,7 +398,7 @@ fn many_pictures_stay_in_the_dialog(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_buttons_with_no_room_go_onto_other_lines(cx: &mut TestAppContext) {
     let mut s = setup(|page| page.other = true, cx);
-    s.cx.simulate_resize(size(px(340.), px(560.)));
+    s.cx.simulate_resize(size(px(400.), px(560.)));
     s.settle();
     let [danger, cancel, copy, keep] = BUTTONS.map(|id| s.at(id));
     assert!(danger.bottom() < cancel.top(), "the danger is alone");

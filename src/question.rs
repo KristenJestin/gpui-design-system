@@ -381,8 +381,10 @@ fn pictures(
                 .w_full()
                 .h(height)
                 .surface(Surface::new(px(7.)).fill(p.card2));
+            // In pixels: a height of 100% gives way to the picture's own ratio.
             let mut image = img(picture.source)
-                .size_full()
+                .w_full()
+                .h(height)
                 .object_fit(ObjectFit::Contain);
             // A clip is square: the picture has the corners of its place.
             image.style().corner_radii = place.style().corner_radii.clone();

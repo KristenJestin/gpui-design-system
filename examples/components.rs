@@ -8,8 +8,8 @@
 //! `--dialog` opens a form dialog, `--confirm` a confirmation, `--question` a question with several
 //! ways out about none, 1, 2, 5 or 20 pictures, `--drawer` a detail drawer, `--menu` a list row's
 //! "⋯" menu, `--light` draws the light palette. `--bar` puts a bar of controls along the bottom and
-//! the right of the window, which the toasts keep off. Two toasts are said when the window opens: a
-//! failure, which stays, and a success, which leaves after four seconds.
+//! the right of the window, which the toasts keep off. Two toasts are said when the window opens, but
+//! over a question: a failure, which stays, and a success, which leaves after four seconds.
 
 mod shot;
 
@@ -311,7 +311,11 @@ impl Components {
                 menu.update(cx, |m, cx| m.open(window, cx));
             });
         }
-        cx.defer_in(window, |_, _, cx| {
+        cx.defer_in(window, move |_, _, cx| {
+            // In a small window they would cover the question.
+            if matches!(shown, Shown::Question(_)) {
+                return;
+            }
             toast(
                 Toast::failure("The folder was not removed")
                     .detail("4 files are not committed in atlas."),
