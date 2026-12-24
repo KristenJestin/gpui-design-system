@@ -596,6 +596,41 @@ KeyList::new("letters", "Letters", &scroll, px(400.))
   at once. The hover, the choice, the ring and the glide to the chosen row are animated as in the
   short one. A list whose rows should unfold is a `Listing`'s, given with `.item(..)`.
 
+### In groups, and as tiles
+
+A long list may be in groups, and its rows be tiles instead:
+
+```rust
+let list = KeyList::new("photos", "Photographs", &scroll, px(600.))
+    .chosen(chosen)
+    .on_choose_with(f)                              // told the index and the keys held
+    .groups(p.bg, sizes, move |n, _, _| {           // how many rows each month has
+        GroupHeading::new(months[n].clone()).trailing(places[n].clone())
+    })
+    .uniform_rows(photos.len(), px(if tiles { 170. } else { 36. }), key, row);
+let list = if tiles { list.tiles(px(150.), px(4.)) } else { list };
+```
+
+- **A heading** says its name, how many rows the group has and what `.trailing(..)` gives it. The one
+  of the group at the top of the view stays there, its rows passing under it, until the next one
+  pushes it away. The colour given to `.groups` is the opaque one the list is drawn on. The keys go
+  from a row to a row, over the headings, and a row they go to is never left under one. The sizes
+  add up to the number of rows; a group may have none.
+- **Tiles**: as many columns as fit for the least width, all as wide, with the gap between them; the
+  height is the one of `.uniform_rows`, and `row` builds the tile, as large as its place
+  (`.size_full()`). Left and right move by one; up, down and the pages keep the column, also past a
+  line too short for it.
+- **From one to the other**, the application gives `.tiles(..)` or not, with the same keys. Then, and
+  when the number of columns changes, the chosen row, or the first in sight when it is not, stays in
+  sight at about the same height; what was in sight glides to its new place over `PANEL`, what
+  comes fades in, and what is no longer in sight is gone at once.
+- The columns follow the width the last layout measured: a list never laid out draws its tiles from
+  its second frame on.
+- **Several chosen**: `.on_choose_with(f)` in place of `.on_choose(f)` also tells the keys pressed with
+  Shift or Ctrl (Cmd on a Mac), and which are held. The application decides which rows are chosen
+  and draws them so; `.chosen(..)` stays the one the keys are on, which has the ring. A click is the
+  row's own, whose event says the same (`event.modifiers()`).
+
 ## A page with nothing to show
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
@@ -680,7 +715,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected |
-| `KeyList` | list | with `uniform_rows`, how many rows |
+| `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
