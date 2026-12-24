@@ -38,6 +38,7 @@ use crate::seen;
 use crate::theme::radius;
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type BuildRow = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 
 /// How many rows out of sight are built on each side of a long list's view: the one a key moves to
 /// is there already, and its ring fades in.
@@ -61,7 +62,7 @@ struct Uniform {
     count: usize,
     height: Pixels,
     key: Box<dyn Fn(usize) -> ElementId>,
-    row: Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>,
+    row: BuildRow,
 }
 
 impl KeyList {
