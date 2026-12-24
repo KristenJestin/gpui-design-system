@@ -64,7 +64,8 @@ pub struct KeyList {
     id: ElementId,
     label: SharedString,
     scroll: ScrollHandle,
-    max_height: Pixels,
+    max_height: Option<Pixels>,
+    focus: Option<FocusHandle>,
     chosen: Option<usize>,
     rows: Vec<(Option<(ElementId, Placement)>, AnyElement)>,
     uniform: Option<Uniform>,
@@ -162,18 +163,20 @@ impl GroupHeading {
 
 impl KeyList {
     /// The list `id`, named `label` to a screen reader, at most `max_height` tall and scrolled by
-    /// `scroll`, which the screen keeps.
+    /// `scroll`, which the screen keeps. With `None` it is as tall as what it is in, which has a
+    /// height of its own.
     pub fn new(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         scroll: &ScrollHandle,
-        max_height: Pixels,
+        max_height: impl Into<Option<Pixels>>,
     ) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
             scroll: scroll.clone(),
-            max_height,
+            max_height: max_height.into(),
+            focus: None,
             chosen: None,
             rows: Vec::new(),
             uniform: None,
@@ -182,6 +185,12 @@ impl KeyList {
             on_choose: None,
             modified: false,
         }
+    }
+
+    /// The list is what `focus` is on: the screen puts the keyboard on it with it.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
     }
 
     /// The chosen row, counted from 0 among those that are not leaving.
@@ -524,7 +533,8 @@ impl RenderOnce for KeyList {
         let tiled = self.tiles.is_some();
         // How wide the last layout made the list: one never laid out has no columns yet, and builds
         // no tile.
-        let width = self.scroll.bounds().size.width;
+        let measured = self.scroll.bounds().size;
+        let width = measured.width;
         let known = !tiled || width > px(0.);
         let lines = match &uniform {
             Some(rows) => {
@@ -561,7 +571,12 @@ impl RenderOnce for KeyList {
         let count = lines.rows();
         let chosen = self.chosen.filter(|chosen| *chosen < count);
         // The view is never taller, whatever the last layout made of it.
-        let tall = self.max_height.min(window.viewport_size().height);
+        let fills = self.max_height.is_none();
+        let most = self.max_height.unwrap_or(match measured.height {
+            height if height > px(0.) => height,
+            _ => Pixels::MAX,
+        });
+        let tall = most.min(window.viewport_size().height);
         let kept = window.use_keyed_state(part(&self.id, "kept"), cx, |_, cx| Kept {
             focus: cx.focus_handle(),
             chosen: None,
@@ -641,7 +656,8 @@ impl RenderOnce for KeyList {
                 });
             });
         }
-        let focus = kept.read(cx).focus.clone().tab_stop(count > 0);
+        let focus = self.focus.unwrap_or_else(|| kept.read(cx).focus.clone());
+        let focus = focus.tab_stop(count > 0);
         let (ring, ink) = focus_ring(&self.id, &focus, window, cx);
         let around = |id: ElementId, alpha: f32| {
             (alpha > 0.).then(|| {
@@ -780,6 +796,7 @@ impl RenderOnce for KeyList {
             .when(uniform.is_some(), |list| list.aria_size_of_set(count))
             .relative()
             .w_full()
+            .when(fills, |list| list.h_full())
             .child(ScrollArea::new(part(&self.id, "area"), &scroll, self.max_height).children(rows))
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
@@ -833,14 +850,14 @@ impl RenderOnce for KeyList {
             .test_support()
             // After `test_support`, which tells a test only of a focus given from there on.
             .track_focus(&focus);
-        if !tiled {
+        if !tiled && !fills {
             return list.into_any_element();
         }
-        // The columns follow the width once it is measured.
+        // The columns follow the width, and what is built the height, once they are measured.
         Through::new(list)
             .prepaint(move |list, window, cx| {
                 list.prepaint(window, cx);
-                if scroll.bounds().size.width != width {
+                if scroll.bounds().size != measured {
                     window.request_animation_frame();
                 }
             })

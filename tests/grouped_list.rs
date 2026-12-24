@@ -43,6 +43,8 @@ struct Host {
     months: Vec<usize>,
     tiles: bool,
     width: f32,
+    /// The height of what the list is in, which it takes; at most `VIEW` when there is none.
+    pane: Option<f32>,
     chosen: Option<usize>,
     /// Whether several may be chosen: the list says the keys held.
     several: bool,
@@ -53,6 +55,7 @@ struct Host {
     asked: Rc<Cell<usize>>,
     scroll: ScrollHandle,
     before: FocusHandle,
+    focus: FocusHandle,
 }
 
 impl Host {
@@ -76,7 +79,9 @@ impl Render for Host {
             .ok();
         };
         let clicked = tell.clone();
-        let list = KeyList::new("photos", "Photographs", &self.scroll, px(VIEW))
+        let most = self.pane.is_none().then_some(px(VIEW));
+        let list = KeyList::new("photos", "Photographs", &self.scroll, most)
+            .track_focus(&self.focus)
             .chosen(self.chosen)
             .groups(palette(cx).bg, self.months.clone(), move |n, _, _| {
                 headings.borrow_mut().last_mut().unwrap().1 += 1;
@@ -111,7 +116,10 @@ impl Render for Host {
         div()
             .w(px(self.width))
             .child(div().track_focus(&self.before))
-            .child(list)
+            .child(match self.pane {
+                Some(height) => div().h(px(height)).child(list),
+                None => div().child(list),
+            })
     }
 }
 
@@ -129,6 +137,7 @@ fn host(
             months,
             tiles,
             width: WIDTH,
+            pane: None,
             chosen,
             several: false,
             told: Vec::new(),
@@ -136,6 +145,7 @@ fn host(
             asked: Rc::default(),
             scroll: ScrollHandle::new(),
             before: cx.focus_handle(),
+            focus: cx.focus_handle(),
         });
         window.focus(&host.read(cx).before.clone(), cx);
         made = Some(host.clone());
@@ -549,4 +559,34 @@ fn the_keys_held_with_an_arrow_or_a_click_are_told(cx: &mut TestAppContext) {
     let number = cx.update(|_, cx| view.read(cx).count() - 2);
     cx.update(|window, cx| window.click_with_modifiers(("photo", number), ctrl, cx));
     assert_eq!(said(&view, cx), [(2, ctrl)]);
+}
+
+#[gpui_kit::test]
+fn a_list_with_no_maximum_is_as_tall_as_what_it_is_in(cx: &mut TestAppContext) {
+    let (view, cx) = host(many(), false, Some(0), cx);
+    for (height, last) in [(200., 7), (280., 9), (120., 5)] {
+        change(&view, cx, |host| host.pane = Some(height));
+        advance(cx, PANEL * 2);
+        assert_eq!(bounds("photos", cx).size.height, px(height));
+        let rows = cx.update(|_, cx| view.read(cx).built.take()).pop().unwrap();
+        assert_eq!(rows.0, (0..last).collect::<Vec<_>>(), "in {height} px");
+        assert_eq!(pending_frames(cx), 0);
+    }
+    // A few rows leave the rest of it empty.
+    change(&view, cx, |host| host.months = vec![1]);
+    advance(cx, PANEL * 2);
+    assert_eq!(bounds("photos", cx).size.height, px(120.));
+    assert!(!there("photos-area-scrollbar", cx));
+}
+
+#[gpui_kit::test]
+fn the_screen_puts_the_keyboard_on_the_list(cx: &mut TestAppContext) {
+    let (view, cx) = host(many(), true, Some(0), cx);
+    cx.update(|window, cx| {
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    press("right", cx);
+    assert_eq!(told(&view, cx), [1]);
+    assert_eq!(seen::seen("photos-ring-1"), Some(1.));
 }

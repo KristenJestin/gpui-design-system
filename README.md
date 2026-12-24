@@ -565,6 +565,8 @@ column of rows (`ListRow`s, the chosen one `.selected(true)`) that is one stop o
 up and down arrows move the choice, Page Up and Page Down by a view, Home and End to the first and
 last. While the keyboard is on it a ring stands around the chosen row, or around the list while
 none is chosen. It scrolls past `max_height` as a `ScrollArea`, the chosen row brought into sight.
+With `None` in place of `max_height` it is as tall as what it is in, which has a height of its own (a
+pane). `.track_focus(&focus)` gives it the screen's own focus, to put the keyboard on it.
 Rows of a `Listing` are given with `.item(id, placement, row)`.
 
 Every one of those rows is built on every frame: right for some dozens, not for thousands. A long
