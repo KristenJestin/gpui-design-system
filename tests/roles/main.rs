@@ -10,15 +10,15 @@ use std::time::Duration;
 use client::Client;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
-    ColourChange, ColourPicker, ColourRow, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown,
-    EmptyState, Field, FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon,
-    KeyList, LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem,
-    Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress,
-    ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
-    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
-    Slider, Split, SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs,
-    Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding,
-    follow_theme, palette, text_input,
+    ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
+    Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
+    FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
+    MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
+    NumberField, Piece, Popover, Progress, ProgressRing, QrCode, QuoteBlock, QuoteChip,
+    RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField, Section,
+    Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange, StripHandle, Subpage,
+    Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook,
+    TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1778,6 +1778,54 @@ fn a_line_between_panes_is_a_splitter_that_says_its_size_and_a_client_moves_it()
     );
     assert_eq!(line().node.numeric_value(), Some(500.));
     assert_eq!(told(&client, &view), ["320", "300", "500"]);
+}
+
+// ── A line across two versions of a picture ────────────────────────────────────────────────────
+
+fn curtains(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let share = (50 + page.at) as f32 / 100.;
+    let curtain = Curtain::new("curtain", "Place of the line", share)
+        .before(div())
+        .after(div())
+        .on_move({
+            let page = cx.entity().downgrade();
+            move |change, _, cx| {
+                page.update(cx, |page, cx| {
+                    let share = (change.share() * 100.).round() as usize;
+                    page.at = share.saturating_sub(50);
+                    if let CurtainChange::Done(_) = change {
+                        page.told.push(format!("{share}"));
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        });
+    vec![
+        div()
+            .w(px(700.))
+            .h(px(200.))
+            .child(curtain)
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_screen_reader_moves_the_line() {
+    let (client, view) = page(curtains);
+    let line = || client.find(Role::Slider, "Place of the line");
+    assert_eq!(line().node.numeric_value(), Some(50.));
+    assert_eq!(line().node.min_numeric_value(), Some(0.));
+    assert_eq!(line().node.max_numeric_value(), Some(100.));
+    client.ask(&line(), Asked::Increment, None);
+    client.ask(&line(), Asked::Decrement, None);
+    client.ask(
+        &line(),
+        Asked::SetValue,
+        Some(ActionData::NumericValue(80.)),
+    );
+    assert_eq!(line().node.numeric_value(), Some(80.));
+    assert_eq!(told(&client, &view), ["51", "50", "80"]);
 }
 
 // ── A slider ───────────────────────────────────────────────────────────────────────────────────
