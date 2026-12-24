@@ -18,16 +18,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_design_system::look::Role;
+use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
-    Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourPicker, Corners,
-    CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
-    Identity, KeyList, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, MarkdownField,
-    NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
-    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
-    SetHere, Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs,
-    Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying,
-    enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable,
-    text_input, tree_children, typography,
+    Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
+    ColourPicker, ColourRow, Corners, CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole,
+    Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look, MachineMark,
+    MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel,
+    QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select,
+    SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split, SplitPane,
+    StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode,
+    TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
+    section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -165,6 +166,12 @@ struct Gallery {
     custom: Option<Hsla>,
     /// The colour of the picker on its own.
     tint: Hsla,
+    /// The colour of the rows of a panel, the row unfolded, and whether the mixed one has been
+    /// given one colour, with what there was before the change that goes on.
+    ink: Hsla,
+    unfolded: Option<usize>,
+    same_ink: bool,
+    ink_before: Option<(Hsla, bool)>,
     /// Where the list of the scroll area is scrolled.
     scroll: ScrollHandle,
     strip: StripHandle,
@@ -205,6 +212,14 @@ struct Gallery {
     /// The albums the photographs are carried to, and how many each has.
     carried_to: Vec<(SharedString, usize)>,
 }
+
+/// The colour the rows of a panel start from.
+const INK: Hsla = Hsla {
+    h: 0.6,
+    s: 0.6,
+    l: 0.5,
+    a: 1.0,
+};
 
 /// The photographs that are carried: how many.
 #[derive(Clone)]
@@ -477,6 +492,10 @@ impl Gallery {
             swatch: 0,
             custom: None,
             tint: hsla(0.55, 0.6, 0.45, 1.0),
+            ink: INK,
+            unfolded: None,
+            same_ink: false,
+            ink_before: None,
             scroll: ScrollHandle::new(),
             strip: StripHandle::default(),
             span: None,
@@ -548,6 +567,18 @@ fn entry(id: usize) -> String {
 }
 
 impl Gallery {
+    /// The colour of the rows of a panel, as an application that undoes would keep it.
+    fn change_ink(&mut self, change: ColourChange) {
+        let before = *self.ink_before.get_or_insert((self.ink, self.same_ink));
+        (self.ink, self.same_ink) = match change {
+            ColourChange::Changing(ink) | ColourChange::Done(ink) => (ink, true),
+            ColourChange::Cancelled(_) => before,
+        };
+        if !matches!(change, ColourChange::Changing(_)) {
+            self.ink_before = None;
+        }
+    }
+
     /// A tree of ten thousand entries.
     fn contents(&self, cx: &mut Context<Self>) -> KeyList {
         // Those that no folded one holds.
@@ -1461,6 +1492,60 @@ impl Render for Gallery {
                 ))
         };
 
+        // Colours among the settings of a narrow panel, picked in place: one that can be given back,
+        // and one of several things.
+        let colour_rows = {
+            let row = |at: usize, id: &'static str, label: &'static str| {
+                let (toggle, change) = (cx.entity().downgrade(), cx.entity().downgrade());
+                ColourRow::new(id, label, self.ink, self.unfolded == Some(at))
+                    .on_toggle(move |open, _, cx| {
+                        toggle
+                            .update(cx, |gallery, cx| {
+                                gallery.unfolded = open.then_some(at);
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+                    .on_change(move |change_to, _, cx| {
+                        change
+                            .update(cx, |gallery, cx| {
+                                gallery.change_ink(change_to);
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+            };
+            let several = row(1, "g-ink-mixed", "Several labels");
+            let reset = cx.entity().downgrade();
+            panel("Colours in a panel", cx).child(
+                div()
+                    .w(px(200.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        SetHere::new(
+                            "g-ink-here",
+                            row(0, "g-ink", "Label"),
+                            "set here",
+                            "Use the first one",
+                        )
+                        .set(self.ink != INK)
+                        .on_reset(move |_, cx| {
+                            reset
+                                .update(cx, |gallery, cx| {
+                                    gallery.ink = INK;
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                    )
+                    .child(match self.same_ink {
+                        true => several,
+                        false => several.mixed("Mixed"),
+                    }),
+            )
+        };
+
         let machine_marks = {
             let states = [
                 (MachineState::Here, "here", "this machine"),
@@ -1750,6 +1835,7 @@ impl Render for Gallery {
                             .child(chips)
                             .child(fields)
                             .child(colours)
+                            .child(colour_rows)
                             .child(machine_marks),
                     )
                     .child(

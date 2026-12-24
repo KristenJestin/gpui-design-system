@@ -27,6 +27,8 @@ const MOST: usize = 6 + 4;
 /// Messages, the newest first: message `n` keeps its number as others come above it.
 struct Host {
     count: usize,
+    /// The messages that left, wherever they were.
+    gone: Vec<usize>,
     chosen: Option<usize>,
     told: Vec<usize>,
     /// The rows built, for each time the list was drawn.
@@ -46,7 +48,14 @@ impl Host {
 impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.built.borrow_mut().push(Vec::new());
-        let (count, chosen, built) = (self.count, self.chosen, self.built.clone());
+        let (chosen, built) = (self.chosen, self.built.clone());
+        let numbers: Rc<Vec<usize>> = Rc::new(
+            (1..=self.count + self.gone.len())
+                .rev()
+                .filter(|number| !self.gone.contains(number))
+                .collect(),
+        );
+        let (count, keys) = (self.count, numbers.clone());
         let this = cx.entity().downgrade();
         div()
             .w(px(400.))
@@ -65,10 +74,11 @@ impl Render for Host {
                     .uniform_rows(
                         count,
                         px(ROW),
-                        move |n| (count - n).into(),
+                        move |n| keys[n].into(),
                         move |n, _, _| {
                             built.borrow_mut().last_mut().unwrap().push(n);
-                            ListRow::new(("message", count - n), format!("Message {}", count - n))
+                            let number = numbers[n];
+                            ListRow::new(("message", number), format!("Message {number}"))
                                 .selected(chosen == Some(n))
                         },
                     ),
@@ -86,6 +96,7 @@ fn host(
     let (_, cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|cx| Host {
             count,
+            gone: Vec::new(),
             chosen,
             told: Vec::new(),
             built: Rc::default(),
@@ -288,6 +299,98 @@ fn scrolled_away(chosen: Option<usize>, cx: &mut TestAppContext) {
     assert_eq!(top(number, cx), -10., "not gone back to the chosen row");
     assert_eq!(pending_frames(cx), 0);
     built(&view, cx);
+}
+
+/// The messages of `numbers` leave.
+fn leave(host: &mut Host, numbers: impl IntoIterator<Item = usize>) {
+    let before = host.gone.len();
+    host.gone.extend(numbers);
+    host.count -= host.gone.len() - before;
+}
+
+/// Scrolled far down, the message returned being the first in sight, ten pixels cut.
+fn far_down(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext, usize) {
+    let (view, cx) = host(MANY, None, cx);
+    wheel(1_000. * ROW + 10., cx);
+    let first = MANY - 1_000;
+    assert_eq!(top(first, cx), -10.);
+    (view, cx, first)
+}
+
+/// `number` is at `at` at once and stays there.
+fn holds(number: usize, at: f32, view: &Entity<Host>, cx: &mut VisualTestContext) {
+    assert_eq!(top(number, cx), at, "at once");
+    advance(cx, PANEL * 2);
+    assert_eq!(top(number, cx), at, "and later");
+    assert_eq!(pending_frames(cx), 0);
+    built(view, cx);
+}
+
+#[gpui_kit::test]
+fn the_row_that_holds_the_place_leaves_alone_and_the_next_one_is_there(cx: &mut TestAppContext) {
+    let (view, cx, first) = far_down(cx);
+    change(&view, cx, |host| leave(host, [first]));
+    holds(first - 1, -10., &view, cx);
+}
+
+#[gpui_kit::test]
+fn the_row_that_holds_the_place_leaves_with_rows_above_it(cx: &mut TestAppContext) {
+    let (view, cx, first) = far_down(cx);
+    change(&view, cx, |host| {
+        leave(host, (first + 100..first + 110).chain([first]))
+    });
+    holds(first - 1, -10., &view, cx);
+    // With the two after it, and others that come above.
+    change(&view, cx, |host| {
+        leave(host, first - 3..first);
+        host.count += 7;
+    });
+    holds(first - 4, -10., &view, cx);
+}
+
+/// Far down, the third message in sight is chosen: it holds the place.
+fn chosen_in_sight(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext, usize) {
+    let (view, cx, first) = far_down(cx);
+    change(&view, cx, |host| host.chosen = Some(1_002));
+    advance(cx, PANEL * 2);
+    assert_eq!(top(first - 2, cx), 70.);
+    (view, cx, first)
+}
+
+#[gpui_kit::test]
+fn a_chosen_row_that_leaves_hands_its_place_to_the_next_one(cx: &mut TestAppContext) {
+    let (view, cx, first) = chosen_in_sight(cx);
+    // The one before it goes too: those after it come first.
+    change(&view, cx, |host| {
+        host.chosen = None;
+        leave(
+            host,
+            (first + 100..first + 110).chain([first - 2, first - 1]),
+        );
+    });
+    holds(first - 3, 70., &view, cx);
+    assert_eq!(top(first, cx), 30., "what was above stays above");
+}
+
+#[gpui_kit::test]
+fn with_none_after_it_in_sight_the_one_before_holds_the_place(cx: &mut TestAppContext) {
+    let (view, cx, first) = chosen_in_sight(cx);
+    change(&view, cx, |host| {
+        host.chosen = None;
+        leave(host, (first + 100..first + 110).chain(first - 5..first - 1));
+    });
+    holds(first - 1, 30., &view, cx);
+}
+
+#[gpui_kit::test]
+fn all_the_rows_in_sight_leave_at_once_and_the_scroll_stays(cx: &mut TestAppContext) {
+    let (view, cx, first) = far_down(cx);
+    let was = offset(&view, cx);
+    change(&view, cx, |host| {
+        leave(host, (first + 100..first + 110).chain(first - 5..=first))
+    });
+    assert_eq!(offset(&view, cx), was);
+    holds(first - 16, -10., &view, cx);
 }
 
 #[gpui_kit::test]
