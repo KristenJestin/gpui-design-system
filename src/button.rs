@@ -210,6 +210,13 @@ impl Button {
         self
     }
 
+    /// On or off: filled with the accent when on, the fill moving over
+    /// [`PANEL`](crate::motion::PANEL).
+    pub fn chosen(mut self, chosen: bool) -> Self {
+        self.chosen = Some(chosen);
+        self
+    }
+
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self

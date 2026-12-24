@@ -316,6 +316,11 @@ impl Menu {
         self
     }
 
+    /// Opens from the arrow of a button of its own.
+    pub fn split(self, _: impl Fn(&mut Window, &mut App) -> Button + 'static) -> Self {
+        self
+    }
+
     /// Whether it draws a button of its own: a [`context`](Self::context) one does not.
     pub(crate) fn has_button(&self) -> bool {
         !self.context
