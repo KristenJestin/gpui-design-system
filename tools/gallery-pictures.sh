@@ -15,7 +15,7 @@ set -euo pipefail
 # its upper half, `opens:<name>` that it is
 # not the picture of that name; nothing, that it is drawn.
 shots() {
-  local theme light gallery components parts count
+  local theme light gallery components parts code count
   for theme in dark light; do
     light=
     if [ "$theme" = light ]; then light=--light; fi
@@ -50,6 +50,11 @@ shots() {
     parts="list_parts|760x900"
     echo "list-parts-$theme|$parts|$light||whole:760"
     echo "list-parts-$theme-open|$parts|--open $light||opens:list-parts-$theme"
+    code="code_editor|980x620"
+    echo "code-editor-$theme|$code|$light||whole:980"
+    echo "code-editor-$theme-focused|$code|$light|click:written-text|opens:code-editor-$theme"
+    echo "code-editor-$theme-given|$code|$light|click:give|opens:code-editor-$theme"
+    echo "code-editor-$theme-gone-to|$code|$light|click:go|opens:code-editor-$theme"
   done
 }
 
