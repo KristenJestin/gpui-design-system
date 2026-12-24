@@ -152,6 +152,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
+        "src/question.rs",
+        ".on_click(move |_, window, cx| act(window, cx)),",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/question.rs",
+        ".on_click(move |_, window, cx| take(&state, window, cx))",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/bulk_bar.rs",
         "clear = clear.on_click(move |_, window, cx| on_clear(window, cx));",
         "a call on a `Button`, which sets its own hand while it can act",
