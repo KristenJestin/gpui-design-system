@@ -96,6 +96,7 @@ fn what_opens_by_a_gesture_is_drawn_open() {
         "list-parts-open",
         "code-editor-focused",
         "code-editor-given",
+        "code-editor-gone-to",
     ];
     for theme in ["dark", "light"] {
         for opened in opened {

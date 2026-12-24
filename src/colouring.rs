@@ -11,7 +11,7 @@ use gpui_kit::base::input::{
 };
 use gpui_kit::{Context, HighlightStyle, SharedString, Task, Window};
 
-use crate::syntax::{Ink, syntax};
+use crate::syntax::Ink;
 
 /// What a line leaves to the next one: a number whose meaning is the colouring's own (a comment
 /// left open, the depth of a quote). The first line begins with 0.

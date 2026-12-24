@@ -54,6 +54,7 @@ shots() {
     echo "code-editor-$theme|$code|$light||whole:980"
     echo "code-editor-$theme-focused|$code|$light|click:written-text|opens:code-editor-$theme"
     echo "code-editor-$theme-given|$code|$light|click:give|opens:code-editor-$theme"
+    echo "code-editor-$theme-gone-to|$code|$light|click:go|opens:code-editor-$theme"
   done
 }
 

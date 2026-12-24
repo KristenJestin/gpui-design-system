@@ -32,7 +32,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::base::input::{
     Editor, EditorLineNumberRenderer, EditorScrollbarContext, EditorState, Escape, InputEditsEvent,

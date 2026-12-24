@@ -161,7 +161,7 @@ impl Page {
                     LineMark::new(6, Tone::Ok, Icon::Change),
                     LineMark::new(9, Tone::Strong, Icon::Choose),
                     LineMark::new(18, Tone::Wait, Icon::Clock),
-                    LineMark::new(27, Tone::Fail, Icon::Warning),
+                    LineMark::new(21, Tone::Fail, Icon::Warning),
                 ],
                 cx,
             );
