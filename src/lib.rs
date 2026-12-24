@@ -58,6 +58,7 @@ pub mod progress;
 pub mod qr_code;
 pub mod quote;
 pub mod radio;
+pub mod rename;
 pub mod reorder;
 pub mod reveal;
 pub mod ring;
@@ -99,7 +100,7 @@ pub use chip_picker::{ChipOption, ChipPicker, RemovableChip};
 pub use choice_row::ChoiceRow;
 pub use colour_picker::ColourPicker;
 pub use confirm::Confirm;
-pub use cut::{QUOTED_CHARS, quoted, quoted_title, tipped_when_cut};
+pub use cut::{CutText, QUOTED_CHARS, quoted, quoted_title, tipped_when_cut};
 pub use diff::{DiffLine, DiffLines};
 pub use disclosure::Disclosure;
 pub use dot::DotKind;
@@ -136,6 +137,7 @@ pub use progress::Progress;
 pub use qr_code::QrCode;
 pub use quote::{QuoteBlock, QuoteChip};
 pub use radio::RadioChoices;
+pub use rename::Rename;
 pub use reorder::{ReorderGroup, Reorderable, RowMove};
 pub use reveal::{
     Changing, Fold, Growing, Presence, PresenceOf, PulsingLabel, changed, changing, enter,

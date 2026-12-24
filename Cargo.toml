@@ -23,6 +23,7 @@ gpui-kit = { version = "=1.1.0", default-features = false, features = ["assets",
 qrcodegen = "1.8.0"
 toml = { version = "1.1.8", optional = true }
 unicode-normalization = "0.1.26"
+unicode-segmentation = "1.13.3"
 
 [dev-dependencies]
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["assets", "gpui-fast", "x11", "test-support"] }
