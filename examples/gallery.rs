@@ -64,7 +64,7 @@ fn main() {
                 cx,
             );
         }
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let bounds = Bounds::centered(None, size(px(1720.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
             ..Default::default()
