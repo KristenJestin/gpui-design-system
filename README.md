@@ -1172,6 +1172,8 @@ cargo run --example components
 cargo run --example list_parts
 ```
 
+The tests run on GPUI's test platform and open no window.
+
 ## Pictures of the examples
 
 A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the three examples,
@@ -1189,8 +1191,6 @@ nothing, or a page is longer than its screen.
 `tools/gallery-pictures.sh` holds the list of the pictures, and runs on CI only. A new component is
 added to an example; one that opens by a gesture also gets its line in that list, naming the ids to
 click or to point at.
-
-The tests run on GPUI's test platform and open no window.
 
 ## Licence
 
