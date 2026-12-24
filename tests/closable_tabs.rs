@@ -301,3 +301,19 @@ fn more_tabs_than_room_scroll_and_the_chosen_one_is_brought_into_sight(cx: &mut 
     in_sight("docs-home", cx);
     assert_eq!(pending_frames(cx), 0);
 }
+
+#[gpui_kit::test]
+fn with_no_width_they_ask_for_no_frame_and_the_marker_is_at_its_place_after(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = host(THREE.to_vec(), 2, 0., cx);
+    assert_eq!(pending_frames(cx), 0, "at rest");
+    change(&view, cx, |host| host.width = 600.);
+    let (tab, mark) = (bounds("docs-notes", cx), bounds("docs-marker", cx));
+    assert_eq!(
+        (mark.left(), mark.size.width),
+        (tab.left(), tab.size.width),
+        "at its place from the first frame"
+    );
+    assert_eq!(pending_frames(cx), 0, "nothing slides");
+}
