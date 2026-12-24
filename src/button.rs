@@ -357,7 +357,7 @@ impl RenderOnce for Button {
             ButtonKind::Quiet | ButtonKind::Icon => (None, p.mute, p.text),
             ButtonKind::Float => (Some(p.card), p.mute, p.text),
         };
-        let border = matches!(self.kind, ButtonKind::Secondary | ButtonKind::Float)
+        let mut border = matches!(self.kind, ButtonKind::Secondary | ButtonKind::Float)
             .then(|| mix(p.line2, p.focus_line, now.hover));
         let hover_bg = match self.kind {
             ButtonKind::Primary | ButtonKind::Round => mix(p.acc, p.on_acc, 0.08),
@@ -377,6 +377,10 @@ impl RenderOnce for Button {
             } else {
                 background = mix(background, p.acc, t);
                 ink_now = mix(ink_now, p.on_acc, t);
+                // Chosen by its owner, its border goes with the fill.
+                if self.chosen.is_some() {
+                    border = border.map(|line| mix(line, p.acc, t));
+                }
             }
         }
         // GPUI cannot scale an element: pressing shrinks the background layer instead, or, with

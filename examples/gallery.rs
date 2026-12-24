@@ -496,7 +496,7 @@ impl Gallery {
                 "g-compare",
                 move |open, toggle, _, _| {
                     let gallery = gallery.clone();
-                    let held = Button::secondary("g-split-before", "Hold to see before").on_hold(
+                    let held = Button::secondary("g-split-before", "Before").on_hold(
                         move |held: &bool, _, cx| {
                             gallery
                                 .update(cx, |gallery, cx| {

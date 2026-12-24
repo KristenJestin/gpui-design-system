@@ -30,6 +30,9 @@ use crate::motion::{ENTER, HOVER, Motion};
 use crate::popover::{Shape, Toggle};
 use crate::split_button::SplitButton;
 
+/// Draws the button a split menu's arrow is beside.
+type First = Rc<dyn Fn(&mut Window, &mut App) -> Button>;
+
 struct Entry {
     id: ElementId,
     label: SharedString,
@@ -56,7 +59,7 @@ pub struct Menu {
     /// A row's menu: no button of its own.
     context: bool,
     /// The button the arrow that opens it is beside, the arrow's focus and their shape.
-    split: Option<Rc<dyn Fn(&mut Window, &mut App) -> Button>>,
+    split: Option<First>,
     arrow: FocusHandle,
     shape: Shape,
     /// Where it was last opened: a point of the window, or below where it is placed.
