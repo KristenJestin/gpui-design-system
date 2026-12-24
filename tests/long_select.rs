@@ -309,3 +309,10 @@ fn the_arrows_still_work_when_the_options_shrink_while_the_list_is_open(cx: &mut
         "the active option came back within the ten left"
     );
 }
+
+#[gpui_kit::test]
+fn an_open_list_with_no_option_asks_for_no_frame(cx: &mut TestAppContext) {
+    let (_, cx) = host(0, 0, 600., cx);
+    open(cx);
+    assert_eq!(pending_frames(cx), 0);
+}

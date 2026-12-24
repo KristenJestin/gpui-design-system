@@ -384,13 +384,15 @@ impl RenderOnce for Tabs {
             }
         }
         // Without the room, a frame more brings the chosen one into sight, once it is measured.
+        // With no width at all there is no sight to bring it into: no frame would end the wait.
         let measure = {
-            let (kept, key) = (kept.clone(), chosen_key.clone());
+            let (kept, key, scroll) = (kept.clone(), chosen_key.clone(), scroll.clone());
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, cx| {
                     let cut = total > f32::from(bounds.size.width) + 0.5;
-                    if cut && key.is_some() && kept.read(cx).revealed != key {
+                    let seen = scroll.bounds().size.width > px(0.);
+                    if cut && seen && key.is_some() && kept.read(cx).revealed != key {
                         window.request_animation_frame();
                     }
                 },

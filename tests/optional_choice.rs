@@ -231,3 +231,49 @@ fn without_the_room_it_scrolls_and_shows_the_chosen_one(cx: &mut TestAppContext)
     );
     assert_eq!(pending_frames(cx), 0);
 }
+
+fn widen(view: &Entity<Host>, width: f32, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        view.update(cx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        })
+    });
+    frame(cx);
+}
+
+/// The mark covers the segment of `key`, from side to side.
+fn marks(key: &str, cx: &mut VisualTestContext) {
+    let (mark, segment) = (bounds("span-mark", cx), bounds(&format!("span-{key}"), cx));
+    assert_eq!(
+        (mark.left(), mark.size.width),
+        (segment.left(), segment.size.width)
+    );
+}
+
+#[gpui_kit::test]
+fn with_no_width_it_asks_for_no_frame(cx: &mut TestAppContext) {
+    let (view, cx) = host(Some(5), 0., cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(pending_frames(cx), 0, "it is at rest");
+    widen(&view, 180., cx);
+    advance(cx, PANEL * 2);
+    let (view_of, last) = (bounds("span-scroll", cx), bounds("span-decade", cx));
+    assert!(
+        last.right() <= view_of.right() + px(1.) && last.left() >= view_of.left(),
+        "brought into sight once it has a width: {last:?} in {view_of:?}"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn when_the_width_comes_back_the_mark_is_at_its_place(cx: &mut TestAppContext) {
+    let (view, cx) = host(Some(1), 600., cx);
+    advance(cx, PANEL);
+    widen(&view, 0., cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(pending_frames(cx), 0, "it is at rest");
+    widen(&view, 600., cx);
+    marks("week", cx);
+    assert_eq!(pending_frames(cx), 0, "nothing slides");
+}

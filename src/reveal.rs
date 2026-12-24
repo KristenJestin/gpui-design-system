@@ -589,7 +589,8 @@ impl RenderOnce for Growing {
             move |bounds: Bounds<Pixels>, window, _| {
                 let seen = f32::from(bounds.size.height);
                 measured.set(seen);
-                if (seen - target.get()).abs() > 0.5 {
+                // A height of 0 is not taken as one to aim at, so asking again would never end.
+                if seen > 0.0 && (seen - target.get()).abs() > 0.5 {
                     window.request_animation_frame();
                 }
             },
