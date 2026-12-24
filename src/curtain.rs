@@ -358,14 +358,6 @@ impl Uncovered {
     }
 }
 
-impl IntoElement for Uncovered {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Uncovered {
     type RequestLayoutState = ();
     type PrepaintState = ();
