@@ -596,6 +596,26 @@ KeyList::new("letters", "Letters", &scroll, px(400.))
   at once. The hover, the choice, the ring and the glide to the chosen row are animated as in the
   short one. A list whose rows should unfold is a `Listing`'s, given with `.item(..)`.
 
+## A line between two panes
+
+`Split::new(id, label, size).pane(list).rest(message)` is two panes side by side and the line that
+is dragged between them. The size is the sized pane's width, the application's:
+`.on_resize(f)` is told `SplitChange::Changing(size)` while the line moves, then one
+`SplitChange::Done(size)`, which is what to keep. `.min(..)` and `.max(..)` bound it (the most is
+what the window has, less the least of the other pane), and `.usual(..)` is what two clicks give
+back. `.sized(SplitPane::Right)` sizes the pane on the right; `Above` and `Below` stack the two,
+the size then a height.
+
+- What is asked never leaves the limits. A size given outside them is drawn within them and
+  nothing is said. A most under the least loses: the sized pane keeps its least.
+- The line is as wide as the look's border; what takes the pointer is 9 px, over both panes
+  (`<id>-handle`, the drawn line `<id>-line`). While it is dragged nothing else of the window takes
+  the pointer, a release outside of the window ends it, and Escape gives back the size from before.
+- One stop of the Tab key: the arrows move it 10 px (`.step(..)`), with Shift ten times that,
+  Home and End go to the least and the most.
+- A key, two clicks or a size the application changes glide over `PANEL` (at once with reduced
+  motion); a drag and limits that change are followed at once.
+
 ## A page with nothing to show
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
@@ -681,6 +701,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected |
 | `KeyList` | list | with `uniform_rows`, how many rows |
+| `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |

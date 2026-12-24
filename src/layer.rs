@@ -12,3 +12,5 @@ pub const LIST: usize = 3;
 pub const TOAST: usize = 4;
 /// A tooltip, over everything, a toast included.
 pub const TOOLTIP: usize = 5;
+/// The sheet under a hand that drags a line: nothing takes the pointer meanwhile.
+pub const DRAG: usize = 6;
