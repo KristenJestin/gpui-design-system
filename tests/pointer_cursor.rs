@@ -171,6 +171,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "row.on_click(move |_, window, cx| on_open(Some(key.clone()), window, cx))",
         "a call on a `ListRow`, which sets its own hand while it can act",
     ),
+    (
+        "src/tabs.rs",
+        ".on_click(move |_, window, cx| {",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/tabs.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from focusing the tabs: each tab shows its own hand",
+    ),
 ];
 
 /// A source without its comments, as `(line number, line)`.
