@@ -571,6 +571,18 @@ clicked or reached by a key, `.on_close(f)` the index the cross (`<id>-<key>-clo
 one is chosen next; the marker slides to it.
 
 - A tab that comes grows in and fades in, one that goes shrinks out, over `PANEL`.
+- A tab with something not kept in it has a dot: `.unkept(words)`, after the tab it is for, with
+  the application's words or `None`. The dot stands where the cross is and fades into it under
+  the pointer; the cross is pressed there at any time. A tab without a cross has it in its end
+  padding. The tab keeps its width. The words are the tab's description for an accessibility
+  client, and follow the name in the tooltip of a cut one.
+
+  ```rust
+  Tabs::new("docs", "Documents", chosen)
+      .tab("letter", "Letter")
+      .closable()
+      .unkept(changed.then(|| "changes not kept".into()))
+  ```
 - A name wider than 180 px is cut with an ellipsis and said whole in a tooltip.
 - Tabs never shrink: without the room they scroll sideways, the chosen one brought into sight.
 - The tabs are one stop of the Tab key: the arrows go round them, Home and End the first and the
@@ -892,7 +904,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
-| `Tabs` | tab list, tab, the cross a button | selected |
+| `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
 | `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
 | `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |

@@ -1442,7 +1442,10 @@ impl Render for Gallery {
         for (key, name) in &self.documents {
             documents = documents.tab(*key, *name);
             if *key != "home" {
-                documents = documents.icon(Icon::File).closable();
+                documents = documents
+                    .icon(Icon::File)
+                    .closable()
+                    .unkept((*key == self.documents[1].0).then(|| "changes not kept".into()));
             }
         }
         let this = cx.entity().downgrade();
