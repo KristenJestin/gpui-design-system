@@ -192,7 +192,7 @@ fn tab(cx: &mut VisualTestContext) {
     press("tab", cx);
 }
 
-fn key_down(key: &str, is_held: bool, cx: &mut VisualTestContext) {
+fn key_down(key: &'static str, is_held: bool, cx: &mut VisualTestContext) {
     cx.simulate_event(KeyDownEvent {
         keystroke: Keystroke::parse(key).unwrap(),
         is_held,
@@ -201,7 +201,7 @@ fn key_down(key: &str, is_held: bool, cx: &mut VisualTestContext) {
     frame(cx);
 }
 
-fn key_up(key: &str, cx: &mut VisualTestContext) {
+fn key_up(key: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse(key).unwrap(),
     });
@@ -246,7 +246,8 @@ fn a_drag_is_followed_outside_the_window_and_is_one_change_done(cx: &mut TestApp
     up(point(px(-400.), px(-50.)), cx);
     assert_eq!(told(&view, cx), [Done(0.)]);
     // Let go: the pointer moves nothing any more.
-    cx.simulate_mouse_move(at(70., cx), None, Default::default());
+    let past = at(70., cx);
+    cx.simulate_mouse_move(past, None, Default::default());
     assert_eq!(told(&view, cx), []);
 }
 
@@ -471,7 +472,8 @@ fn the_knob_glides_to_a_key_and_follows_a_drag_at_once(cx: &mut TestAppContext) 
     up(to, cx);
 
     // Under the pointer it grows, over HOVER.
-    cx.simulate_mouse_move(at(90., cx), None, Default::default());
+    let over = at(90., cx);
+    cx.simulate_mouse_move(over, None, Default::default());
     advance(cx, HOVER * 2);
     assert!(bounds("s-knob", cx).size.width > px(13.));
 
