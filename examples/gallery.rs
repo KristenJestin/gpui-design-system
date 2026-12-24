@@ -25,9 +25,9 @@ use gpui_design_system::{
     Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
     ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
     Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy,
-    icon, meta, palette, presence, section_label, selectable, text_input, tree_children,
-    typography,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -195,6 +195,11 @@ struct Gallery {
     photo: usize,
     photo_from: usize,
     photos_at: ScrollHandle,
+    /// The table of contents: the entry the keys are on, those that are folded and where it is
+    /// scrolled.
+    entry: usize,
+    folded: HashSet<usize>,
+    contents_at: ScrollHandle,
     /// The albums the photographs are carried to, and how many each has.
     carried_to: Vec<(SharedString, usize)>,
 }
@@ -487,6 +492,9 @@ impl Gallery {
             photo: 1,
             photo_from: 1,
             photos_at: ScrollHandle::new(),
+            entry: 0,
+            folded: (0..PARTS).map(|part| part * PART).skip(1).collect(),
+            contents_at: ScrollHandle::new(),
             carried_to: vec![
                 ("Beach".into(), 12),
                 ("Mountains".into(), 48),
@@ -507,7 +515,113 @@ fn months() -> impl Iterator<Item = usize> {
     (0..200).map(|month| 60 + month * 7 % 80)
 }
 
+/// The parts of the table of contents, and how many entries each is: itself, then its chapters, each
+/// followed by its pages.
+const PARTS: usize = 40;
+const PART: usize = 1 + 25 * CHAPTER;
+const CHAPTER: usize = 1 + 9;
+
+/// How deep an entry of the table of contents is: a part, a chapter, a page, which holds nothing.
+fn depth(id: usize) -> usize {
+    match id % PART {
+        0 => 1,
+        inside if inside % CHAPTER == 1 => 2,
+        _ => 3,
+    }
+}
+
+/// What it is called.
+fn entry(id: usize) -> String {
+    let (part, inside) = (id / PART + 1, id % PART);
+    match depth(id) {
+        1 => format!("Part {part}"),
+        2 => format!("Chapter {part}.{}", inside / CHAPTER + 1),
+        _ => format!("Page {}, on what was seen there", (inside - 1) % CHAPTER),
+    }
+}
+
 impl Gallery {
+    /// A tree of ten thousand entries.
+    fn contents(&self, cx: &mut Context<Self>) -> KeyList {
+        // Those that no folded one holds.
+        let mut under = usize::MAX;
+        let mut rows = Vec::new();
+        for id in 0..PARTS * PART {
+            let level = depth(id);
+            let holds = level < 3;
+            if level > under {
+                continue;
+            }
+            let unfolded = !self.folded.contains(&id);
+            under = if holds && !unfolded {
+                level
+            } else {
+                usize::MAX
+            };
+            let node = match holds {
+                true => TreeNode::branch(level, unfolded),
+                false => TreeNode::leaf(level),
+            };
+            rows.push((id, node));
+        }
+        let rows = Rc::new(rows);
+        let (ids, nodes, folds, chosen) = (rows.clone(), rows.clone(), rows.clone(), self.entry);
+        let (this, clicked, turned) = (
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+        );
+        KeyList::new("g-contents", "Contents", &self.contents_at, px(240.))
+            .chosen(rows.iter().position(|(id, _)| *id == chosen))
+            .on_choose({
+                let rows = rows.clone();
+                move |n, _, cx| {
+                    this.update(cx, |gallery, cx| {
+                        gallery.entry = rows[n].0;
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })
+            .uniform_rows(
+                rows.len(),
+                px(28.),
+                move |n| ids[n].0.into(),
+                move |n, _, cx| {
+                    let (id, clicked) = (rows[n].0, clicked.clone());
+                    let row = TreeRow::new(("g-entry", id), entry(id))
+                        .cut_middle()
+                        .selected(id == chosen)
+                        .on_click(move |_, _, cx| {
+                            clicked
+                                .update(cx, |gallery, cx| {
+                                    gallery.entry = id;
+                                    cx.notify();
+                                })
+                                .ok();
+                        });
+                    match rows[n].1 == TreeNode::leaf(3) {
+                        true => row.trailing(meta(format!("{}", id + 1), cx)),
+                        false => row,
+                    }
+                },
+            )
+            .tree(
+                move |n| nodes[n].1,
+                move |n, unfold, _, cx| {
+                    turned
+                        .update(cx, |gallery, cx| {
+                            match unfold {
+                                true => gallery.folded.remove(&folds[n].0),
+                                false => gallery.folded.insert(folds[n].0),
+                            };
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            )
+    }
+
     /// The keys, or a click, go to the photograph `n`: alone, with those since the last one taken
     /// alone (Shift), or, by a click with Ctrl, beside the others.
     fn pick(&mut self, n: usize, held: Modifiers, click: bool, cx: &mut Context<Self>) {
@@ -931,7 +1045,9 @@ impl Render for Gallery {
                         .top()
                         .expanded(false)
                         .trailing(icon(Icon::Bell).text_color(p.wait)),
-                ),
+                )
+                .child(section_label("Ten thousand entries", cx))
+                .child(self.contents(cx)),
         );
 
         // A choice that may have none, a number with its unit, and rings alone.

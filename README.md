@@ -687,6 +687,46 @@ let list = if tiles { list.tiles(px(150.), px(4.)) } else { list };
   and draws them so; `.chosen(..)` stays the one the keys are on, which has the ring. A click is the
   row's own, whose event says the same (`event.modifiers()`).
 
+### As a tree
+
+The rows of a long list may be a tree whose branches fold: a table of contents, folders of documents.
+
+```rust
+KeyList::new("contents", "Contents", &scroll, px(400.))
+    .chosen(chosen)
+    .on_choose(f)
+    .uniform_rows(rows.len(), px(28.), key, move |n, _, _| {
+        TreeRow::new(ids[n], names[n].clone()).selected(chosen == Some(n))
+    })
+    .tree(
+        move |n| match rows[n].holds {               // what the row at an index is
+            true => TreeNode::branch(rows[n].level, rows[n].unfolded),
+            false => TreeNode::leaf(rows[n].level),  // the first level is 1
+        },
+        move |n, unfold, _, cx| { /* keep that row n is unfolded, or folded */ },
+    )
+```
+
+- **The application gives the rows that are unfolded**, in order, each branch followed by what it holds,
+  and keeps what is folded. It is told what to unfold or fold, by a key, a chevron or a screen reader.
+- **Right** unfolds a folded row, then goes to its first child; **Left** folds an unfolded one, then goes
+  to its parent. The other keys go through the rows as in any list. With `.on_choose_with(f)`, Shift and
+  Ctrl are told when Left and Right go to a row.
+- **What a branch holds unfolds and folds away** over `PANEL` and what is under it slides, whoever
+  turned it, the application too. Only what is in sight moves and is built, for ten rows as for ten
+  thousand, and a branch turned above the view moves nothing in it. Rows that come and go otherwise
+  do so at once.
+- **The closures hold what they show** (a shared list), and never look it up in the application by
+  its index: those of the frame before draw what folds away, which the application no longer gives.
+- **A branch folded over the chosen row**: the application has no index for that row any more and says
+  `.chosen(None)`; the list then asks for the branch with `.on_choose(..)`, as a key would. The keys are
+  never on a row that is not there.
+- **`TreeRow` is its row**: it takes from the list its level, its state, its place and what its chevron
+  does, is indented with a guide line for each level, and keeps the place of the chevron when it holds
+  nothing. `.cut_middle()` cuts a long title in its middle. A button given to `.trailing(..)` calls
+  `cx.stop_propagation()`, or its click is the row's too.
+- It needs `.uniform_rows(..)`. `.groups(..)` and `.tiles(..)` are left out of a tree.
+
 ### Moved from a field over it
 
 A search over a long list keeps the caret in the field while the arrows go through what it found.
@@ -929,7 +969,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
-| `KeyList` | list, the heading of a group a heading | with `uniform_rows`, how many rows |
+| `KeyList` | list, the heading of a group a heading; with `.tree(..)`, a tree | with `uniform_rows`, how many rows; the `TreeRow`s of a tree say their level, their place among their siblings and how many those are |
 | `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
