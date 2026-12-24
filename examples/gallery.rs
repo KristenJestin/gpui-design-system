@@ -162,6 +162,10 @@ struct Gallery {
     /// The message chosen in the list the keys move, and where it is scrolled.
     message: usize,
     messages: ScrollHandle,
+    /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
+    letters: usize,
+    letter: usize,
+    letters_at: ScrollHandle,
 }
 
 /// The tabs: the first is never closed.
@@ -419,6 +423,9 @@ impl Gallery {
             document: 1,
             message: 1,
             messages: ScrollHandle::new(),
+            letters: 20_000,
+            letter: 2,
+            letters_at: ScrollHandle::new(),
             thinking,
             open_fold,
             shut_fold,
@@ -1112,10 +1119,49 @@ impl Render for Gallery {
                 ListRow::new(("g-message", n), format!("Message {}", n + 1))
                     .selected(n == self.message)
             }));
+        // A letter keeps its number, which is its key: those that come above leave it in place.
+        let (this, count, chosen) = (cx.entity().downgrade(), self.letters, self.letter);
+        let clicked = this.clone();
+        let letters = KeyList::new("g-letters", "Letters", &self.letters_at, px(150.))
+            .chosen(Some(chosen))
+            .on_choose(move |index, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.letter = index;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .uniform_rows(
+                count,
+                px(36.),
+                move |n| (count - n).into(),
+                move |n, _, _| {
+                    let clicked = clicked.clone();
+                    ListRow::new(("g-letter", count - n), format!("Letter {}", count - n))
+                        .selected(n == chosen)
+                        .on_click(move |_, _, cx| {
+                            clicked
+                                .update(cx, |gallery, cx| {
+                                    gallery.letter = n;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                },
+            );
+        let more_letters = Button::secondary("g-more-letters", "Add 100 letters above").on_click(
+            cx.listener(|gallery, _, _, cx| {
+                gallery.letters += 100;
+                gallery.letter += 100;
+                cx.notify();
+            }),
+        );
         let tabs_and_lists = panel("Tabs, keys, nothing", cx)
             .w(px(420.))
             .child(documents)
             .child(messages)
+            .child(letters)
+            .child(div().flex().child(more_letters))
             .child(
                 div().h(px(260.)).child(
                     EmptyState::new("g-empty", Icon::File, "No document yet")
