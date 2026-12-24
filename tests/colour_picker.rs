@@ -569,3 +569,24 @@ fn a_click_outside_closes_the_picker_and_keeps_the_colour(cx: &mut TestAppContex
     assert!(bounds("colour-custom-pop-menu", cx).is_none(), "closed");
     assert_eq!(view.read_with(cx, |host, _| host.custom), Some(kept));
 }
+
+#[gpui_kit::test]
+fn a_picker_told_nothing_keeps_its_width_and_leaves_escape_to_its_popover(cx: &mut TestAppContext) {
+    let (view, cx) = host(Some(red()), false, cx);
+    open(cx);
+    let square = bounds("colour-picker-square", cx).unwrap();
+    assert_eq!(square.size.width, px(224.));
+    let hue = bounds("colour-picker-hue", cx).unwrap();
+    assert_eq!(hue.size.width, px(224.));
+
+    // Its owner is told of colours alone: Escape in the middle of a drag closes, the colour stays.
+    cx.simulate_mouse_move(square.center(), None, Modifiers::default());
+    cx.simulate_mouse_down(square.center(), MouseButton::Left, Modifiers::default());
+    let kept = last(&view, cx);
+    let count = picked(&view, cx).len();
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL * 2);
+    assert!(bounds("colour-custom-pop-menu", cx).is_none(), "closed");
+    assert_eq!(picked(&view, cx).len(), count);
+    assert_eq!(view.read_with(cx, |host, _| host.custom), Some(kept));
+}

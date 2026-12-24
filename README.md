@@ -886,6 +886,35 @@ Slider::new("opacity", "Opacity", opacity, 0.0..=1.0)
 - The knob glides over `PANEL` to a value the hand did not drag (at once with reduced motion) and
   follows a drag at once.
 
+## A colour in a panel
+
+`ColourRow::new(id, label, colour, open)` is a colour among the settings of a panel: its name, a
+small swatch and its value on a line, and the picker that unfolds under it, in place. A click folds
+it again, and so does Escape:
+
+```rust
+ColourRow::new("calendar", "Calendar", self.colour, self.open)
+    .on_toggle(cx.processor(|panel, open, _, cx| { panel.open = open; cx.notify(); }))
+    .on_change(move |change, _, cx| match change {
+        ColourChange::Changing(colour) => { /* follow */ }
+        ColourChange::Done(colour) => { /* keep: one step of an undo */ }
+        ColourChange::Cancelled(colour) => { /* as before the change: nothing to undo */ }
+    })
+```
+
+- A drag is one change, `Done` as the button is let go; so is a key held, and a colour typed, `Done`
+  on Enter or as the field is left. A row that folds, or is no longer drawn, ends what was going on.
+- Escape during a drag gives back the colour of its start and leaves the row unfolded.
+- `.mixed("Mixed")` for several things whose colours are not the same: the word instead of the value,
+  a bar in the swatch, no knob, and any pick gives one colour, even the one the row was given.
+  `Cancelled` then gives back several colours, which only the application knows: it takes its own.
+- One stop of the Tab key while folded. The focus goes to the picker as it unfolds and comes back to
+  the line as it folds.
+- A colour set over another one says so, and is given back, in a `SetHere` around the row.
+
+The picker is a `ColourPicker`, which takes the same `.on_change(f)` (in place of `on_pick`) and
+`.mixed(word)`, and the width it is given with `.full_width()`: 200 px is enough.
+
 ## A ring of progress
 
 `ProgressRing::new(id, share)` and `ProgressRing::unknown(id)` are drawn alone, 14 px (a line of
@@ -971,6 +1000,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
 | `KeyList` | list, the heading of a group a heading; with `.tree(..)`, a tree | with `uniform_rows`, how many rows; the `TreeRow`s of a tree say their level, their place among their siblings and how many those are |
 | `Slider` | slider, and a button on its value | value (none when mixed), the value as written, range, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
+| `ColourRow` | button, and its value read | the colour or the word for several, expanded |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |

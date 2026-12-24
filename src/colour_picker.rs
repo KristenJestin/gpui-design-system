@@ -13,17 +13,24 @@
 //! A knob follows the pointer as it is dragged; moved by the keys it glides over
 //! [`HOVER`], and to a colour typed or given by the owner over [`PANEL`]. With reduced motion it
 //! jumps. A part with the focus has a ring that fades in over [`HOVER`].
+//!
+//! [`on_change`](ColourPicker::on_change), in place of `on_pick`, tells a change that goes on from
+//! one that is done, as a [`Slider`](crate::Slider) does: a drag, a key held or a colour typed is
+//! one [`ColourChange::Done`]. Escape during a drag then gives back the colour of its start.
+//!
+//! [`mixed`](ColourPicker::mixed) is for several things that do not agree: there are no knobs and
+//! no colour in the preview, a word says it, and any pick gives one colour, even the one given.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, DispatchPhase, ElementId, Entity, FocusHandle,
-    Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    App, AppContext as _, Bounds, Context, DispatchPhase, Div, ElementId, Entity, FocusHandle,
+    Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, Role,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, canvas,
-    div, hsla, linear_color_stop, linear_gradient, px,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
+    Window, canvas, div, hsla, linear_color_stop, linear_gradient, px, relative,
 };
 
 use crate::a11y::{Says as _, text_input};
@@ -33,12 +40,41 @@ use crate::ids::part;
 use crate::interact::{fade, hoverable};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
-use crate::theme::palette;
+use crate::theme::{Palette, palette};
 use crate::typography::{FontRole, Type as _};
 
 pub(crate) type OnPick = Rc<dyn Fn(Hsla, &mut Window, &mut App) + 'static>;
+type OnChange = Rc<dyn Fn(ColourChange, &mut Window, &mut App) + 'static>;
 
-/// The width of the square and of the hue slider.
+/// A change of the colour, with the colour it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColourChange {
+    /// Something that goes on: a knob dragged, an arrow held, a colour being typed.
+    Changing(Hsla),
+    /// Where it ended: what to keep, to save or to undo to.
+    Done(Hsla),
+    /// Escape gave the drag up: what is changed is again as it was at its start, and there is
+    /// nothing to undo. The colour is the one of the start; after [`ColourPicker::mixed`], each
+    /// thing takes back its own, which only the application knows.
+    Cancelled(Hsla),
+}
+
+impl ColourChange {
+    pub fn value(self) -> Hsla {
+        match self {
+            Self::Changing(colour) | Self::Done(colour) | Self::Cancelled(colour) => colour,
+        }
+    }
+}
+
+/// Who hears of the colours picked.
+#[derive(Clone)]
+enum Told {
+    Colours(OnPick),
+    Changes(OnChange),
+}
+
+/// The width of the square and of the hue slider, unless they take the one they are given.
 const WIDTH: f32 = 224.;
 const SQUARE_HEIGHT: f32 = 150.;
 const HUE_HEIGHT: f32 = 12.;
@@ -48,6 +84,8 @@ const STEP: f32 = 0.02;
 const BIG_STEP: f32 = 0.1;
 /// What the hex field says of a value that is not a colour.
 const NOT_A_COLOUR: &str = "A colour is # and six hex digits";
+/// How a colour is written, in the hex field left empty.
+const WRITTEN: &str = "#rrggbb";
 
 /// A colour as the square and the slider hold it: hue, saturation and value, each 0 to 1. The
 /// hue is kept apart from the colour, so that a grey or a black keeps the hue it was picked on.
@@ -93,7 +131,7 @@ fn same(a: Hsla, b: Hsla) -> bool {
     near(a.r, b.r) && near(a.g, b.g) && near(a.b, b.b)
 }
 
-fn hex_of(colour: Hsla) -> SharedString {
+pub(crate) fn hex_of(colour: Hsla) -> SharedString {
     let c = colour.to_rgb();
     let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
     format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b)).into()
@@ -129,17 +167,40 @@ enum Part {
     Hue,
 }
 
+/// A knob in the hand.
+struct Drag {
+    part: Part,
+    /// What there was at its start, which Escape gives back.
+    hsv: Hsv,
+    colour: Hsla,
+    mixed: Option<SharedString>,
+    /// What it asked for since, if anything.
+    asked: Option<Hsla>,
+}
+
+/// What asks for a colour.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Pointer,
+    Key,
+    Typing,
+}
+
 /// What the picker keeps between frames.
 struct Picked {
     hsv: Hsv,
-    /// The colour last said through `on_pick` or given by the owner: one given that is not this
+    /// The colour last said to the owner or given by it: one given that is not this
     /// is the owner's own change.
     said: Hsla,
+    /// The word for several colours, until one is picked.
+    mixed: Option<SharedString>,
     /// Where the knobs are drawn: the saturation, the darkness (1 - value) and the hue.
     x: Motion,
     y: Motion,
     hue: Motion,
-    dragging: Option<Part>,
+    drag: Option<Drag>,
+    /// What a key held or the typing asked for, its `Done` still to come.
+    going: Option<(By, Hsla)>,
     square: Rc<Cell<Bounds<Pixels>>>,
     slider: Rc<Cell<Bounds<Pixels>>>,
     square_focus: FocusHandle,
@@ -148,7 +209,7 @@ struct Picked {
     hex_focus: FocusHandle,
     input: Entity<InputState>,
     error: Option<SharedString>,
-    on_pick: Option<OnPick>,
+    told: Option<Told>,
     _typed: Subscription,
 }
 
@@ -163,18 +224,26 @@ impl Picked {
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
             follow_theme(&mut input, cx);
-            input.set_placeholder("#rrggbb", window, cx);
+            input.set_placeholder(WRITTEN, window, cx);
             input.set_value(hex_of(colour), window, cx);
             input
         });
         let typed = cx.subscribe_in(&input, window, Self::typed);
+        // The state goes with the picker: one no longer drawn ends what was going on.
+        cx.on_release_in(window, |picked, window, cx| {
+            picked.end(window, cx);
+            picked.release(window, cx);
+        })
+        .detach();
         Self {
             hsv,
             said: colour,
+            mixed: None,
             x: Motion::settled(hsv.s),
             y: Motion::settled(1. - hsv.v),
             hue: Motion::settled(hsv.h),
-            dragging: None,
+            drag: None,
+            going: None,
             square: Rc::default(),
             slider: Rc::default(),
             square_focus: square_focus
@@ -184,7 +253,7 @@ impl Picked {
             hex_focus: cx.focus_handle(),
             input,
             error: None,
-            on_pick: None,
+            told: None,
             _typed: typed,
         }
     }
@@ -206,29 +275,102 @@ impl Picked {
         self.hsv = hsv;
     }
 
+    /// What the empty hex field says: how a colour is written, or that there are several.
+    fn hint(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let hint = self.mixed.clone().unwrap_or_else(|| WRITTEN.into());
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+    }
+
+    /// Writes the colour there is in the hex field, or nothing for several.
+    fn write(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = match self.mixed {
+            Some(_) => SharedString::default(),
+            None => hex_of(self.said),
+        };
+        if self.input.read(cx).value() != text {
+            self.input
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
+    fn tell(&self, change: ColourChange, window: &mut Window, cx: &mut App) {
+        match self.told.clone() {
+            Some(Told::Changes(on_change)) => on_change(change, window, cx),
+            Some(Told::Colours(on_pick)) => {
+                if let ColourChange::Changing(colour) = change {
+                    on_pick(colour, window, cx);
+                }
+            }
+            None => {}
+        }
+    }
+
     /// Takes `hsv` as the colour picked, writes it in the hex field unless it came from there,
     /// and says it.
     fn pick(
         &mut self,
         hsv: Hsv,
         duration: Option<std::time::Duration>,
-        from_field: bool,
+        by: By,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.aim(hsv, duration, cx);
+        // The knobs of several colours were nowhere: there is nowhere to glide from.
+        let several = self.mixed.take().is_some();
+        self.aim(hsv, duration.filter(|_| !several), cx);
         let colour = hsv.colour();
         self.said = colour;
-        if !from_field {
+        if several {
+            self.hint(window, cx);
+        }
+        if by != By::Typing {
             self.error = None;
-            let text = hex_of(colour);
-            self.input
-                .update(cx, |input, cx| input.set_value(text, window, cx));
+            self.write(window, cx);
+        }
+        if by != By::Pointer {
+            self.going = Some((by, colour));
+        } else if let Some(drag) = &mut self.drag {
+            drag.asked = Some(colour);
         }
         cx.notify();
-        if let Some(on_pick) = self.on_pick.clone() {
-            on_pick(colour, window, cx);
+        self.tell(ColourChange::Changing(colour), window, cx);
+    }
+
+    /// The keys are let go, or the typing is over.
+    fn end(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some((_, colour)) = self.going.take() {
+            self.tell(ColourChange::Done(colour), window, cx);
         }
+    }
+
+    /// The knob is let go.
+    fn release(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(colour) = self.drag.take().and_then(|drag| drag.asked) {
+            self.tell(ColourChange::Done(colour), window, cx);
+        }
+    }
+
+    /// Escape during a drag: what there was at its start. Whether Escape was for that.
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // An owner told of colours alone could not know this one from another pick.
+        if !matches!(self.told, Some(Told::Changes(_))) {
+            return false;
+        }
+        let Some(drag) = self.drag.take() else {
+            return false;
+        };
+        if drag.asked.is_some() {
+            self.said = drag.colour;
+            self.mixed = drag.mixed;
+            let glides = self.mixed.is_none();
+            self.aim(drag.hsv, glides.then_some(PANEL), cx);
+            self.hint(window, cx);
+            self.write(window, cx);
+            cx.notify();
+            self.tell(ColourChange::Cancelled(drag.colour), window, cx);
+        }
+        true
     }
 
     fn typed(
@@ -241,13 +383,19 @@ impl Picked {
         let text = input.read(cx).value();
         let error = match (event, read_hex(&text)) {
             (InputEvent::Change, Typed::Colour(colour)) => {
-                if !same(colour, self.said) {
+                if self.mixed.is_some() || !same(colour, self.said) {
                     let hsv = Hsv::of(colour, self.hsv.h);
-                    self.pick(hsv, Some(PANEL), true, window, cx);
+                    self.pick(hsv, Some(PANEL), By::Typing, window, cx);
+                    // A client sets the text without the focus, which then never leaves.
+                    if !input.focus_handle(cx).is_focused(window) {
+                        self.end(window, cx);
+                    }
                 }
                 None
             }
             (InputEvent::Change, Typed::Partial) => None,
+            // Several colours, and nothing typed over them.
+            (InputEvent::Blur, Typed::Partial) if self.mixed.is_some() && text.is_empty() => None,
             (InputEvent::Change | InputEvent::Blur, Typed::Wrong) => Some(NOT_A_COLOUR.into()),
             (InputEvent::Blur, Typed::Partial) => Some(NOT_A_COLOUR.into()),
             _ => self.error.clone(),
@@ -255,6 +403,9 @@ impl Picked {
         if error != self.error {
             self.error = error;
             cx.notify();
+        }
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+            self.end(window, cx);
         }
     }
 
@@ -290,6 +441,12 @@ impl Picked {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        if keystroke.key == "escape" {
+            if self.cancel(window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         let step = if keystroke.modifiers.shift {
             BIG_STEP
         } else {
@@ -324,8 +481,9 @@ impl Picked {
         hsv.s = hsv.s.clamp(0., 1.);
         hsv.v = hsv.v.clamp(0., 1.);
         hsv.h = hsv.h.clamp(0., 1.);
-        if hsv != self.hsv {
-            self.pick(hsv, Some(HOVER), false, window, cx);
+        // The knob in the hand is the hand's.
+        if self.drag.is_none() && (hsv != self.hsv || self.mixed.is_some()) {
+            self.pick(hsv, Some(HOVER), By::Key, window, cx);
         }
     }
 }
@@ -334,7 +492,9 @@ impl Picked {
 pub struct ColourPicker {
     id: ElementId,
     colour: Hsla,
-    on_pick: Option<OnPick>,
+    told: Option<Told>,
+    mixed: Option<SharedString>,
+    fills: bool,
     square_focus: Option<FocusHandle>,
 }
 
@@ -346,19 +506,43 @@ impl ColourPicker {
         Self {
             id: id.into(),
             colour,
-            on_pick: None,
+            told: None,
+            mixed: None,
+            fills: false,
             square_focus: None,
         }
     }
 
     /// Called with each colour picked, live as a knob is dragged.
     pub fn on_pick(mut self, f: impl Fn(Hsla, &mut Window, &mut App) + 'static) -> Self {
-        self.on_pick = Some(Rc::new(f));
+        self.told = Some(Told::Colours(Rc::new(f)));
+        self
+    }
+
+    /// Told of each colour picked and of where it ends, in place of [`on_pick`](Self::on_pick):
+    /// see [`ColourChange`]. A key held is done as it is let go, and a colour typed on Enter or as
+    /// the field is left. Escape during a drag gives back the colour of its start, and does
+    /// nothing else.
+    pub fn on_change(mut self, f: impl Fn(ColourChange, &mut Window, &mut App) + 'static) -> Self {
+        self.told = Some(Told::Changes(Rc::new(f)));
+        self
+    }
+
+    /// Several things whose colours are not the same, said by `word`. The colour given is then
+    /// where the keys start.
+    pub fn mixed(mut self, word: impl Into<SharedString>) -> Self {
+        self.mixed = Some(word.into());
+        self
+    }
+
+    /// Takes the width it is given, for a panel (200 px is enough), instead of its own 224 px.
+    pub fn full_width(mut self) -> Self {
+        self.fills = true;
         self
     }
 
     pub(crate) fn on_pick_rc(mut self, on_pick: OnPick) -> Self {
-        self.on_pick = Some(on_pick);
+        self.told = Some(Told::Colours(on_pick));
         self
     }
 
@@ -369,13 +553,18 @@ impl ColourPicker {
     }
 }
 
-/// A knob: a ring in white around the colour it is on, with a shadow line to stand on a light one.
-fn knob(id: ElementId, at: Point<Pixels>, colour: Hsla, shadow: Hsla) -> impl IntoElement {
+/// A knob, `at` its share of the width and of the height: a ring in white around the colour it is
+/// on, with a shadow line to stand on a light one.
+fn knob(id: ElementId, at: Point<f32>, colour: Hsla, shadow: Hsla, shown: f32) -> impl IntoElement {
+    crate::seen::note(&id, shown);
     div()
         .id(id)
         .absolute()
-        .left(at.x - px(KNOB / 2.))
-        .top(at.y - px(KNOB / 2.))
+        .left(relative(at.x))
+        .top(relative(at.y))
+        .ml(px(-KNOB / 2.))
+        .mt(px(-KNOB / 2.))
+        .opacity(shown)
         .size(px(KNOB))
         .p(px(1.))
         .corners(Radius::Full)
@@ -391,6 +580,40 @@ fn knob(id: ElementId, at: Point<Pixels>, colour: Hsla, shadow: Hsla) -> impl In
         .test_support()
 }
 
+/// A colour in a small box, as far as there is only `one` (1 to 0): several have the bar of a
+/// mixed checkbox.
+pub(crate) fn well(
+    id: ElementId,
+    size: Pixels,
+    corner: Pixels,
+    colour: Hsla,
+    one: f32,
+    p: &Palette,
+) -> Stateful<Div> {
+    crate::seen::note_colour(&id, colour);
+    crate::seen::note(&id, one);
+    let bar = (one < 1.).then(|| {
+        div()
+            .w(size * 0.5)
+            .h(px(2.))
+            .corners(px(1.))
+            .bg(p.mute.opacity(1. - one))
+    });
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(size)
+        .surface(
+            Surface::new(corner)
+                .fill(colour.opacity(one))
+                .line(p.field_line),
+        )
+        .children(bar)
+}
+
 impl RenderOnce for ColourPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
@@ -401,21 +624,40 @@ impl RenderOnce for ColourPicker {
             Picked::new(given, square_focus, window, cx)
         });
         let now = cx.background_executor().now();
-        let on_pick = self.on_pick;
+        let told = self.told;
+        let word = self.mixed;
+        let mixed = word.is_some();
         // A colour the owner changed: the knobs go to it, and the field says it.
         let (x, y, hue, target, error, square_focus, hue_focus, hex_focus, input) =
             state.update(cx, |s, cx| {
-                s.on_pick = on_pick;
-                if !same(given, s.said) {
+                s.told = told;
+                let turned = s.mixed != word;
+                if turned || !same(given, s.said) {
+                    let glides = !mixed && s.mixed.is_none();
                     s.said = given;
+                    s.mixed = word.clone();
                     let hsv = Hsv::of(given, s.hsv.h);
-                    s.aim(hsv, Some(PANEL), cx);
+                    s.aim(hsv, glides.then_some(PANEL), cx);
                     s.error = None;
-                    let text = hex_of(given);
-                    if s.input.read(cx).value() != text {
-                        s.input
-                            .update(cx, |input, cx| input.set_value(text, window, cx));
+                    if turned {
+                        s.hint(window, cx);
                     }
+                    s.write(window, cx);
+                }
+                // What can no longer end by itself: the focus left with a key down, or in a
+                // window that tells no blur. Said after this frame, not while it is drawn.
+                let lost = match s.going {
+                    Some((By::Typing, _)) => !s.input.focus_handle(cx).is_focused(window),
+                    Some(_) => {
+                        !s.square_focus.is_focused(window) && !s.hue_focus.is_focused(window)
+                    }
+                    None => false,
+                };
+                if lost {
+                    let state = cx.entity();
+                    window.defer(cx, move |window, cx| {
+                        state.update(cx, |s, cx| s.end(window, cx));
+                    });
                 }
                 for motion in [&mut s.x, &mut s.y, &mut s.hue] {
                     motion.settle(now);
@@ -437,6 +679,7 @@ impl RenderOnce for ColourPicker {
         }
         let (x, y, hue) = (x.value(now), y.value(now), hue.value(now));
         let colour = target.colour();
+        let one = 1. - fade(part(&id, "mixed"), mixed, HOVER, window, cx);
         let ring = |focus: &FocusHandle, name: &str, window: &mut Window, cx: &mut App| {
             let on = fade(part(&id, name), focus.is_focused(window), HOVER, window, cx);
             mix(p.field_line, p.focus_line, on)
@@ -463,21 +706,23 @@ impl RenderOnce for ColourPicker {
                             return;
                         }
                         moving.update(cx, |s, cx| {
-                            let Some(part) = s.dragging else { return };
+                            let Some(part) = s.drag.as_ref().map(|drag| drag.part) else {
+                                return;
+                            };
                             if event.pressed_button != Some(MouseButton::Left) {
-                                s.dragging = None;
+                                s.release(window, cx);
                                 return;
                             }
                             let hsv = s.at(part, event.position);
                             if hsv != s.hsv {
-                                s.pick(hsv, None, false, window, cx);
+                                s.pick(hsv, None, By::Pointer, window, cx);
                             }
                         });
                     });
                     let upping = state.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            upping.update(cx, |s, _| s.dragging = None);
+                            upping.update(cx, |s, cx| s.release(window, cx));
                         }
                     });
                 },
@@ -495,10 +740,17 @@ impl RenderOnce for ColourPicker {
                     };
                     window.focus(&focus, cx);
                     window.prevent_default();
-                    s.dragging = Some(part);
+                    s.end(window, cx);
+                    s.drag = Some(Drag {
+                        part,
+                        hsv: s.hsv,
+                        colour: s.said,
+                        mixed: s.mixed.clone(),
+                        asked: None,
+                    });
                     let hsv = s.at(part, event.position);
-                    if hsv != s.hsv {
-                        s.pick(hsv, None, false, window, cx);
+                    if hsv != s.hsv || s.mixed.is_some() {
+                        s.pick(hsv, None, By::Pointer, window, cx);
                     } else {
                         cx.notify();
                     }
@@ -508,6 +760,11 @@ impl RenderOnce for ColourPicker {
         let keys = |part: Part, state: Entity<Picked>| {
             move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
                 state.update(cx, |s, cx| s.key(part, event, window, cx));
+            }
+        };
+        let released = |state: Entity<Picked>| {
+            move |_: &KeyUpEvent, window: &mut Window, cx: &mut App| {
+                state.update(cx, |s, cx| s.end(window, cx));
             }
         };
         let measure = |cell: Rc<Cell<Bounds<Pixels>>>| {
@@ -522,18 +779,19 @@ impl RenderOnce for ColourPicker {
 
         // The square: the hue whole at the top right, white to the left, black at the bottom.
         let pure = hsla(hue.rem_euclid(1.), 1., 0.5, 1.);
-        let width = px(WIDTH);
+        // Of several colours, what is said is that they are.
+        let said = |value: String| word.clone().unwrap_or_else(|| value.into());
         let square = div()
             .id(part(&id, "square"))
             .named(Role::Slider, "Saturation and brightness")
-            .aria_value(format!(
+            .aria_value(said(format!(
                 "Saturation {:.0}%, brightness {:.0}%",
                 target.s * 100.,
                 target.v * 100.
-            ))
+            )))
             .relative()
             .flex_none()
-            .w(width)
+            .w_full()
             .h(px(SQUARE_HEIGHT))
             .corners(px(6.))
             .bg(pure)
@@ -567,15 +825,14 @@ impl RenderOnce for ColourPicker {
                     .surface(Surface::new(px(6.)).line(square_ring)),
             )
             .child(measure(square_cell))
-            .child(knob(
-                part(&id, "knob"),
-                Point::new(width * x, px(SQUARE_HEIGHT) * y),
-                colour,
-                p.shadow,
-            ))
+            .children((one > 0.).then(|| {
+                let at = Point::new(x, y);
+                knob(part(&id, "knob"), at, colour, p.shadow, one)
+            }))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, press(Part::Square, state.clone()))
             .on_key_down(keys(Part::Square, state.clone()))
+            .on_key_up(released(state.clone()))
             .test_support()
             .track_focus(&square_focus);
 
@@ -591,10 +848,10 @@ impl RenderOnce for ColourPicker {
         let slider = div()
             .id(part(&id, "hue"))
             .named(Role::Slider, "Hue")
-            .aria_value(format!("{:.0}°", target.h * 360.))
+            .aria_value(said(format!("{:.0}°", target.h * 360.)))
             .relative()
             .flex_none()
-            .w(width)
+            .w_full()
             .h(px(HUE_HEIGHT))
             .child(
                 div()
@@ -605,15 +862,14 @@ impl RenderOnce for ColourPicker {
                     .children(steps),
             )
             .child(measure(slider_cell))
-            .child(knob(
-                part(&id, "hue-knob"),
-                Point::new(width * hue, px(HUE_HEIGHT / 2.)),
-                pure,
-                p.shadow,
-            ))
+            .children((one > 0.).then(|| {
+                let at = Point::new(hue, 0.5);
+                knob(part(&id, "hue-knob"), at, pure, p.shadow, one)
+            }))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, press(Part::Hue, state.clone()))
             .on_key_down(keys(Part::Hue, state.clone()))
+            .on_key_up(released(state.clone()))
             .test_support()
             .track_focus(&hue_focus);
 
@@ -665,14 +921,9 @@ impl RenderOnce for ColourPicker {
             .child(hex_box)
             .test_support()
             .track_focus(&hex_focus);
-        let preview = div()
-            .id(part(&id, "preview"))
-            .named(Role::ColorWell, hex_of(colour))
-            .flex_none()
-            .size(sizes.field)
-            .surface(Surface::new(px(8.)).fill(colour).line(p.field_line))
+        let preview = well(part(&id, "preview"), sizes.field, px(8.), colour, one, &p)
+            .named(Role::ColorWell, said(hex_of(colour).to_string()))
             .test_support();
-        crate::seen::note_colour(&part(&id, "preview"), colour);
         let row = div()
             .flex()
             .items_center()
@@ -680,13 +931,21 @@ impl RenderOnce for ColourPicker {
             .child(hex)
             .child(preview);
 
-        div()
-            .id(id.clone())
-            .relative()
-            .flex()
+        let root = div().id(id.clone()).relative();
+        let root = match self.fills {
+            true => root.w_full().min_w_0(),
+            false => root.w(px(WIDTH)),
+        };
+        root.flex()
             .flex_col()
             .gap(px(12.))
-            .w(width)
+            // Escape goes on to what holds the picker, which may take it away: what was going on
+            // is done first.
+            .on_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    state.update(cx, |s, cx| s.end(window, cx));
+                }
+            })
             .child(square)
             .child(slider)
             .child(Field::new(part(&id, "hex"), "Hex", row).error(error))
