@@ -41,7 +41,7 @@ use gpui_kit::{
     Entity, FocusHandle, Focusable as _, FontWeight, ImageSource, InteractiveElement, IntoElement,
     MouseButton, MouseExitEvent, MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point,
     RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    StyledImage as _, TestSupportExt, Window, canvas, div, img, point, px,
+    StyledImage as _, TestSupportExt, WeakEntity, Window, canvas, div, img, point, px,
 };
 
 use crate::a11y::Says as _;
@@ -273,7 +273,33 @@ struct Hand {
     found: Rc<Vec<bool>>,
 }
 
+/// A [`Hand`] kept past the frame, by the screen or among the open overlays: it does not hold the
+/// state of a list that is gone, which would never tell that it left.
+struct WeakHand {
+    state: WeakEntity<Open>,
+    keys: Rc<Vec<SharedString>>,
+    found: Rc<Vec<bool>>,
+}
+
+impl WeakHand {
+    fn close(&self, how: Pointing, window: &mut Window, cx: &mut App) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        let (keys, found) = (self.keys.clone(), self.found.clone());
+        Hand { state, keys, found }.close(how, window, cx);
+    }
+}
+
 impl Hand {
+    fn downgrade(&self) -> WeakHand {
+        WeakHand {
+            state: self.state.downgrade(),
+            keys: self.keys.clone(),
+            found: self.found.clone(),
+        }
+    }
+
     /// Points at the row `at`, or at none, and tells it when it changed.
     fn point(&self, at: Option<usize>, by_pointer: bool, window: &mut Window, cx: &mut App) {
         let key = at.map(|at| self.keys[at].clone());
@@ -583,27 +609,20 @@ impl RenderOnce for PointedList {
             .map(|row| (row.value.clone(), row.placement))
             .collect();
 
-        let toggle = {
-            let hand = hand.clone();
-            let state = state.downgrade();
-            // The screen may keep it: it does not hold the state of a list that is gone.
-            let (keys, found) = (hand.keys, hand.found);
-            Toggle::new(
-                move |window, cx| {
-                    let Some(state) = state.upgrade() else {
-                        return;
-                    };
-                    if state.read(cx).open {
-                        let (keys, found) = (keys.clone(), found.clone());
-                        let hand = Hand { state, keys, found };
-                        hand.close(Pointing::Outside, window, cx);
-                    } else {
-                        state.update(cx, |s, cx| s.show(window, cx));
-                    }
-                },
-                trigger_focus,
-            )
-        };
+        let (press, was) = (hand.downgrade(), state.downgrade());
+        let toggle = Toggle::new(
+            move |window, cx| {
+                let Some(state) = was.upgrade() else {
+                    return;
+                };
+                if state.read(cx).open {
+                    press.close(Pointing::Outside, window, cx);
+                } else {
+                    state.update(cx, |s, cx| s.show(window, cx));
+                }
+            },
+            trigger_focus,
+        );
         let at = trigger.clone();
         let root = div()
             .id(part(&id, "root"))
@@ -760,6 +779,7 @@ impl RenderOnce for PointedList {
             .into_any_element();
         // While it closes, nothing is over the window to take a click.
         let dismiss = open.then(|| {
+            let hand = hand.downgrade();
             let close: Handler = Rc::new(move |window: &mut Window, cx: &mut App| {
                 hand.close(Pointing::Outside, window, cx)
             });
