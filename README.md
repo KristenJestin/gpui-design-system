@@ -1036,6 +1036,10 @@ out when there is none and comes back where the next one is (`<id>-mark`). Witho
 its words it keeps to one line and scrolls sideways inside its frame (`<id>-scroll`), the chosen
 one brought into sight.
 
+`.unkept(index, words)`, on any `Segmented`, says that something behind a choice is not kept: a dot
+fades in at its corner (`<id>-<key>-dot`), chosen or not, and `words` tell it to a screen reader. The
+control keeps its width.
+
 Every `Segmented` is one stop of the Tab key: the arrows choose the one before or after, round the
 ends, Home and End the first and the last. A press leaves the focus where it was.
 

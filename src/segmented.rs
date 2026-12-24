@@ -12,6 +12,9 @@
 //! Without the room for its words it keeps to one line and scrolls sideways inside its frame, the
 //! chosen one brought into sight.
 //!
+//! A choice with something not kept behind it ([`Segmented::unkept`]) has a dot in its corner, in the
+//! ink of its words, which fades in and out over [`PANEL`]. The control keeps its width.
+//!
 //! It is one stop of the Tab key: the arrows choose the one before or after (round the ends),
 //! Home and End the first and the last. A press of the pointer leaves the focus where it was.
 //!
@@ -45,6 +48,9 @@ const INSET: f32 = 2.;
 pub(crate) const TEXT: f32 = 12.;
 /// How much of its opacity a segment that cannot be taken loses.
 const UNAVAILABLE: f32 = 0.6;
+/// The dot of a choice, and how far it is from the top and the right of its segment.
+const DOT: f32 = 5.;
+const DOT_INSET: f32 = 3.;
 
 #[derive(IntoElement)]
 pub struct Segmented {
@@ -57,6 +63,7 @@ pub struct Segmented {
     disabled: bool,
     unavailable: Option<usize>,
     alarm: Option<usize>,
+    unkept: Vec<(usize, SharedString)>,
     on_choose: Option<OnChoose>,
 }
 
@@ -107,6 +114,7 @@ impl Segmented {
             disabled: false,
             unavailable: None,
             alarm: None,
+            unkept: Vec::new(),
             on_choose: None,
         }
     }
@@ -132,6 +140,7 @@ impl Segmented {
             disabled: false,
             unavailable: None,
             alarm: None,
+            unkept: Vec::new(),
             on_choose: None,
         }
     }
@@ -153,6 +162,13 @@ impl Segmented {
     /// says why).
     pub fn unavailable(mut self, index: usize) -> Self {
         self.unavailable = Some(index);
+        self
+    }
+
+    /// The choice at `index` holds something that is not kept: a dot in its corner says it, whether
+    /// it is the chosen one or not. `words` are its description to a screen reader. Several may.
+    pub fn unkept(mut self, index: usize, words: impl Into<SharedString>) -> Self {
+        self.unkept.push((index, words.into()));
         self
     }
 
@@ -292,6 +308,26 @@ impl RenderOnce for Segmented {
                     .control_face()
                     .text_in(FontRole::Control, TEXT)
                     .child(words.clone());
+                let unkept = self.unkept.iter().find(|(at, _)| *at == index);
+                if let Some((_, words)) = unkept {
+                    segment = segment.aria_description(words.clone());
+                }
+                let dot = part(&name(key), "dot");
+                let dotted = fade(dot.clone(), unkept.is_some(), PANEL, window, cx);
+                crate::seen::note(&dot, dotted);
+                if dotted > 0.0 {
+                    segment = segment.child(
+                        div()
+                            .id(dot)
+                            .absolute()
+                            .top(px(DOT_INSET))
+                            .right(px(DOT_INSET))
+                            .size(px(DOT))
+                            .opacity(dotted)
+                            .surface(Surface::full().fill(mix(p.text, ink, near)))
+                            .test_support(),
+                    );
+                }
                 let taken = unavailable == Some(index);
                 // Faded over HOVER as it becomes unavailable, and back: never at once.
                 let gone = fade(name(key), taken, HOVER, window, cx);
