@@ -100,7 +100,7 @@ pub use chip_picker::{ChipOption, ChipPicker, RemovableChip};
 pub use choice_row::ChoiceRow;
 pub use colour_picker::ColourPicker;
 pub use confirm::Confirm;
-pub use cut::{QUOTED_CHARS, quoted, quoted_title, tipped_when_cut};
+pub use cut::{CutText, QUOTED_CHARS, quoted, quoted_title, tipped_when_cut};
 pub use diff::{DiffLine, DiffLines};
 pub use disclosure::Disclosure;
 pub use dot::DotKind;

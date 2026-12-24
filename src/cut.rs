@@ -7,16 +7,23 @@
 //! padding). The answer is kept for the next frame,
 //! so the tooltip comes one frame after the text got cut (or whole again), which a pointer
 //! resting for [`TOOLTIP`](crate::motion::TOOLTIP) never sees.
+//!
+//! [`CutText`] keeps both ends of a text that has no room, cutting its middle, or breaks it over
+//! two lines at a separator.
 
 use std::sync::Arc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, DefiniteLength, Div, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, SharedString, Stateful, Styled, TestSupportExt, Window, canvas, px,
+    ParentElement, Pixels, RenderOnce, SharedString, Stateful, Styled, TestSupportExt, Window,
+    canvas, div, px,
 };
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::a11y::Says as _;
 use crate::button::tipped;
+use crate::ids::part;
 
 /// What the probe saw the last time the element was laid out.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -85,6 +92,229 @@ pub fn tipped_when_cut(
         tipped(element, text, now.height.into(), window, cx).into_any_element()
     } else {
         element.test_support().into_any_element()
+    }
+}
+
+/// What a text that has no room is broken after, onto its second line.
+const SEPARATORS: [char; 5] = ['_', '-', '.', '/', ' '];
+
+/// A text that keeps its two ends when it has no room: its middle is cut with an ellipsis
+/// (`A very long na…er_08`), or what precedes a part at its end that is always kept
+/// ([`keep`](Self::keep)), as many letters as fit and never in the middle of a grapheme. It is
+/// whole again when there is room, and said whole in a tooltip, `<id>-tooltip`, while it is cut.
+/// It is drawn in the face and ink of what it is in, takes the width the whole text would, up to
+/// the room there is, and its label is always the whole text. What it shows is `<id>-shown`, and
+/// `<id>-second` for a second line.
+///
+/// Like [`tipped_when_cut`], it learns its room as it is drawn: it is cut from its second frame.
+#[derive(IntoElement)]
+pub struct CutText {
+    id: ElementId,
+    text: SharedString,
+    keep: Option<SharedString>,
+    two_lines: bool,
+}
+
+impl CutText {
+    pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            keep: None,
+            two_lines: false,
+        }
+    }
+
+    /// `end`, when the text ends with it, is never cut: the cut comes before it. When even it
+    /// has no room, the middle is cut.
+    pub fn keep(mut self, end: impl Into<SharedString>) -> Self {
+        self.keep = Some(end.into());
+        self
+    }
+
+    /// Broken over two lines at a separator (`_`, `-`, `.`, `/`, a space) when one has no room;
+    /// only what two lines cannot hold is cut, in the second.
+    pub fn two_lines(mut self) -> Self {
+        self.two_lines = true;
+        self
+    }
+}
+
+/// What a [`CutText`] shows in the room it has.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Fitted {
+    first: String,
+    second: Option<String>,
+    cut: bool,
+}
+
+/// `text` in lines no wider than `fits` allows.
+fn fitted(text: &str, keep: Option<&str>, two: bool, fits: &dyn Fn(&str) -> bool) -> Fitted {
+    let one = |first: String, cut| Fitted {
+        first,
+        second: None,
+        cut,
+    };
+    if fits(text) {
+        return one(text.to_owned(), false);
+    }
+    if !two {
+        return one(cut_middle(text, keep, fits), true);
+    }
+    // Where the second line may start, the latest first.
+    let breaks: Vec<usize> = text
+        .char_indices()
+        .filter(|(_, c)| SEPARATORS.contains(c))
+        .map(|(at, c)| at + c.len_utf8())
+        .filter(|at| *at < text.len())
+        .rev()
+        .collect();
+    let first_fits = |at: &usize| fits(text[..*at].trim_end());
+    let both = |at: &usize| first_fits(at) && fits(&text[*at..]);
+    if let Some(at) = breaks.iter().copied().find(both) {
+        return Fitted {
+            first: text[..at].trim_end().to_owned(),
+            second: Some(text[at..].to_owned()),
+            cut: false,
+        };
+    }
+    // Two lines do not hold it: the first is filled, the second cut.
+    let at = breaks.iter().copied().find(first_fits).unwrap_or_else(|| {
+        text.grapheme_indices(true)
+            .map(|(at, grapheme)| at + grapheme.len())
+            .take_while(first_fits)
+            .last()
+            .unwrap_or(0)
+    });
+    if at == 0 {
+        return one(cut_middle(text, keep, fits), true);
+    }
+    let rest = &text[at..];
+    let second = match fits(rest) {
+        true => rest.to_owned(),
+        false => cut_middle(rest, keep, fits),
+    };
+    Fitted {
+        first: text[..at].trim_end().to_owned(),
+        cut: second != rest,
+        second: Some(second),
+    }
+}
+
+/// The most of `text` that `fits` around an ellipsis: before `keep` when it ends with it, else
+/// half at each end.
+fn cut_middle(text: &str, keep: Option<&str>, fits: &dyn Fn(&str) -> bool) -> String {
+    // The largest `n` below `end` whose text fits, the wider the larger `n`.
+    let most = |end: usize, made: &dyn Fn(usize) -> String| {
+        let (mut low, mut high) = (0, end);
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            if fits(&made(middle)) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        made(low)
+    };
+    if let Some(end) = keep.filter(|end| !end.is_empty() && text.ends_with(end)) {
+        let head: Vec<&str> = text[..text.len() - end.len()].graphemes(true).collect();
+        let made = |n: usize| format!("{}…{end}", head[..n].concat());
+        if !head.is_empty() && fits(&made(0)) {
+            return most(head.len() - 1, &made);
+        }
+    }
+    let all: Vec<&str> = text.graphemes(true).collect();
+    let made = |n: usize| {
+        let front = all[..n.div_ceil(2)].concat();
+        let back = all[all.len() - n / 2..].concat();
+        format!("{front}…{back}")
+    };
+    most(all.len().saturating_sub(1), &made)
+}
+
+impl RenderOnce for CutText {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key = part(&self.id, "fitted");
+        let state = window.use_keyed_state(key, cx, |_, _| (Fitted::default(), Pixels::ZERO));
+        let (now, height) = state.read(cx).clone();
+        // Before its room is known, the whole text, cut at its end by the frame.
+        let measured = !now.first.is_empty();
+        let probe = {
+            let (state, text) = (state.clone(), self.text.clone());
+            let (keep, two) = (self.keep.clone(), self.two_lines);
+            canvas(
+                move |bounds, window, cx| {
+                    let style = window.text_style();
+                    let font_size = style.font_size.to_pixels(window.rem_size());
+                    let text_system = window.text_system();
+                    let fits = |line: &str| {
+                        let line = SharedString::from(line.to_owned());
+                        let runs = [style.to_run(line.len())];
+                        // Half a pixel of rounding is not a cut.
+                        text_system.shape_line(line, font_size, &runs, None).width
+                            <= bounds.size.width + px(0.5)
+                    };
+                    let line = text.split('\n').next().unwrap_or_default();
+                    let found = fitted(line, keep.as_deref(), two, &fits);
+                    let found = (found, bounds.size.height);
+                    if *state.read(cx) != found {
+                        state.update(cx, |state, cx| {
+                            *state = found;
+                            cx.notify();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full()
+        };
+        let line = |name: &str, text: String| {
+            let text = SharedString::from(text);
+            div()
+                .id(part(&self.id, name))
+                .says_again(text.clone())
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(text)
+                .test_support()
+        };
+        let element = div()
+            .id(self.id.clone())
+            .says(self.text.clone())
+            .relative()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            // The whole text, unseen, gives the width, which what is shown never changes.
+            .child(
+                div()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .when(measured, |d| d.opacity(0.))
+                    .child(self.text.clone()),
+            )
+            .when(now.second.is_some(), |d| {
+                d.child(div().opacity(0.).child("\u{a0}"))
+            })
+            .when(measured, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .child(line("shown", now.first.clone()))
+                        .children(now.second.clone().map(|second| line("second", second))),
+                )
+            })
+            .child(probe);
+        if now.cut {
+            tipped(element, self.text, height.into(), window, cx).into_any_element()
+        } else {
+            element.test_support().into_any_element()
+        }
     }
 }
 
@@ -170,6 +400,55 @@ pub fn quoted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A room of `n` graphemes.
+    fn room(n: usize) -> impl Fn(&str) -> bool {
+        move |text| text.graphemes(true).count() <= n
+    }
+
+    #[test]
+    fn a_text_is_cut_in_its_middle_and_before_an_end_that_is_kept() {
+        let name = "A very long name of a photograph_08";
+        assert_eq!(cut_middle(name, None, &room(11)), "A ver…ph_08");
+        assert_eq!(cut_middle(name, Some("_08"), &room(16)), "A very long …_08");
+        // The end has no room, or the text does not have it: the middle.
+        assert_eq!(cut_middle(name, Some("_08"), &room(3)), "A…8");
+        assert_eq!(cut_middle(name, Some(".jpg"), &room(3)), "A…8");
+        assert_eq!(cut_middle(name, None, &room(0)), "…");
+    }
+
+    #[test]
+    fn a_grapheme_is_never_cut() {
+        let name = "e\u{301}👨‍👩‍👧 abcdef e\u{301}👨‍👩‍👧";
+        assert_eq!(cut_middle(name, None, &room(5)), "e\u{301}👨‍👩‍👧…e\u{301}👨‍👩‍👧");
+    }
+
+    #[test]
+    fn two_lines_break_at_a_separator_and_cut_only_what_is_left() {
+        let lines = |text: &str, n| {
+            let found = fitted(text, None, true, &room(n));
+            (found.first, found.second, found.cut)
+        };
+        assert_eq!(lines("short", 10), ("short".into(), None, false));
+        assert_eq!(
+            lines("summer_at-the sea", 10),
+            ("summer_at-".into(), Some("the sea".into()), false)
+        );
+        assert_eq!(
+            lines("summer at the sea", 11),
+            ("summer at".into(), Some("the sea".into()), false)
+        );
+        // More than two lines hold.
+        assert_eq!(
+            lines("summer_at_the_sea_with_friends", 10),
+            ("summer_at_".into(), Some("the_s…ends".into()), true)
+        );
+        // No separator: the first line takes what it can.
+        assert_eq!(
+            lines("abcdefghijklmnop", 10),
+            ("abcdefghij".into(), Some("klmnop".into()), false)
+        );
+    }
 
     #[test]
     fn a_quoted_title_is_its_first_line_cut_with_an_ellipsis() {
