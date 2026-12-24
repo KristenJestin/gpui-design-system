@@ -113,6 +113,7 @@ pub struct CutText {
     text: SharedString,
     keep: Option<SharedString>,
     two_lines: bool,
+    said: bool,
 }
 
 impl CutText {
@@ -122,6 +123,7 @@ impl CutText {
             text: text.into(),
             keep: None,
             two_lines: false,
+            said: false,
         }
     }
 
@@ -136,6 +138,12 @@ impl CutText {
     /// only what two lines cannot hold is cut, in the second.
     pub fn two_lines(mut self) -> Self {
         self.two_lines = true;
+        self
+    }
+
+    /// What it is in already says the text to a client, which is not told it twice.
+    pub(crate) fn said(mut self) -> Self {
+        self.said = true;
         self
     }
 }
@@ -282,7 +290,10 @@ impl RenderOnce for CutText {
         };
         let element = div()
             .id(self.id.clone())
-            .says(self.text.clone())
+            .map(|d| match self.said {
+                true => d.says_again(self.text.clone()),
+                false => d.says(self.text.clone()),
+            })
             .relative()
             .min_w_0()
             .overflow_hidden()

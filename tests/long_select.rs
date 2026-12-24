@@ -243,6 +243,42 @@ fn a_compact_list_stays_as_wide_as_its_words(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_compact_list_against_the_right_edge_lines_up_with_the_right_of_its_pill(
+    cx: &mut TestAppContext,
+) {
+    struct Edge(&'static str);
+    impl Render for Edge {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w_full().p(px(10.)).flex().justify_end().child(
+                Select::new("pill", [SelectOption::new("a", "A").line(self.0)], 0)
+                    .compact()
+                    .width(px(170.)),
+            )
+        }
+    }
+    init(cx);
+    let (view, cx) = cx.add_window_view(|_, _| Edge("Short"));
+    cx.simulate_resize(size(px(900.), px(700.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    let pill = bounds("pill", cx);
+    cx.update(|window, cx| window.click("pill", cx));
+    advance(cx, ENTER * 2);
+    let menu = bounds("pill-menu", cx);
+    assert_eq!(menu.right(), pill.right(), "{menu:?} under {pill:?}");
+    assert!(menu.top() >= pill.bottom(), "{menu:?} under {pill:?}");
+
+    // Wider than its least, too.
+    view.update(cx, |edge, cx| {
+        edge.0 = "A sentence that makes this list wider than its least";
+        cx.notify();
+    });
+    advance(cx, ENTER * 2);
+    let menu = bounds("pill-menu", cx);
+    assert!(menu.size.width > px(260.), "{menu:?}");
+    assert_eq!(menu.right(), pill.right(), "{menu:?} under {pill:?}");
+}
+
+#[gpui_kit::test]
 fn a_click_on_an_option_scrolled_to_with_the_wheel_picks_it_and_closes_the_list(
     cx: &mut TestAppContext,
 ) {
