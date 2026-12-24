@@ -419,10 +419,7 @@ impl RenderOnce for Select {
                     s.scroll.scroll_to_item(row);
                     s.reveal = s.scroll.bounds().size.height == px(0.);
                     if s.reveal {
-                        {
-                            eprintln!("raf {}:{}", file!(), line!());
-                            window.request_animation_frame();
-                        }
+                        window.request_animation_frame();
                     }
                 }
                 if s.to != want {
@@ -445,10 +442,7 @@ impl RenderOnce for Select {
             });
         let (pill, tone) = pill;
         if motion.is_running(now) || (self.compact && tone.is_running(now)) {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         let t = motion.value(now);
         let chosen_index = self.chosen;

@@ -94,10 +94,7 @@ impl RenderOnce for ScrollArea {
         let measured = window.use_keyed_state(part(&self.id, "measured"), cx, |_, _| None);
         if *measured.read(cx) != Some((height, max)) {
             measured.update(cx, |last, _| *last = Some((height, max)));
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         let shown = fade(bar_id.clone(), max > px(0.), HOVER, window, cx);
         seen::note(&bar_id, shown);

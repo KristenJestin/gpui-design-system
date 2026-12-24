@@ -12,7 +12,7 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     Modifiers, MouseButton, ParentElement, Pixels, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div, px,
+    VisualTestContext, Window, div, point, px,
 };
 
 const LONG: &str = "The minutes of the meeting held on the first Monday of the month";
@@ -308,9 +308,9 @@ fn with_no_width_they_ask_for_no_frame_and_the_marker_is_at_its_place_after(
 ) {
     let (view, cx) = host(THREE.to_vec(), 2, 0., cx);
     assert_eq!(pending_frames(cx), 0, "at rest");
-    eprintln!("WIDE");
+    // Off the tabs: one that comes back under the pointer fades its hover in.
+    cx.simulate_mouse_move(point(px(0.), px(500.)), None, Modifiers::default());
     change(&view, cx, |host| host.width = 600.);
-    eprintln!("CHANGED");
     let (tab, mark) = (bounds("docs-notes", cx), bounds("docs-marker", cx));
     assert_eq!(
         (mark.left(), mark.size.width),

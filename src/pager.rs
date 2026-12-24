@@ -77,10 +77,7 @@ impl RenderOnce for Sliding {
             )
         });
         if running {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         seen::note(&self.id, t);
         // The frame holds still and the page moves in it: nothing is drawn past its edges.

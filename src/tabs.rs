@@ -286,10 +286,7 @@ impl RenderOnce for Tabs {
                     (counted.text.clone(), counted.presence)
                 });
                 if presence.is_running(now) {
-                    {
-                        eprintln!("raf {}:{}", file!(), line!());
-                        window.request_animation_frame();
-                    }
+                    window.request_animation_frame();
                 }
                 let presence = presence.value(now);
                 (presence > 0.).then(|| {
@@ -368,10 +365,7 @@ impl RenderOnce for Tabs {
         });
         let moving = coming || slide.is_running(now);
         if moving {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         let (mark_left, mark_width) = mark;
         // The chosen one is kept in sight while it moves; the person's own scroll is left alone
@@ -399,10 +393,7 @@ impl RenderOnce for Tabs {
                     let cut = total > f32::from(bounds.size.width) + 0.5;
                     let seen = scroll.bounds().size.width > px(0.);
                     if cut && seen && key.is_some() && kept.read(cx).revealed != key {
-                        {
-                            eprintln!("raf {}:{}", file!(), line!());
-                            window.request_animation_frame();
-                        }
+                        window.request_animation_frame();
                     }
                 },
             )

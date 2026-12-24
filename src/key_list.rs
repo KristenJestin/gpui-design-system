@@ -627,10 +627,7 @@ impl RenderOnce for KeyList {
             kept.running
         });
         if again {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         let here = scroll.offset().y;
         if let Some(plan) = plan {
@@ -695,10 +692,7 @@ impl RenderOnce for KeyList {
                     kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
                 let gliding = glide.is_running(now);
                 if gliding {
-                    {
-                        eprintln!("raf {}:{}", file!(), line!());
-                        window.request_animation_frame();
-                    }
+                    window.request_animation_frame();
                 }
                 // The layout brings back an offset past the end.
                 let top = (-here).min(plan.length - tall).max(px(0.));
@@ -864,10 +858,7 @@ impl RenderOnce for KeyList {
             .prepaint(move |list, window, cx| {
                 list.prepaint(window, cx);
                 if scroll.bounds().size != measured {
-                    {
-                        eprintln!("raf {}:{}", file!(), line!());
-                        window.request_animation_frame();
-                    }
+                    window.request_animation_frame();
                 }
             })
             .into_any_element()

@@ -97,10 +97,7 @@ pub(crate) fn track(
     }
     let motion = *slide.read(cx);
     if motion.is_running(t) {
-        {
-            eprintln!("raf {}:{}", file!(), line!());
-            window.request_animation_frame();
-        }
+        window.request_animation_frame();
     }
     let at = motion.value(t);
     let off_track = p.card2;

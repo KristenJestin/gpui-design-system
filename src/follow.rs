@@ -173,20 +173,14 @@ impl RenderOnce for FollowFocus {
             .clone();
         let scroll = self.scroll;
         if glide.borrow_mut().step(&scroll, cx) {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
         Through::new(self.column).prepaint(move |column, window, cx| {
             let around = AT.take();
             column.prepaint(window, cx);
             let stop = AT.get();
             if glide.borrow_mut().look(stop, &scroll, window, cx) {
-                {
-                    eprintln!("raf {}:{}", file!(), line!());
-                    window.request_animation_frame();
-                }
+                window.request_animation_frame();
             }
             // A column in a column: the one around follows too.
             AT.set(stop.or(around));

@@ -417,10 +417,7 @@ impl RenderOnce for Split {
             )
         });
         if running {
-            {
-                eprintln!("raf {}:{}", file!(), line!());
-                window.request_animation_frame();
-            }
+            window.request_animation_frame();
         }
 
         let stacked = sized.stacked();
