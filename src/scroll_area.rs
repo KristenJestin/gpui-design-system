@@ -9,6 +9,8 @@
 //! With [`ScrollArea::fading`], the rows fade into the surface at an edge that hides some of them,
 //! the more so the more it hides, up to [`EDGE`]: nothing fades at an end the rows are scrolled to.
 //!
+//! It scrolls while something is held near its top or its bottom (see [`carry`](crate::carry)).
+//!
 //! The screen keeps the [`ScrollHandle`], so that the place is kept across renders. Its parts, for
 //! a test: the area `<id>`, the scrolling column `<id>-scroll`, the bar `<id>-scrollbar` (how far
 //! it is shown, 0 to 1, for [`seen`](crate::seen)), drawn only while it shows, the edges
@@ -21,6 +23,7 @@ use gpui_kit::{
     div, linear_color_stop, linear_gradient, px,
 };
 
+use crate::carry;
 use crate::ids::part;
 use crate::interact::fade;
 use crate::look::{Shaped as _, Surface};
@@ -96,6 +99,8 @@ impl RenderOnce for ScrollArea {
             measured.update(cx, |last, _| *last = Some((height, max)));
             window.request_animation_frame();
         }
+        // Something held near an edge scrolls it, from what this frame draws on.
+        let carried = carry::list(&self.id, measured.entity_id(), &self.scroll, window, cx);
         let shown = fade(bar_id.clone(), max > px(0.), HOVER, window, cx);
         seen::note(&bar_id, shown);
         let scrolled = (-self.scroll.offset().y).clamp(px(0.), max);
@@ -173,6 +178,7 @@ impl RenderOnce for ScrollArea {
             )
             .children(edges)
             .children(bar)
+            .children(carried)
             .test_support()
     }
 }
