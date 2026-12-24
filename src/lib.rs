@@ -7,6 +7,7 @@
 
 mod a11y;
 pub mod appearance;
+pub mod asked_name;
 mod branches;
 pub mod bulk_bar;
 pub mod button;
@@ -40,6 +41,7 @@ mod hold;
 pub mod icons;
 pub mod identity;
 mod ids;
+mod in_place;
 mod interact;
 pub mod key_list;
 pub mod layer;
@@ -98,6 +100,7 @@ use gpui_kit::App;
 
 pub use a11y::text_input;
 pub use appearance::{Appearance, DesktopTheme, Source};
+pub use asked_name::AskedName;
 pub use branches::TreeNode;
 pub use bulk_bar::BulkBar;
 pub use button::{Badge, Button, ButtonKind, Tooltip, tipped};

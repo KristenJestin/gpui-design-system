@@ -17,22 +17,19 @@ use std::rc::Rc;
 
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement, IntoElement, Keystroke, MouseButton, ParentElement, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt, Window,
-    anchored, deferred, div, point, px,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement,
+    IntoElement, ParentElement, SharedString, Styled, Subscription, TestSupportExt, Window, div,
+    px,
 };
 
-use crate::a11y::{Says as _, text_input};
+use crate::a11y::text_input;
 use crate::color::mix;
-use crate::field::follow_theme;
 use crate::ids::part;
+use crate::in_place;
 use crate::interact::fade;
-use crate::layer;
 use crate::look::{Shaped as _, Surface};
 use crate::motion::HOVER;
 use crate::theme::palette;
-use crate::typography::{FontRole, Type as _};
 
 type OnEdit = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 type OnKeep = Rc<dyn Fn(SharedString, &mut Window, &mut App) -> Result<(), SharedString> + 'static>;
@@ -157,15 +154,7 @@ fn start(
         .and_then(|before| name.rfind(before.as_ref()))
         .filter(|at| *at > 0)
         .unwrap_or(name.len());
-    let input = cx.new(|cx| {
-        let mut input = InputState::new(window, cx);
-        follow_theme(&mut input, cx);
-        input
-    });
-    input.update(cx, |input, cx| {
-        input.set_value(name.clone(), window, cx);
-        input.set_selected_range(0..end, cx);
-    });
+    let input = in_place::input(name, 0..end, window, cx);
     let events = cx.subscribe_in(
         &input,
         window,
@@ -188,25 +177,13 @@ fn start(
             window.defer(cx, move |window, cx| leave(&state, how, window, cx));
         },
     );
-    let had = window.focused(cx);
-    let focus = input.focus_handle(cx);
-    window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    let had = in_place::take_focus(&input, window, cx);
     Editing {
         input,
         had,
         refused: None,
         _events: events,
     }
-}
-
-/// Whether `key` puts text in a field.
-fn types(key: &Keystroke) -> bool {
-    !key.modifiers.control
-        && !key.modifiers.platform
-        && key
-            .key_char
-            .as_ref()
-            .is_some_and(|text| !text.chars().any(char::is_control))
 }
 
 /// What a row draws of its renaming: the field in place of its title while its name is changed,
@@ -272,29 +249,8 @@ pub(crate) fn renaming(
         return Renaming { field: None, ring };
     };
     let said = fade(part(&id, "said"), refused.is_some(), HOVER, window, cx);
-    let refused = refused.map(|why| {
-        let bubble = div()
-            .id(part(&id, "refused"))
-            .named(Role::Alert, why.clone())
-            .px(px(8.))
-            .py(px(4.))
-            .surface(Surface::new(px(6.)).fill(p.card2).line(p.fail))
-            .text_color(p.fail)
-            .ui_text()
-            .text_in(FontRole::Ui, 12.)
-            .opacity(said)
-            .child(why)
-            .test_support();
-        let under = anchored()
-            .anchor(Anchor::TopLeft)
-            .offset(point(px(-4.), px(6.)))
-            .child(bubble);
-        div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .child(deferred(under).priority(layer::TOOLTIP))
-    });
+    let refused =
+        refused.map(|why| in_place::said_under(part(&id, "refused"), why, px(4.), said, cx));
     let escape = state;
     let field = text_input(
         div().id(id.clone()).relative().w_full(),
@@ -302,19 +258,9 @@ pub(crate) fn renaming(
         "Name",
         window,
         cx,
-    )
-    // The field's clicks and keys are its own: the row is not clicked, the list's keys wait. A key
-    // that types goes on: stopped, its text would never reach the field.
-    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-    .on_click(|_, _, cx| cx.stop_propagation())
-    .on_key_down(move |event, window, cx| {
-        match event.keystroke.key.as_str() {
-            "tab" => return,
-            "escape" => leave(&escape, Leave::Escape, window, cx),
-            _ if types(&event.keystroke) => return,
-            _ => {}
-        }
-        cx.stop_propagation();
+    );
+    let field = in_place::own_keys(field, move |window, cx| {
+        leave(&escape, Leave::Escape, window, cx)
     })
     .children(ring)
     .child(div().relative().w_full().child(Input::new(&input)))
