@@ -65,7 +65,13 @@ impl Global for Overlays {}
 
 /// Called by the window's root before it draws a frame: the overlays that are open say so again.
 pub fn forget_overlays(cx: &mut App) {
-    cx.default_global::<Overlays>().0.clear();
+    // Read by the root itself, and written only when one was open: the root is then drawn again
+    // in each frame drawn while an overlay is open and in the first one after, even when what
+    // held it is gone, and is left as it is otherwise.
+    let open = cx.try_global::<Overlays>();
+    if open.is_some_and(|open| !open.0.is_empty()) {
+        cx.default_global::<Overlays>().0.clear();
+    }
 }
 
 /// An open overlay says, as it is drawn, how it is dismissed. One that is not drawn open (closed,
@@ -88,6 +94,9 @@ pub(crate) fn open_holding_overlay(
 }
 
 fn say_open(id: ElementId, dismiss: Dismiss, holds_keys: bool, cx: &mut App) {
+    // Read as well as written: GPUI draws a view again only when what it read changed, and the
+    // root, drawn again, forgets the overlay that is not said again.
+    let _ = cx.try_global::<Overlays>();
     let open = &mut cx.default_global::<Overlays>().0;
     open.retain(|known| known.id != id);
     open.push(Overlay {

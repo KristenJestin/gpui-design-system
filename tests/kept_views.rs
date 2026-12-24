@@ -14,6 +14,8 @@ use gpui_kit::{
 /// The window's root, which has nothing of the dialog but the view around it.
 struct Root {
     line: usize,
+    /// How many times it was rendered.
+    renders: usize,
     page: Entity<Page>,
 }
 
@@ -29,6 +31,7 @@ struct Dialog {
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         forget_overlays(cx);
+        self.renders += 1;
         div()
             .size_full()
             .child(format!("line {}", self.line))
@@ -67,7 +70,11 @@ fn opened(
         let page = cx.new(|_| Page {
             dialog: Some(dialog),
         });
-        Root { line: 0, page }
+        Root {
+            line: 0,
+            renders: 0,
+            page,
+        }
     });
     let page = root.read_with(cx, |root, _| root.page.clone());
     let dialog = page.read_with(cx, |page, _| page.dialog.clone().unwrap());
@@ -120,4 +127,21 @@ fn a_dialog_gone_with_its_page_lets_the_keys_go(cx: &mut TestAppContext) {
     });
     advance(cx, MODAL * 2);
     assert!(!held(cx));
+}
+
+#[gpui_kit::test]
+fn with_no_dialog_open_the_window_is_not_drawn_again_for_a_view_in_it(cx: &mut TestAppContext) {
+    let (root, page, dialog, cx) = opened(cx);
+    dialog.update(cx, |dialog, cx| {
+        dialog.open = false;
+        cx.notify();
+    });
+    advance(cx, MODAL * 2);
+    let renders = |cx: &mut VisualTestContext| root.read_with(cx, |root, _| root.renders);
+    let before = renders(cx);
+    for _ in 0..5 {
+        page.update(cx, |_, cx| cx.notify());
+        advance(cx, MODAL / 4);
+    }
+    assert_eq!(renders(cx), before, "only the page is");
 }
