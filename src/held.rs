@@ -27,7 +27,7 @@ struct Dialogs(Vec<Held>);
 impl Global for Dialogs {}
 
 /// The focus of the topmost dialog open in `window`.
-fn top(window: &Window, cx: &App) -> Option<FocusHandle> {
+pub(crate) fn top(window: &Window, cx: &App) -> Option<FocusHandle> {
     let here = window.window_handle().window_id();
     let mut dialogs = cx.try_global::<Dialogs>()?.0.iter().rev();
     dialogs

@@ -157,7 +157,7 @@ pub use scroll_area::ScrollArea;
 pub use scroll_strip::{ScrollStrip, StripHandle};
 pub use search_field::SearchField;
 pub use segmented::Segmented;
-pub use select::{Select, SelectOption, Tone};
+pub use select::{Select, SelectOpener, SelectOption, Tone};
 pub use set_here::SetHere;
 pub use skeleton::{Awaiting, Skeleton, awaiting};
 pub use slider::Slider;
@@ -207,4 +207,5 @@ pub fn init_with_typeset(identity: Identity, look: Look, typeset: Typeset, cx: &
     look::install(&look, &typeset);
     appearance::install(cx);
     held::install(cx);
+    select::install(cx);
 }

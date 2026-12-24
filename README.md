@@ -290,6 +290,29 @@ are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the cal
   Backspace in an empty field removes the last chip.
 - `MenuItem::marked(bool)` is the row the keys are on: its fill fades over `HOVER`.
 
+## A select and the keyboard
+
+`Select::new(..).track_focus(&focus)` is a stop of the Tab key, as a `Button` given one is, with
+the same ring while the keyboard is on it. Enter, Space, Down and Up open it; Escape or a choice
+close its list and leave it the keyboard. Tab in an open list closes it and goes on from the select.
+A disabled one is no stop.
+
+An application opens it from a key or an action of its own with a `SelectOpener`, which the screen
+keeps and gives to the select:
+
+```rust
+// kept by the screen: opener: SelectOpener::new()
+let category = Select::new("category", options, chosen).opened_by(&self.opener);
+
+// in the handler of the screen's "change the category" action
+self.opener.open(window, cx);
+```
+
+The keyboard is then in the list (in its search field when it has one), and once it is closed, by
+Escape, a choice or a click outside, it is back where it was before. A compact select is opened the
+same way. Nothing happens while the select is disabled, not drawn, behind a dialog or open already.
+`track_focus` is not needed for it. Bind the key in a context that leaves the text fields theirs.
+
 ## A select whose list is searched
 
 `Select::new(id, options, chosen).searchable("Search countries")` is for a list too long to look
@@ -300,7 +323,8 @@ the options, `<id>-search`, with the caret in it and nothing typed.
   "Berries" whole. The order and the groups stay; what does not match folds away over `PANEL`, a
   group's name with the last of its options, and `<id>-no-match` says when nothing does.
 - The first match is the active one: the arrows go from match to match, Enter picks, Escape clears
-  the text, then closes the list. Closed, the select has the focus again.
+  the text, then closes the list. Closed, the select has the focus again (or what had it, when a
+  `SelectOpener` opened it).
 - The list keeps the height it opened with. The select makes and keeps the text itself.
 
 `.on_add(|name, window, cx| ..)` also adds what is typed: while no option has that name (case and
