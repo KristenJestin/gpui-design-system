@@ -4,6 +4,8 @@
 //! while the pointer is on it; a failure stays until it is dismissed. A notice ([`Toast::notice`])
 //! is something told to the user, not a result: it stays eight seconds, can carry several buttons
 //! and a click on its lines, and is taken away with [`withdraw`]. Several stack, the newest on top.
+//! An application with controls along the bottom or the right of its window says how much they take
+//! with [`keep_off`], and the toasts stay off them.
 //!
 //! The shell owns the [`ToastStack`] and draws it last; any view says a result with [`toast`].
 //! A result is never a line appended under a form (a scan of the window's sources refuses it); a
@@ -28,6 +30,7 @@ use crate::interact::hoverable;
 use crate::layer;
 use crate::listing::{Item, Listing};
 use crate::look::{Shaped as _, Surface};
+use crate::motion::{Motion, PANEL};
 use crate::reveal::changing;
 use crate::space;
 use crate::theme::palette;
@@ -287,9 +290,28 @@ pub fn withdraw(key: &str, cx: &mut App) {
         .ok();
 }
 
-/// How much of the bottom and of the right of the window is taken (a bar of controls, a column):
-/// the toasts stay off it.
-pub fn keep_off(_bottom: Pixels, _right: Pixels, _cx: &mut App) {}
+/// Says how much of the bottom and of the right of the window is taken (by a bar of controls, a
+/// column of them): the toasts stay off it, and move there when it changes. Each call says the
+/// whole of it, zero where nothing is taken. A view can call it each time it is drawn: the same
+/// value costs nothing. In a window too small for both, the toast stays inside and covers what is
+/// taken.
+pub fn keep_off(bottom: Pixels, right: Pixels, cx: &mut App) {
+    // Later: a view says it while it is drawn, when a notification would be lost.
+    cx.defer(move |cx| {
+        let Some(stack) = cx.try_global::<Stack>().map(|s| s.0.clone()) else {
+            return;
+        };
+        let taken = [bottom.max(px(0.)), right.max(px(0.))];
+        stack
+            .update(cx, |stack, cx| {
+                if stack.taken != taken {
+                    stack.taken = taken;
+                    cx.notify();
+                }
+            })
+            .ok();
+    });
+}
 
 /// Whether a toast with this key is on screen.
 pub fn shown(key: &str, cx: &App) -> bool {
@@ -315,6 +337,10 @@ pub struct ToastStack {
     live: Vec<Live>,
     shown: Listing<(usize, Toast)>,
     next: usize,
+    /// What is taken at the bottom and at the right, as last said.
+    taken: [Pixels; 2],
+    /// Where the toasts are on their way there.
+    off: [Motion; 2],
 }
 
 impl ToastStack {
@@ -327,6 +353,8 @@ impl ToastStack {
             live: Vec::new(),
             shown: Listing::default(),
             next: 0,
+            taken: [px(0.); 2],
+            off: [Motion::settled(0.); 2],
         }
     }
 
@@ -606,6 +634,21 @@ impl Render for ToastStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
+        // With no toast on screen there is nothing to move: the next one comes at its place.
+        let empty = self.shown.rows().next().is_none();
+        let off: [Pixels; 2] = std::array::from_fn(|side| {
+            let target = f32::from(self.taken[side]);
+            let motion = &mut self.off[side];
+            if motion.target() != target {
+                motion.animate(target, PANEL, now, reduce || empty);
+            }
+            if motion.is_running(now) {
+                window.request_animation_frame();
+            } else {
+                motion.settle(now);
+            }
+            px(motion.value(now))
+        });
         // Newest on top: the column is drawn from the newest down to the oldest.
         self.shown.sync(
             self.live
@@ -639,6 +682,11 @@ impl Render for ToastStack {
             })
             .collect();
         let viewport = window.viewport_size();
+        // What is taken gives way before a toast goes out of the window: at the right down to
+        // the room a toast and its two margins leave, at the bottom as the spacer shrinks.
+        let right = off[1]
+            .min(viewport.width - px(WIDTH + 2. * EDGE))
+            .max(px(0.));
         deferred(
             anchored().position(point(px(0.), px(0.))).child(
                 div()
@@ -648,17 +696,20 @@ impl Render for ToastStack {
                     .flex_col()
                     .justify_end()
                     .items_end()
-                    .pr(px(EDGE))
+                    .pt(px(EDGE))
+                    .pr(px(EDGE) + right)
                     .pb(px(EDGE))
                     .child(
                         div()
                             .id(OVER_DIALOGS)
                             .w(px(WIDTH))
+                            .flex_none()
                             .flex()
                             .flex_col()
                             .gap(px(GAP))
                             .children(cards),
-                    ),
+                    )
+                    .child(div().h(off[0]).min_h_0()),
             ),
         )
         .priority(layer::TOAST)
