@@ -50,6 +50,7 @@ impl TreeNode {
 }
 
 pub(crate) type Node = dyn Fn(usize) -> TreeNode;
+type Turn = dyn Fn(&mut Window, &mut App);
 
 /// What a row takes from the tree it is drawn in, whatever it is wrapped in.
 pub(crate) struct InTree {
@@ -58,7 +59,7 @@ pub(crate) struct InTree {
     /// client reads them.
     pub set: Option<(usize, usize)>,
     /// Asks to unfold it, or to fold it.
-    pub turn: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub turn: Rc<Turn>,
 }
 
 thread_local! {
