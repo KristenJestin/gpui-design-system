@@ -303,6 +303,24 @@ the options, `<id>-search`, with the caret in it and nothing typed.
   the text, then closes the list. Closed, the select has the focus again.
 - The list keeps the height it opened with. The select makes and keeps the text itself.
 
+`.on_add(|name, window, cx| ..)` also adds what is typed: while no option has that name (case and
+accents aside), a last line `Add “…”` tells the application the text, trimmed. `Err` is a sentence
+shown there. `.mixed("Mixed")` says that several things are chosen and disagree: the field shows
+the word, no option is checked, and any one picked is reported.
+
+## A name changed in place
+
+`ListRow::rename` and `TreeRow::rename` take a `Rename::new(editing, on_edit, on_keep)`: two
+clicks or F2 ask to rename (`KeyList::on_rename` for a list that has the focus), and the title
+becomes a field at its place, selected, or up to a part (`.select_before(".jpg")`). Enter and
+leaving keep, Escape gives up, an `Err` of `on_keep` is said under the field, which stays.
+
+## A text with no room
+
+`CutText::new(id, text)` cuts the middle of a text (`.keep("_08")` cuts before an end that stays),
+never inside a grapheme, and says it whole in a tooltip. `.two_lines()` breaks it at `_ - . /` or
+a space first.
+
 ## Quoting a passage: a floating action, a quote chip and a quote block
 
 `FloatingAction::new(id, label).leading(Icon).at(Option<Point>).on_click(f)` is a button that
