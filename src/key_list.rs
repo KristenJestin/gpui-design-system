@@ -17,12 +17,20 @@
 //! changes, what is in sight stays in sight and glides to its new place over [`PANEL`], and what
 //! comes fades in.
 //!
+//! A field over the list moves it too, the keyboard staying in the field: the screen keeps a
+//! [`ListKeys`], which the list takes ([`moved_by`](KeyList::moved_by)) and the field too
+//! ([`SearchField::moves`](crate::SearchField::moves)). Up, Down, Page Up and Page Down then do in
+//! the field what they do on the list, and the chosen row has its ring while the field has the
+//! caret: the list's own handling of them, not a second one.
+//!
 //! Its parts, for a test: the list `<id>`, its [`ScrollArea`] `<id>-area`, the ring around the chosen
 //! row `<id>-ring-<n>` and around the list `<id>-ring`, each drawn only while it shows, the heading
 //! of a group `<id>-heading-<n>`; how far a row of a long list has faded in is `<id>-in-<n>`, for
 //! [`seen`](crate::seen).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -48,6 +56,8 @@ use crate::through::Through;
 use crate::typography::{FontRole, Type as _, room};
 
 type OnChoose = Box<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
+/// What a key, with those held, does to the choice of a list.
+type Step = dyn Fn(&str, Modifiers, &mut Window, &mut App);
 type OnRename = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 type BuildRow = Box<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 type BuildHeading = Box<dyn Fn(usize, &mut Window, &mut App) -> GroupHeading>;
@@ -59,6 +69,48 @@ const HEADING: Pixels = px(32.);
 /// is there already, and its ring fades in.
 const AROUND: usize = 2;
 
+/// What a field over a [`KeyList`] moves it with, the keyboard staying in the field. The screen
+/// keeps one, as it keeps the list's scroll, and gives it to both on every frame:
+/// [`KeyList::moved_by`] and [`SearchField::moves`](crate::SearchField::moves).
+#[derive(Clone, Default)]
+pub struct ListKeys(Rc<RefCell<Joined>>);
+
+#[derive(Default)]
+struct Joined {
+    /// The keys of the list last drawn, which are gone with it.
+    list: Option<Weak<Step>>,
+    field: Option<FocusHandle>,
+}
+
+impl ListKeys {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The field drawn with it, which `focus` is on.
+    pub(crate) fn field(&self, focus: FocusHandle) {
+        self.0.borrow_mut().field = Some(focus);
+    }
+
+    /// Whether the caret is in that field.
+    fn typing(&self, window: &Window) -> bool {
+        let joined = self.0.borrow();
+        joined
+            .field
+            .as_ref()
+            .is_some_and(|field| field.is_focused(window))
+    }
+
+    /// `key`, pressed in the field: the list does with it what it does with its own, and keeps it.
+    /// With no list to move, it goes on to what the field does with it.
+    pub(crate) fn press(&self, key: &str, window: &mut Window, cx: &mut App) {
+        let step = self.0.borrow().list.as_ref().and_then(Weak::upgrade);
+        if let Some(step) = step {
+            step(key, Modifiers::none(), window, cx);
+        }
+    }
+}
+
 /// A list whose chosen row the keys move. Build it on every frame.
 #[derive(IntoElement)]
 pub struct KeyList {
@@ -67,6 +119,7 @@ pub struct KeyList {
     scroll: ScrollHandle,
     max_height: Option<Pixels>,
     focus: Option<FocusHandle>,
+    keys: Option<ListKeys>,
     chosen: Option<usize>,
     rows: Vec<(Option<(ElementId, Placement)>, AnyElement)>,
     uniform: Option<Uniform>,
@@ -179,6 +232,7 @@ impl KeyList {
             scroll: scroll.clone(),
             max_height: max_height.into(),
             focus: None,
+            keys: None,
             chosen: None,
             rows: Vec::new(),
             uniform: None,
@@ -193,6 +247,14 @@ impl KeyList {
     /// The list is what `focus` is on: the screen puts the keyboard on it with it.
     pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
         self.focus = Some(focus.clone());
+        self
+    }
+
+    /// The list is also moved from the field that takes `keys`
+    /// ([`SearchField::moves`](crate::SearchField::moves)): Up, Down, Page Up and Page Down there
+    /// ask for a row as they do here, while Left, Right, Home and End stay the text's.
+    pub fn moved_by(mut self, keys: &ListKeys) -> Self {
+        self.keys = Some(keys.clone());
         self
     }
 
@@ -336,6 +398,8 @@ struct Kept {
     /// The column up and down keep, past a line too short for it, and the row they left the
     /// choice on.
     column: Option<(usize, usize)>,
+    /// What [`ListKeys`] reaches, kept as long as the list is drawn.
+    step: Option<Rc<Step>>,
 }
 
 type Places = HashMap<ElementId, Bounds<Pixels>>;
@@ -602,6 +666,7 @@ impl RenderOnce for KeyList {
             old: Places::new(),
             drawn: Places::new(),
             column: None,
+            step: None,
         });
         let scroll = self.scroll;
         let again = kept.update(cx, |kept, _| {
@@ -679,6 +744,12 @@ impl RenderOnce for KeyList {
                     .test_support()
             })
         };
+        // Keys that come from a field move the chosen row, which is marked however the caret got
+        // there, as the option a searched select is on.
+        let typing =
+            self.on_choose.is_some() && self.keys.as_ref().is_some_and(|keys| keys.typing(window));
+        let from_field = fade(part(&self.id, "field-ring"), typing, HOVER, window, cx);
+        let on_row = ring.max(from_field);
         // A row that stays, with the ring when it is the chosen one.
         let framed = |n: Option<usize>, row: AnyElement, window: &mut Window, cx: &mut App| {
             let mark = n.and_then(|n| {
@@ -686,8 +757,8 @@ impl RenderOnce for KeyList {
                 // The ring goes with the row, whose index may change.
                 let state = part(&self.id, &format!("chosen-{}", key(n)));
                 let on = fade(state, chosen == Some(n), HOVER, window, cx);
-                seen::note(&id, ring * on);
-                around(id, ring * on)
+                seen::note(&id, on_row * on);
+                around(id, on_row * on)
             });
             div()
                 .relative()
@@ -811,8 +882,54 @@ impl RenderOnce for KeyList {
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
         let (on_choose, on_rename) = (self.on_choose, self.on_rename);
-        if (on_choose.is_some() || on_rename.is_some()) && count > 0 {
+        // One handling of the keys that move the choice, whether they are pressed on the list or
+        // in the field over it.
+        let step = on_choose.filter(|_| count > 0).map(|on_choose| {
             let (scroll, modified) = (scroll.clone(), self.modified);
+            // Weak: the list keeps this itself.
+            let kept = kept.downgrade();
+            Rc::new(
+                move |key: &str, held: Modifiers, window: &mut Window, cx: &mut App| {
+                    let last = count - 1;
+                    let mut kept_column = None;
+                    let to = match (key, chosen) {
+                        ("up" | "down" | "pageup" | "pagedown", Some(at)) => {
+                            let (line, own) = lines.of(at);
+                            let column = kept
+                                .upgrade()
+                                .and_then(|kept| kept.read(cx).column)
+                                .filter(|(row, _)| *row == at)
+                                .map_or(own, |(_, column)| column);
+                            let line = match key {
+                                "up" => line.saturating_sub(1),
+                                "down" => (line + 1).min(lines.count() - 1),
+                                _ => page(&scroll, &lines, line, key == "pageup"),
+                            };
+                            let to = lines.row(line, column);
+                            kept_column = Some((to, column));
+                            to
+                        }
+                        ("left", _) if tiled => chosen.map_or(last, |at| at.saturating_sub(1)),
+                        ("right", _) if tiled => chosen.map_or(0, |at| (at + 1).min(last)),
+                        ("up", None) | ("end", _) => last,
+                        ("down" | "pageup" | "pagedown", None) | ("home", _) => 0,
+                        _ => return,
+                    };
+                    kept.update(cx, |kept, _| kept.column = kept_column).ok();
+                    // The key is the list's, also at an end of it: the page behind stays put.
+                    cx.stop_propagation();
+                    if modified || chosen != Some(to) {
+                        on_choose(to, held, window, cx);
+                    }
+                },
+            ) as Rc<Step>
+        });
+        if let Some(keys) = &self.keys {
+            keys.0.borrow_mut().list = step.as_ref().map(Rc::downgrade);
+            kept.update(cx, |kept, _| kept.step = step.clone());
+        }
+        if (step.is_some() || on_rename.is_some()) && count > 0 {
+            let modified = self.modified;
             list = list.on_key_down(move |event, window, cx| {
                 let held = event.keystroke.modifiers;
                 if let Some(rename) = &on_rename
@@ -824,7 +941,7 @@ impl RenderOnce for KeyList {
                     rename(at, window, cx);
                     return;
                 }
-                let Some(on_choose) = &on_choose else {
+                let Some(step) = &step else {
                     return;
                 };
                 let others = Modifiers {
@@ -835,38 +952,7 @@ impl RenderOnce for KeyList {
                 if held.modified() && !(modified && several) {
                     return;
                 }
-                let last = count - 1;
-                let key = event.keystroke.key.as_str();
-                let mut kept_column = None;
-                let to = match (key, chosen) {
-                    ("up" | "down" | "pageup" | "pagedown", Some(at)) => {
-                        let (line, own) = lines.of(at);
-                        let column = kept
-                            .read(cx)
-                            .column
-                            .filter(|(row, _)| *row == at)
-                            .map_or(own, |(_, column)| column);
-                        let line = match key {
-                            "up" => line.saturating_sub(1),
-                            "down" => (line + 1).min(lines.count() - 1),
-                            _ => page(&scroll, &lines, line, key == "pageup"),
-                        };
-                        let to = lines.row(line, column);
-                        kept_column = Some((to, column));
-                        to
-                    }
-                    ("left", _) if tiled => chosen.map_or(last, |at| at.saturating_sub(1)),
-                    ("right", _) if tiled => chosen.map_or(0, |at| (at + 1).min(last)),
-                    ("up", None) | ("end", _) => last,
-                    ("down" | "pageup" | "pagedown", None) | ("home", _) => 0,
-                    _ => return,
-                };
-                kept.update(cx, |kept, _| kept.column = kept_column);
-                // The key is the list's, also at an end of it: the page behind stays put.
-                cx.stop_propagation();
-                if modified || chosen != Some(to) {
-                    on_choose(to, held, window, cx);
-                }
+                step(&event.keystroke.key, held, window, cx);
             });
         }
         let list = list

@@ -4,12 +4,17 @@
 //! it is empty again. Escape clears the field too. Its border moves to the focus colour over
 //! [`HOVER`] as the pointer enters it or the focus does.
 //!
+//! Over a [`KeyList`](crate::KeyList) it [`moves`](SearchField::moves) the choice: Up, Down, Page
+//! Up and Page Down go to the list, and the caret stays where it is.
+//!
 //! The text is the caller's: an `InputState` it made and styled with
 //! [`follow_theme`](crate::follow_theme), as every text field of the window is.
 
 use std::sync::Arc;
 
-use gpui_kit::base::input::{Input, InputEvent, InputState};
+use gpui_kit::base::input::{
+    Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp, MoveUp,
+};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, EntityId, Focusable, InteractiveElement,
     IntoElement, ParentElement, RenderOnce, Role, SharedString, Styled, Subscription,
@@ -21,6 +26,7 @@ use crate::button::Button;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
+use crate::key_list::ListKeys;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
@@ -74,6 +80,7 @@ pub struct SearchField {
     input: Entity<InputState>,
     label: SharedString,
     placeholder: Option<SharedString>,
+    keys: Option<ListKeys>,
 }
 
 impl SearchField {
@@ -89,6 +96,7 @@ impl SearchField {
             input: input.clone(),
             label: label.into(),
             placeholder: None,
+            keys: None,
         }
     }
 
@@ -96,6 +104,14 @@ impl SearchField {
     /// changes.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Up, Down, Page Up and Page Down move the choice of the list that takes `keys`
+    /// ([`KeyList::moved_by`](crate::KeyList::moved_by)), and the keyboard stays here. Every other
+    /// key is the text's, Left, Right, Home, End and the arrows with Shift included.
+    pub fn moves(mut self, keys: &ListKeys) -> Self {
+        self.keys = Some(keys.clone());
         self
     }
 }
@@ -193,6 +209,23 @@ impl RenderOnce for SearchField {
                     input.update(cx, |input, cx| input.clean(window, cx));
                 }
             });
+        // Taken on the way down to the input, which binds them to its caret.
+        let field = match self.keys {
+            Some(keys) => {
+                keys.field(self.input.focus_handle(cx));
+                let (up, down, page) = (keys.clone(), keys.clone(), keys.clone());
+                field
+                    .capture_action(move |_: &MoveUp, window, cx| up.press("up", window, cx))
+                    .capture_action(move |_: &MoveDown, window, cx| down.press("down", window, cx))
+                    .capture_action(move |_: &MovePageUp, window, cx| {
+                        page.press("pageup", window, cx)
+                    })
+                    .capture_action(move |_: &MovePageDown, window, cx| {
+                        keys.press("pagedown", window, cx)
+                    })
+            }
+            None => field,
+        };
         let ring_id = part(&self.id, "ring");
         hoverable(field, move |d, hover| {
             let on = hover.max(ring);

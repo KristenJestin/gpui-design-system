@@ -12,12 +12,12 @@ use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, EmptyState, Field,
     FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon, KeyList,
-    LabelledLine, ListCard, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
-    ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode,
-    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
-    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
-    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
-    TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
+    LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal,
+    ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing,
+    QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
+    ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
+    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
+    Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1518,6 +1518,56 @@ fn grouped_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyE
             |n, _, _| ListRow::new(("message", n), format!("Message {n}")),
         );
     vec![list.into_any_element()]
+}
+
+fn searched_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let keys = ListKeys::new();
+    let at = page.at;
+    let list = KeyList::new("inbox", "Messages", &page.scroll, px(200.))
+        .moved_by(&keys)
+        .chosen(Some(at))
+        .on_choose({
+            let page = cx.entity().downgrade();
+            move |index, _, cx| {
+                page.update(cx, |page, cx| {
+                    page.at = index;
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .uniform_rows(
+            5,
+            px(40.),
+            |n| n.into(),
+            move |n, _, _| ListRow::new(("message", n), format!("Message {n}")).selected(at == n),
+        );
+    vec![
+        SearchField::new("find", &page.input, "Search the messages")
+            .moves(&keys)
+            .into_any_element(),
+        list.into_any_element(),
+    ]
+}
+
+#[test]
+fn a_client_is_told_the_row_the_field_moved_to_is_selected_and_the_field_keeps_the_focus() {
+    use gpui_kit::Focusable as _;
+    use gpui_kit::test::TestWindowExt as _;
+    let (client, view) = page(searched_list);
+    client.update(|window, cx| {
+        let focus = view.read(cx).input.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    client.settle();
+    client.update(|window, cx| window.press("down", cx));
+    client.settle();
+    let row = client.find(Role::ListItem, "Message 1").node;
+    assert_eq!(row.is_selected(), Some(true));
+    assert_eq!(
+        client.focused(),
+        (Role::TextInput, "Search the messages".to_owned())
+    );
 }
 
 #[test]

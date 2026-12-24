@@ -15,17 +15,18 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourPicker, Corners,
     CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
-    Identity, KeyList, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField, Piece,
-    Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea,
-    ScrollStrip, Segmented, Select, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split,
-    SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText,
-    TreeRow, Type, Typeset, carrying, enter, follow_theme, icon, meta, palette, presence,
-    section_label, selectable, text_input, tree_children, typography,
+    Identity, KeyList, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField,
+    Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
+    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOption, SetHere, Shadow, Side,
+    Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField,
+    TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta,
+    palette, presence, section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -178,6 +179,8 @@ struct Gallery {
     letters: usize,
     letter: usize,
     letters_at: ScrollHandle,
+    letters_keys: ListKeys,
+    letters_search: Entity<InputState>,
     /// The photographs by month: as tiles or as rows, those chosen, the one the keys are on, the
     /// one a range starts from and where they are scrolled.
     tiles: bool,
@@ -430,6 +433,12 @@ impl Gallery {
             follow_theme(&mut input, cx);
             input
         });
+        let letters_search = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            follow_theme(&mut input, cx);
+            input
+        });
+        cx.observe(&letters_search, |_, _, cx| cx.notify()).detach();
         if menu {
             let focus = picker_input.focus_handle(cx);
             window.focus(&focus, cx);
@@ -460,6 +469,8 @@ impl Gallery {
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
+            letters_keys: ListKeys::new(),
+            letters_search,
             tiles: true,
             photos: HashSet::from([1]),
             photo: 1,
@@ -1425,23 +1436,43 @@ impl Render for Gallery {
                     .selected(n == self.message)
             }));
         // A letter keeps its number, which is its key: those that come above leave it in place.
+        // The field over them moves the choice among those that match what is typed.
+        let query = self.letters_search.read(cx).value();
+        let found: Rc<Vec<usize>> = Rc::new(
+            (0..self.letters)
+                .filter(|n| {
+                    let name = format!("Letter {}", self.letters - n);
+                    fuzzy::find(&query, &name, "").is_some()
+                })
+                .collect(),
+        );
         let (this, count, chosen) = (cx.entity().downgrade(), self.letters, self.letter);
         let clicked = this.clone();
+        let search = SearchField::new("g-letters-search", &self.letters_search, "Search letters")
+            .placeholder("Search the letters")
+            .moves(&self.letters_keys);
         let letters = KeyList::new("g-letters", "Letters", &self.letters_at, px(150.))
-            .chosen(Some(chosen))
-            .on_choose(move |index, _, cx| {
-                this.update(cx, |gallery, cx| {
-                    gallery.letter = index;
-                    cx.notify();
-                })
-                .ok();
+            .moved_by(&self.letters_keys)
+            .chosen(found.iter().position(|n| *n == chosen))
+            .on_choose({
+                let found = found.clone();
+                move |index, _, cx| {
+                    this.update(cx, |gallery, cx| {
+                        gallery.letter = found[index];
+                        cx.notify();
+                    })
+                    .ok();
+                }
             })
             .uniform_rows(
-                count,
+                found.len(),
                 px(36.),
-                move |n| (count - n).into(),
+                {
+                    let found = found.clone();
+                    move |n| (count - found[n]).into()
+                },
                 move |n, _, _| {
-                    let clicked = clicked.clone();
+                    let (clicked, n) = (clicked.clone(), found[n]);
                     ListRow::new(("g-letter", count - n), format!("Letter {}", count - n))
                         .selected(n == chosen)
                         .on_click(move |_, _, cx| {
@@ -1466,6 +1497,7 @@ impl Render for Gallery {
             .w(px(420.))
             .child(documents)
             .child(messages)
+            .child(search)
             .child(letters)
             .child(div().flex().child(more_letters))
             .child(photographs)

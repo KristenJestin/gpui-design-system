@@ -651,6 +651,37 @@ let list = if tiles { list.tiles(px(150.), px(4.)) } else { list };
   and draws them so; `.chosen(..)` stays the one the keys are on, which has the ring. A click is the
   row's own, whose event says the same (`event.modifiers()`).
 
+### Moved from a field over it
+
+A search over a long list keeps the caret in the field while the arrows go through what it found.
+The screen keeps a `ListKeys`, as it keeps the list's scroll, and gives it to both:
+
+```rust
+let field = SearchField::new("search", &self.input, "Search the letters").moves(&self.keys);
+let list = KeyList::new("letters", "Letters", &self.scroll, px(400.))
+    .moved_by(&self.keys)
+    .chosen(chosen)                                 // its place among what matches, or none
+    .on_choose(f)
+    .uniform_rows(found.len(), px(36.), key, row);
+```
+
+- **Up, Down, Page Up and Page Down** in the field ask for a row as they do on the list, rows,
+  tiles and groups alike: the column is kept, the headings crossed, a page is the last measured
+  view. A choice that is not in the list is taken as none: Down takes the first, Up the last.
+- **Every other key is the text's**: Left, Right, Home and End, also over tiles, and the arrows
+  with Shift or Ctrl. A list where several may be chosen is told of none held. Enter and what is
+  typed are the application's, as on any field: the kit filters nothing.
+- **The ring stands around the chosen row while the field has the caret**, however it got there, as
+  a searched `Select` marks the option its arrows are on. With none chosen there is none: the field's
+  own border says where the keys are. The chosen row is brought into sight, a key held repeats.
+- **To a screen reader** the focus stays on the field and the chosen row says it is selected, as
+  an option of a searched `Select` does. A row the application builds says it itself (`ListRow`
+  does).
+- A list that is no longer drawn, or that has no row or no `.on_choose(..)`, leaves the keys to the
+  field.
+- It is one value for one list and one field, and not the list being told of the field, so that a
+  field and a list in two places of a screen share it without either knowing the other.
+
 ## Carried from one list to another
 
 What a row stands for is taken from it with `Carry` and dropped on a `CarryPlace`: photographs on an
