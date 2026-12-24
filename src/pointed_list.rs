@@ -55,7 +55,7 @@ use crate::listing::{Item, Listing, Placement};
 use crate::look::{Shaped as _, Surface, look};
 use crate::menu::{MENU_HINT, Menu, opens_menu};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
-use crate::popover::Toggle;
+use crate::popover::{Shape, Toggle};
 use crate::reveal::presence;
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
@@ -162,6 +162,8 @@ struct Open {
     /// The list's own focus, and the trigger's.
     focus: FocusHandle,
     trigger_focus: FocusHandle,
+    /// The size of a split button that is the trigger.
+    shape: Shape,
     /// What had the keyboard as it opened.
     before: Option<FocusHandle>,
     /// The row the keys are on, and the one the owner was last told.
@@ -203,6 +205,7 @@ impl Open {
             trigger: Rc::default(),
             focus: cx.focus_handle(),
             trigger_focus: cx.focus_handle(),
+            shape: Shape::default(),
             before: None,
             active: None,
             told: None,
@@ -603,6 +606,7 @@ impl RenderOnce for PointedList {
         let (open, focus, searched) = (s.open, s.focus.clone(), s.searched);
         let (active, scroll, tall) = (s.active.clone(), s.scroll.clone(), s.tall);
         let (trigger, trigger_focus) = (s.trigger.clone(), s.trigger_focus.clone());
+        let shape = s.shape.clone();
         let rows: Vec<(PointedRow, Placement)> = s
             .rows
             .rows()
@@ -622,7 +626,8 @@ impl RenderOnce for PointedList {
                 }
             },
             trigger_focus,
-        );
+        )
+        .measuring(shape.clone());
         let at = trigger.clone();
         let root = div()
             .id(part(&id, "root"))
@@ -641,7 +646,8 @@ impl RenderOnce for PointedList {
 
         let at = trigger.get();
         let viewport = window.viewport_size();
-        let width = self.width.min(viewport.width - px(16.));
+        let width = self.width.max(shape.get().width);
+        let width = width.min(viewport.width - px(16.));
         // Against the window's right edge, it lines up with the trigger's right edge.
         let align = match self.align {
             Align::Start if at.left() + width > viewport.width && at.right() >= width => Align::End,
