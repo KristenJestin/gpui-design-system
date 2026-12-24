@@ -580,6 +580,7 @@ impl MarkdownField {
 
     /// Puts the caret at `spot`, what is selected going on to it with `select`.
     fn put(&mut self, spot: Spot, select: bool, cx: &mut Context<Self>) {
+        self.compose_ends(cx);
         let caret = self.text.written(spot);
         let anchor = if select { self.text.anchor } else { caret };
         self.select(anchor, caret, cx);
@@ -743,6 +744,8 @@ impl MarkdownField {
     }
 
     fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // It may put another text in place, which is the one pressed.
+        self.compose_ends(cx);
         let Some(spot) = self.at_point(event.position) else {
             return;
         };
@@ -815,7 +818,6 @@ impl MarkdownField {
         let mac = cfg!(target_os = "macos");
         let (select, command) = (keys.shift, keys.secondary(cx));
         let word = if mac { keys.alt } else { keys.control };
-        let spot = self.spot();
         let key = match event.keystroke.key.as_str() {
             // A Mac's keys for the ends of a line and of the text.
             "left" if mac && command => "home",
@@ -826,6 +828,17 @@ impl MarkdownField {
         };
         let command =
             command || matches!((key, event.keystroke.key.as_str()), ("c" | "v", "insert"));
+        if command
+            || matches!(key, "left" | "right" | "up" | "down" | "home" | "end")
+            || matches!(
+                key,
+                "pageup" | "pagedown" | "backspace" | "delete" | "enter" | "escape"
+            )
+        {
+            // It may put another text in place, which is the one the key is for.
+            self.compose_ends(cx);
+        }
+        let spot = self.spot();
         let pressed = event.keystroke.key.as_str();
         let whole = command && matches!(pressed, "home" | "end")
             || mac && command && matches!(pressed, "up" | "down");

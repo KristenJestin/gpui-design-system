@@ -355,6 +355,38 @@ fn a_composition_is_one_change_and_an_outside_text_waits_for_it(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn a_composition_given_up_by_a_key_or_a_press_is_followed_by_the_text_that_waited(
+    cx: &mut TestAppContext,
+) {
+    let (field, _, cx) = field("Caf\n\nThe second one\n", cx);
+    let compose = |words: &'static str, cx: &mut VisualTestContext| {
+        field.update_in(cx, |field, window, cx| {
+            use gpui_kit::EntityInputHandler as _;
+            field.replace_and_mark_text_in_range(None, words, None, window, cx);
+        });
+        frame(cx);
+    };
+    for key in ["right", "left", "end", "ctrl-end", "backspace", "enter", ""] {
+        field.update(cx, |field, cx| {
+            field.set_text("Caf\n\nThe second one\n", cx)
+        });
+        frame(cx);
+        click_after(1, cx);
+        compose("´", cx);
+        field.update(cx, |field, cx| field.set_text("A\n", cx));
+        compose("", cx);
+        match key {
+            "" => click_after(0, cx),
+            key => press(key, cx),
+        }
+        frame(cx);
+        typed("x", cx);
+        let text = text(&field, cx);
+        assert!(text.len() <= 5 && text.contains('x'), "{key:?}: {text:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn a_double_click_takes_the_word_under_it_whatever_the_caret_left(cx: &mut TestAppContext) {
     let (field, _, cx) = field("One\n\nTwo three\n\nFour\n", cx);
     click_after(0, cx);
@@ -498,9 +530,31 @@ fn a_link_drawn_whole_opens_and_the_caret_goes_past_it(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_key_in_a_long_text_costs_less_than_a_frame(cx: &mut TestAppContext) {
     let line = "Two **words** of a [passage](https://a.test) of it.";
-    let long: String = (0..2_000).map(|_| format!("{line}\n\n")).collect();
-    assert!(long.len() > 100_000);
-    let (field, _, cx) = field(&long, cx);
+    let paragraphs: String = (0..2_000).map(|_| format!("{line}\n\n")).collect();
+    let items: String = (0..2_000).map(|_| format!("- {line}\n")).collect();
+    let refers = format!("{paragraphs}[one]: https://a.test\n");
+    let mut over = Vec::new();
+    for (what, long) in [
+        ("paragraphs", paragraphs),
+        ("one list", items),
+        ("a definition", refers),
+    ] {
+        assert!(long.len() > 100_000);
+        let (key, frame) = a_key_in(&long, cx);
+        println!("{what}: a key {key:?}, a frame {frame:?}");
+        // One block is read whole at each key, and so is all of a text with a definition, which
+        // any of its links may be of: some fifty milliseconds when they are this long.
+        let most = if what == "paragraphs" { 16 } else { 150 };
+        if !cfg!(debug_assertions) && key + frame >= Duration::from_millis(most) {
+            over.push((what, key, frame));
+        }
+    }
+    assert!(over.is_empty(), "{over:?}");
+}
+
+/// What a key and a frame take in `long`, the middle one of twenty.
+fn a_key_in(long: &str, cx: &mut TestAppContext) -> (Duration, Duration) {
+    let (field, _, cx) = field(long, cx);
     click_after(6, cx);
     let (mut keys, mut frames) = (Vec::new(), Vec::new());
     for _ in 0..20 {
@@ -513,10 +567,6 @@ fn a_key_in_a_long_text_costs_less_than_a_frame(cx: &mut TestAppContext) {
     }
     keys.sort();
     frames.sort();
-    let (key, frame) = (keys[10], frames[10]);
-    println!("a key {key:?}, a frame {frame:?}");
     assert!(text(&field, cx).contains("xxxx"));
-    if !cfg!(debug_assertions) {
-        assert!(key + frame < Duration::from_millis(16), "{key:?} {frame:?}");
-    }
+    (keys[10], frames[10])
 }
