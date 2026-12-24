@@ -275,6 +275,8 @@ ink, a remove button (the kit's icon button, tooltip "Remove <label>") that call
 `.on_remove(..)`. It unfolds sideways and fades in when it is first drawn, folds away when
 `.present(false)` (build it on every frame while it folds), and fades its hover; `.at_rest()`
 draws it whole from its first frame. It is not `Chip` (a read-only fact under a title) nor `Tag`.
+In a chip too narrow for both, the detail is cut before the label, and a cut chip says both whole
+in a tooltip.
 
 `ChipPicker::new(id, label, &input, options, chosen)` is a multi-select whose value is an ordered
 list of keys: the application keeps it and is told the new list by `.on_change(keys)`. `options`
@@ -674,7 +676,7 @@ the badge's **shape**, so it never relies on the machine's colour.
 | `Online` | a filled green dot | the machine's colour |
 | `Offline` | a hollow ring | greyed |
 | `Update` | an amber dot with an up arrow | the machine's colour |
-| `Unknown` | a dashed ring | the machine's colour, a little faded |
+| `Unknown` | a dashed ring | the machine's colour, a little faded; darkened or lightened when faded it would not reach 3:1 with what is behind it |
 
 - `.size(MarkSize::Large | Medium | Small)`: 16, 14 or 12 px (a heading, a row, a line of small
   text). The badge is 0.58 of the icon's side and hangs out of its box by 0.24 of it, right and
