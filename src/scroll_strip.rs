@@ -99,6 +99,8 @@ struct Glide {
     request: Option<u64>,
     running: bool,
     motion: Option<Motion>,
+    /// Whether the motion was still under way in the frame before.
+    moving: bool,
     from: Pixels,
     /// Where it last put the strip: anywhere else, the user scrolled.
     at: Pixels,
@@ -134,6 +136,7 @@ impl RenderOnce for ScrollStrip {
                     request: Some(request),
                     running: true,
                     motion: Some(motion),
+                    moving: false,
                     from: here,
                     at: here,
                     to: None,
@@ -149,9 +152,12 @@ impl RenderOnce for ScrollStrip {
                     glide.at = glide.from + (to - glide.from) * motion.value(now);
                     scroll.set_offset(point(glide.at, scroll.offset().y));
                 }
-                // It ends once a layout made since says the same place twice: a tile that
-                // unfolds moves its own end.
-                glide.running = motion.is_running(now) || glide.frames < 3 || glide.to != to;
+                // It ends once a layout made since the motion ended says the same place twice: a
+                // tile that unfolds moves its own end, and the first frame after the motion still
+                // reads the layout of the one before.
+                let moving = motion.is_running(now);
+                glide.running = moving || glide.moving || glide.frames < 3 || glide.to != to;
+                glide.moving = moving;
                 glide.to = to;
             }
             if glide.running {
