@@ -18,11 +18,12 @@ use std::path::PathBuf;
 use gpui_design_system::look::Role;
 use gpui_design_system::{
     Align, Badge, Button, Card, ChipOption, ChipPicker, ColourPicker, Corners, DotKind, Drawer,
-    Field, Fold, FontRole, Fonts, Icon, Icons, Identity, ListRow, Look, MachineMark, MachineState,
-    MarkSize, NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode,
-    RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere, Shadow, Side, Sizes, StripHandle,
-    Swatch, Swatches, Tag, Token, TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, enter,
-    follow_theme, icon, meta, palette, section_label, text_input, tree_children, typography,
+    EmptyState, Field, Fold, FontRole, Fonts, Icon, Icons, Identity, KeyList, ListRow, Look,
+    MachineMark, MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing,
+    PulsingLabel, QrCode, RemovableChip, ScrollArea, ScrollStrip, Segmented, SetHere, Shadow, Side,
+    Sizes, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText,
+    TreeRow, Type, Typeset, enter, follow_theme, icon, meta, palette, section_label, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -63,7 +64,7 @@ fn main() {
                 cx,
             );
         }
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let bounds = Bounds::centered(None, size(px(1720.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Maximized(bounds)),
             ..Default::default()
@@ -155,7 +156,24 @@ struct Gallery {
     /// The span chosen, if any, and the delay of the number field.
     span: Option<usize>,
     delay: f64,
+    /// The documents open in the tabs, and the one shown.
+    documents: Vec<(&'static str, &'static str)>,
+    document: usize,
+    /// The message chosen in the list the keys move, and where it is scrolled.
+    message: usize,
+    messages: ScrollHandle,
 }
+
+/// The tabs: the first is never closed.
+const DOCUMENTS: [(&str, &str); 4] = [
+    ("home", "Home"),
+    ("letter", "Letter to the landlord"),
+    (
+        "minutes",
+        "Minutes of the meeting held on the first Monday of the month",
+    ),
+    ("notes", "Notes"),
+];
 
 /// What the chip picker offers: a key, a label and the line under it.
 const SERVICES: [(&str, &str); 5] = [
@@ -397,6 +415,10 @@ impl Gallery {
             strip: StripHandle::default(),
             span: None,
             delay: 200.,
+            documents: DOCUMENTS.to_vec(),
+            document: 1,
+            message: 1,
+            messages: ScrollHandle::new(),
             thinking,
             open_fold,
             shut_fold,
@@ -1049,6 +1071,61 @@ impl Render for Gallery {
             .size(px(192.)),
         );
 
+        let (chosen, closed) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let mut documents = Tabs::new("g-tabs", "Documents", self.document)
+            .on_choose(move |index, _, cx| {
+                chosen
+                    .update(cx, |gallery, cx| {
+                        gallery.document = index;
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .on_close(move |index, _, cx| {
+                closed
+                    .update(cx, |gallery, cx| {
+                        gallery.documents.remove(index);
+                        if index < gallery.document || gallery.document >= gallery.documents.len() {
+                            gallery.document = gallery.document.saturating_sub(1);
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+            });
+        for (key, name) in &self.documents {
+            documents = documents.tab(*key, *name);
+            if *key != "home" {
+                documents = documents.icon(Icon::File).closable();
+            }
+        }
+        let this = cx.entity().downgrade();
+        let messages = KeyList::new("g-messages", "Messages", &self.messages, px(150.))
+            .chosen(Some(self.message))
+            .on_choose(move |index, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.message = index;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .children((0..8).map(|n| {
+                ListRow::new(("g-message", n), format!("Message {}", n + 1))
+                    .selected(n == self.message)
+            }));
+        let tabs_and_lists = panel("Tabs, keys, nothing", cx)
+            .w(px(420.))
+            .child(documents)
+            .child(messages)
+            .child(
+                div().h(px(260.)).child(
+                    EmptyState::new("g-empty", Icon::File, "No document yet")
+                        .line("Write one, or bring one from a folder.")
+                        .line("What you write is saved as you go.")
+                        .action(Button::primary("g-empty-new", "New document"))
+                        .action(Button::secondary("g-empty-open", "Open a folder")),
+                ),
+            );
+
         div()
             .size_full()
             .relative()
@@ -1105,7 +1182,8 @@ impl Render for Gallery {
                             .child(approval)
                             .child(diff)
                             .child(folds),
-                    ),
+                    )
+                    .child(tabs_and_lists),
             )
             .child(self.drawer.clone())
     }

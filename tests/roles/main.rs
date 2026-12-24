@@ -10,13 +10,14 @@ use std::time::Duration;
 use client::Client;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
-    ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, Field, FilterChip,
-    FilterChips, FlatRow, FooterAction, Group, Icon, LabelledLine, ListCard, ListRow, MachineMark,
-    MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece,
-    Popover, Progress, ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
-    ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
-    SetHere, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, text_input,
+    ColourPicker, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown, EmptyState, Field,
+    FilterChip, FilterChips, FlatRow, FooterAction, Group, Icon, KeyList, LabelledLine, ListCard,
+    ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
+    ModelPicker, NumberField, Piece, Popover, Progress, ProgressRing, QrCode, QuoteBlock,
+    QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField,
+    Section, Segmented, Select, SelectOption, SetHere, StripHandle, Subpage, Summary, Swatch,
+    Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeRow,
+    Unfolding, follow_theme, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1456,4 +1457,40 @@ fn a_choice_with_none_chosen_says_so_and_a_ring_says_its_share() {
     assert_eq!(copy.node.numeric_value(), Some(25.));
     let wait = client.find(Role::ProgressIndicator, "Waiting");
     assert_eq!(wait.node.numeric_value(), None);
+}
+
+// ── Tabs that close, a list the keys move, a page with nothing ─────────────────────────────────
+
+fn closing(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        Tabs::new("docs", "Documents", 0)
+            .tab("home", "Home")
+            .tab("letter", "Letter")
+            .closable()
+            .on_close(tell!(cx, |_page, at| format!("close {at}")))
+            .into_any_element(),
+        KeyList::new("inbox", "Messages", &page.scroll, px(200.))
+            .child(ListRow::new("hello", "Hello"))
+            .into_any_element(),
+        div()
+            .h(px(300.))
+            .child(EmptyState::new("empty", Icon::File, "No draft").line("Write one."))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn the_cross_of_a_tab_is_a_button_a_client_presses() {
+    let (client, view) = page(closing);
+    assert!(client.try_find(Role::Button, "Close Home").is_none());
+    client.click(Role::Button, "Close Letter");
+    assert_eq!(told(&client, &view), ["close 1"]);
+}
+
+#[test]
+fn a_key_list_is_a_named_list_and_an_empty_state_a_named_group() {
+    let (client, _) = page(closing);
+    client.find(Role::List, "Messages");
+    client.find(Role::Group, "No draft");
+    client.find(Role::Label, "Write one.");
 }

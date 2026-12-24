@@ -543,6 +543,37 @@ the badge's **shape**, so it never relies on the machine's colour.
 - A test finds the mark as `<id>`, its icon `<id>-icon`, its badge `<id>-badge`, the cut-out
   `<id>-cutout` and the shape drawn `<id>-here`, `-online`, `-offline`, `-update` or `-unknown`.
 
+## Tabs that open and close
+
+`Tabs::new(id, label, chosen).tab(key, name)` switches what is shown; `.counted(key, name, count)`
+says how many it lists. A tab may have an icon (`.icon(Icon::File)`, after the tab it is for) and
+a cross (`.closable()`, likewise); one without is never closed. `.on_choose(f)` is told the index
+clicked or reached by a key, `.on_close(f)` the index the cross (`<id>-<key>-close`, "Close
+<name>"), the middle button or Delete asks to close. The application removes the tab and says which
+one is chosen next; the marker slides to it.
+
+- A tab that comes grows in and fades in, one that goes shrinks out, over `PANEL`.
+- A name wider than 180 px is cut with an ellipsis and said whole in a tooltip.
+- Tabs never shrink: without the room they scroll sideways, the chosen one brought into sight.
+- The tabs are one stop of the Tab key: the arrows go round them, Home and End the first and the
+  last, Delete closes the chosen one, and the focus stays on the tabs.
+
+## A list the keys move
+
+`KeyList::new(id, label, &scroll, max_height).chosen(Some(n)).on_choose(f).children(rows)` is a
+column of rows (`ListRow`s, the chosen one `.selected(true)`) that is one stop of the Tab key. The
+up and down arrows move the choice, Page Up and Page Down by a view, Home and End to the first and
+last. While the keyboard is on it a ring stands around the chosen row, or around the list while
+none is chosen. It scrolls past `max_height` as a `ScrollArea`, the chosen row brought into sight.
+Rows of a `Listing` are given with `.item(id, placement, row)`.
+
+## A page with nothing to show
+
+`EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
+up to two lines and up to two buttons in the middle of the room it is given (give it a size). In a
+room too small it starts at the top and scrolls. `EmptyLine` stays for the one line of an empty
+list inside a page.
+
 ## A choice that may have none
 
 `Segmented::optional(id, label, options, chosen)` is a choice among any number of words where none
@@ -619,7 +650,9 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
-| `Tabs` | tab list, tab | selected |
+| `Tabs` | tab list, tab, the cross a button | selected |
+| `KeyList` | list | |
+| `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |

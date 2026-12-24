@@ -6,22 +6,42 @@
 //! fades in when it appears and out when it goes (an empty count is no count), the tab widening and
 //! narrowing with it, and its number fades in again when it changes.
 //!
+//! A tab may have an icon ([`Tabs::icon`]) and a cross that closes it ([`Tabs::closable`]). The
+//! cross, the middle button and the Delete key ask [`Tabs::on_close`]: the application closes the
+//! tab and says which one is chosen next. A tab that comes grows in, one that goes shrinks out
+//! (over [`PANEL`]) and the marker slides with them. A name wider than 180 px is cut and said
+//! whole in a tooltip. Tabs never shrink: without the room they scroll sideways, the chosen
+//! one brought into sight.
+//!
+//! The tabs are one stop of the Tab key: the arrows choose the one before or after, round the
+//! ends, Home and End the first and the last, Delete closes the chosen one, and the focus stays on
+//! the tabs, on the one chosen next. A press leaves the focus where it was.
+//!
 //! [`Segmented`]: crate::Segmented
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Font, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, div,
-    px,
+    AnyElement, App, ElementId, FocusHandle, Font, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, TextRun, Window, canvas, div, point, px,
 };
 
 use crate::a11y::Says as _;
+use crate::button::Button;
 use crate::color::mix;
-use crate::interact::hoverable;
+use crate::cut::tipped_when_cut;
+use crate::icons::{Icon, icon};
+use crate::ids::part;
+use crate::interact::{focus_ring, hoverable};
+use crate::listing::Listing;
 use crate::look::{Shaped as _, Side, Surface, Which, look};
 use crate::motion::{Motion, PANEL, SWAP_FROM};
 use crate::reveal::changed;
+use crate::scroll_strip::keeps_wheel;
 use crate::theme::palette;
 use crate::typography::{FontRole, Type, control_font, drawn, mono_font};
 
@@ -33,6 +53,15 @@ struct Counted {
 }
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnClose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// The widest a tab's name is drawn: a longer one is cut and said whole in a tooltip.
+const MAX_NAME: f32 = 180.;
+/// A tab's icon and the space after it.
+const ICON: f32 = 14.;
+const ICON_GAP: f32 = 6.;
+/// Between a tab's words and its cross, and between the cross and the tab's end.
+const CLOSE_GAP: f32 = 4.;
 
 pub(crate) const TEXT: f32 = 12.5;
 pub(crate) const COUNT: f32 = 11.;
@@ -40,10 +69,44 @@ pub(crate) const COUNT: f32 = 11.;
 const GAP: f32 = 6.;
 const BAR: f32 = 2.;
 
+#[derive(Clone)]
 struct Tab {
     key: SharedString,
     label: SharedString,
     count: Option<SharedString>,
+    icon: Option<Icon>,
+    closable: bool,
+}
+
+impl Tab {
+    fn new(key: SharedString, label: SharedString, count: Option<SharedString>) -> Self {
+        Self {
+            key,
+            label,
+            count,
+            icon: None,
+            closable: false,
+        }
+    }
+}
+
+/// What the tabs remember between frames.
+struct Kept {
+    /// The tabs drawn, those that are leaving included.
+    tabs: Listing<Tab>,
+    /// How present each tab is, 0 to 1.
+    presence: HashMap<String, Motion>,
+    started: bool,
+    chosen: Option<String>,
+    /// The marker's way from where it was (`from`) to the chosen tab, 0 to 1.
+    slide: Motion,
+    from: (f32, f32),
+    /// Where the marker was last drawn: its left and its width.
+    at: (f32, f32),
+    /// The chosen tab last brought into sight.
+    revealed: Option<String>,
+    scroll: ScrollHandle,
+    focus: FocusHandle,
 }
 
 #[derive(IntoElement)]
@@ -53,11 +116,13 @@ pub struct Tabs {
     tabs: Vec<Tab>,
     chosen: usize,
     on_choose: Option<OnChoose>,
+    on_close: Option<OnClose>,
 }
 
 impl Tabs {
     /// `label` says what the tabs switch (their accessible name); each tab is `<id>-<key>`, its
-    /// count `<id>-<key>-count`, the marker `<id>-marker`.
+    /// count `<id>-<key>-count`, its name when cut `<id>-<key>-name`, its icon `<id>-<key>-icon`,
+    /// its cross `<id>-<key>-close`, the marker `<id>-marker`.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: usize) -> Self {
         Self {
             id: id.into(),
@@ -65,15 +130,12 @@ impl Tabs {
             tabs: Vec::new(),
             chosen,
             on_choose: None,
+            on_close: None,
         }
     }
 
     pub fn tab(mut self, key: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        self.tabs.push(Tab {
-            key: key.into(),
-            label: label.into(),
-            count: None,
-        });
+        self.tabs.push(Tab::new(key.into(), label.into(), None));
         self
     }
 
@@ -85,15 +147,36 @@ impl Tabs {
         label: impl Into<SharedString>,
         count: impl Into<SharedString>,
     ) -> Self {
-        self.tabs.push(Tab {
-            key: key.into(),
-            label: label.into(),
-            count: Some(count.into()),
-        });
+        self.tabs
+            .push(Tab::new(key.into(), label.into(), Some(count.into())));
         self
     }
 
-    /// Called with the index of the tab clicked, when it is not the chosen one.
+    /// An icon before the name of the tab just added.
+    pub fn icon(mut self, glyph: Icon) -> Self {
+        if let Some(tab) = self.tabs.last_mut() {
+            tab.icon = Some(glyph);
+        }
+        self
+    }
+
+    /// The tab just added has a cross, and closes by it, by the middle button and by Delete.
+    pub fn closable(mut self) -> Self {
+        if let Some(tab) = self.tabs.last_mut() {
+            tab.closable = true;
+        }
+        self
+    }
+
+    /// Called with the index of a closable tab the person asked to close. The application removes
+    /// it and says which one is chosen from then on.
+    pub fn on_close(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(Box::new(f));
+        self
+    }
+
+    /// Called with the index of the tab clicked or reached by a key, when it is not the chosen
+    /// one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Box::new(f));
         self
@@ -124,36 +207,69 @@ impl RenderOnce for Tabs {
         let sizes = look().sizes;
         let height = f32::from(sizes.tab);
         let pad = f32::from(sizes.tab_padding);
-        let slide = window.use_keyed_state(
-            ElementId::NamedChild(Arc::new(self.id.clone()), "slide".into()),
-            cx,
-            |_, _| Motion::settled(self.chosen as f32),
-        );
+        let cross = f32::from(sizes.icon_button);
         let now = cx.background_executor().now();
-        let target = self.chosen as f32;
-        if slide.read(cx).target() != target {
-            let reduce = cx.reduce_motion();
-            slide.update(cx, |m, _| m.animate(target, PANEL, now, reduce));
-        }
-        let motion = *slide.read(cx);
-        if motion.is_running(now) {
-            window.request_animation_frame();
-        }
-        let at = motion.value(now);
+        let reduce = cx.reduce_motion();
+        let kept = window.use_keyed_state(part(&self.id, "kept"), cx, |_, cx| Kept {
+            tabs: Listing::default(),
+            presence: HashMap::new(),
+            started: false,
+            chosen: None,
+            slide: Motion::settled(1.),
+            from: (0., 0.),
+            at: (0., 0.),
+            revealed: None,
+            scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
+        });
+        let given = self.tabs;
+        // The key of the chosen one: an index past the end is the last one's.
+        let chosen_key: Option<String> = given
+            .get(self.chosen.min(given.len().saturating_sub(1)))
+            .map(|tab| tab.key.to_string());
+        let chosen = self.chosen.min(given.len().saturating_sub(1));
+        // The tabs to draw, those that leave included, each with whether it leaves and how
+        // present it is.
+        let rows: Vec<(Tab, bool, f32)> = kept.update(cx, |kept, _| {
+            kept.tabs.sync(
+                given.into_iter().map(|tab| (tab.key.to_string(), tab)),
+                now,
+                reduce,
+            );
+            let started = std::mem::replace(&mut kept.started, true);
+            let mut presence = std::mem::take(&mut kept.presence);
+            kept.tabs
+                .rows()
+                .map(|row| {
+                    let gone = row.placement.is_gone();
+                    let target = if gone { 0. } else { 1. };
+                    let mut motion = presence.remove(row.key).unwrap_or_else(|| {
+                        let mut motion = Motion::settled(if started { 0. } else { 1. });
+                        motion.animate(1., PANEL, now, reduce);
+                        motion
+                    });
+                    if motion.target() != target {
+                        motion.animate(target, PANEL, now, reduce);
+                    }
+                    kept.presence.insert(row.key.to_owned(), motion);
+                    (row.value.clone(), gone, motion.value(now))
+                })
+                .collect()
+        });
+        let coming = kept
+            .read(cx)
+            .presence
+            .values()
+            .any(|motion| motion.is_running(now));
         // A counted tab's count: what it says, how present it is, how wide it is at full size and
         // how far its number has faded back in.
-        let reduce = cx.reduce_motion();
-        let counts: Vec<Option<Count>> = self
-            .tabs
+        let counts: Vec<Option<Count>> = rows
             .iter()
-            .map(|tab| {
+            .map(|(tab, ..)| {
                 let given = tab.count.as_ref()?;
                 let target = if given.is_empty() { 0. } else { 1. };
                 let state = window.use_keyed_state(
-                    ElementId::NamedChild(
-                        Arc::new(self.id.clone()),
-                        format!("{}-count", tab.key).into(),
-                    ),
+                    part(&self.id, &format!("{}-count", tab.key)),
                     cx,
                     |_, _| Counted {
                         text: given.clone(),
@@ -186,19 +302,36 @@ impl RenderOnce for Tabs {
                 })
             })
             .collect();
-        // Each tab is as wide as its words and the part of its count that has arrived: the marker
-        // slides from one place and width to the other's.
-        let widths: Vec<f32> = self
-            .tabs
+        // Each tab is as wide as its icon, its name, the part of its count that has arrived and its
+        // cross: whole, then as much of that as it is present.
+        let names: Vec<f32> = rows
+            .iter()
+            .map(|(tab, ..)| {
+                let text = drawn(FontRole::Control, TEXT);
+                width_of(&tab.label, control_font(), text, window)
+            })
+            .collect();
+        let wholes: Vec<f32> = rows
             .iter()
             .zip(&counts)
-            .map(|(tab, count)| {
+            .zip(&names)
+            .map(|(((tab, ..), count), name)| {
                 let count = count
                     .as_ref()
                     .map_or(0., |count| (GAP + count.width) * count.presence);
-                let text = drawn(FontRole::Control, TEXT);
-                (width_of(&tab.label, control_font(), text, window) + count + 2. * pad).ceil()
+                let glyph = tab.icon.map_or(0., |_| ICON + ICON_GAP);
+                let end = if tab.closable {
+                    CLOSE_GAP + cross + CLOSE_GAP
+                } else {
+                    pad
+                };
+                (pad + glyph + name.min(MAX_NAME) + count + end).ceil()
             })
+            .collect();
+        let widths: Vec<f32> = wholes
+            .iter()
+            .zip(&rows)
+            .map(|(whole, (.., presence))| whole * presence)
             .collect();
         let lefts: Vec<f32> = widths
             .iter()
@@ -208,15 +341,70 @@ impl RenderOnce for Tabs {
                 Some(at)
             })
             .collect();
-        let last = widths.len().saturating_sub(1);
-        let (low, high) = (
-            (at.floor() as usize).min(last),
-            (at.ceil() as usize).min(last),
-        );
-        let part = at - at.floor();
-        let lerp = |a: f32, b: f32| a + (b - a) * part;
+        let total: f32 = widths.iter().sum();
+        // The marker goes from where it was to the chosen tab, wherever that one is by now.
+        let target = rows
+            .iter()
+            .position(|(tab, gone, _)| !gone && chosen_key.as_deref() == Some(&*tab.key))
+            .map_or((0., 0.), |at| (lefts[at], widths[at]));
+        let (mark, slide, scroll, focus) = kept.update(cx, |kept, _| {
+            if kept.chosen != chosen_key {
+                if kept.chosen.is_some() {
+                    kept.from = kept.at;
+                    kept.slide.play(0., 1., Duration::ZERO, PANEL, now, reduce);
+                }
+                kept.chosen = chosen_key.clone();
+            }
+            let part = kept.slide.value(now);
+            let lerp = |a: f32, b: f32| a + (b - a) * part;
+            kept.at = (lerp(kept.from.0, target.0), lerp(kept.from.1, target.1));
+            if part >= 1. {
+                kept.at = target;
+            }
+            (kept.at, kept.slide, kept.scroll.clone(), kept.focus.clone())
+        });
+        let moving = coming || slide.is_running(now);
+        if moving {
+            window.request_animation_frame();
+        }
+        let (mark_left, mark_width) = mark;
+        // The chosen one is kept in sight while it moves; the person's own scroll is left alone
+        // otherwise.
+        let view = f32::from(scroll.bounds().size.width);
+        let revealed = kept.read(cx).revealed.clone();
+        if chosen_key.is_some() && view > 0. && (moving || revealed != chosen_key) {
+            let scrolled = -f32::from(scroll.offset().x);
+            let to = scrolled
+                .min(mark_left)
+                .max(mark_left + mark_width - view)
+                .max(0.);
+            scroll.set_offset(point(px(-to), scroll.offset().y));
+            if !moving {
+                kept.update(cx, |kept, _| kept.revealed = chosen_key.clone());
+            }
+        }
+        // Without the room, a frame more brings the chosen one into sight, once it is measured.
+        let measure = {
+            let (kept, key) = (kept.clone(), chosen_key.clone());
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, cx| {
+                    let cut = total > f32::from(bounds.size.width) + 0.5;
+                    if cut && key.is_some() && kept.read(cx).revealed != key {
+                        window.request_animation_frame();
+                    }
+                },
+            )
+            .absolute()
+            .size_full()
+        };
         let on_choose: Option<Arc<OnChoose>> = self.on_choose.map(Arc::new);
-        let chosen = self.chosen;
+        let on_close: Option<Arc<OnClose>> = self.on_close.map(Arc::new);
+        let live: Vec<bool> = rows
+            .iter()
+            .filter(|(_, gone, _)| !gone)
+            .map(|(tab, ..)| tab.closable)
+            .collect();
         let name = |key: &SharedString, tail: Option<&'static str>| {
             let base = format!("{}-{key}", id_text(&self.id));
             match tail {
@@ -224,61 +412,142 @@ impl RenderOnce for Tabs {
                 None => ElementId::Name(base.into()),
             }
         };
-        let tabs = self
-            .tabs
-            .iter()
-            .zip(counts)
-            .enumerate()
-            .map(|(index, (tab, count))| {
-                // How near the marker is to this tab: 1 on it, 0 a tab away or more.
-                let near = (1.0 - (at - index as f32).abs()).clamp(0.0, 1.0);
-                let on_choose = on_choose.clone();
-                // The words go in after the fill, which the hover paints.
-                let content: Vec<AnyElement> =
-                    std::iter::once(tab.label.clone().into_any_element())
-                        .chain(count.map(|count| {
-                            // It grows from `SWAP_FROM` of its size, and takes its place and its gap as
-                            // it does. In a face with a pixel grid it keeps to its multiples.
-                            let scale = SWAP_FROM + (1. - SWAP_FROM) * count.presence;
-                            div()
-                                .id(count.id)
-                                .says(count.text.clone())
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .whitespace_nowrap()
-                                .ml(px(GAP * count.presence))
-                                .w(px(count.width * count.presence))
-                                .opacity(count.presence * count.fade)
-                                .mono(COUNT * scale)
-                                .child(count.text)
-                                .test_support()
-                                .into_any_element()
-                        }))
-                        .collect();
-                let mut element = div()
-                    .id(name(&tab.key, None))
-                    .named(Role::Tab, tab.label.clone())
-                    .aria_selected(index == chosen)
+        let mut index = 0;
+        let mut tabs: Vec<AnyElement> = Vec::new();
+        for (row, ((tab, gone, presence), count)) in rows.iter().zip(counts).enumerate() {
+            let gone = *gone;
+            // Its index among those the application gave; a tab that leaves has none.
+            let at = (!gone).then(|| {
+                index += 1;
+                index - 1
+            });
+            // How much of the tab the marker is under: the inks fade along its way.
+            let over =
+                (mark_left + mark_width).min(lefts[row] + widths[row]) - mark_left.max(lefts[row]);
+            let near = (over / mark_width.max(widths[row]).max(1.)).clamp(0., 1.);
+            let id = name(&tab.key, None);
+            let glyph = tab.icon.map(|glyph| {
+                div()
+                    .id(name(&tab.key, Some("icon")))
                     .flex_none()
-                    .w(px(widths[index]))
-                    .h(px(height - BAR))
+                    .mr(px(ICON_GAP))
+                    .child(icon(glyph).size(px(ICON)))
+                    .test_support()
+                    .into_any_element()
+            });
+            let cut = names[row] > MAX_NAME;
+            let words = if cut {
+                let words = div()
+                    .id(name(&tab.key, Some("name")))
+                    .flex_none()
+                    .w(px(MAX_NAME))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(tab.label.clone());
+                tipped_when_cut(words, tab.label.clone(), window, cx)
+            } else {
+                tab.label.clone().into_any_element()
+            };
+            let count = count.map(|count| {
+                // It grows from `SWAP_FROM` of its size, and takes its place and its gap as it
+                // does. In a face with a pixel grid it keeps to its multiples.
+                let scale = SWAP_FROM + (1. - SWAP_FROM) * count.presence;
+                div()
+                    .id(count.id)
+                    .says(count.text.clone())
+                    .flex_none()
                     .flex()
-                    .items_center()
                     .justify_center()
                     .whitespace_nowrap()
-                    .ui_face()
-                    .control_face()
-                    .text_in(FontRole::Control, TEXT);
-                if index != chosen
-                    && let Some(on_choose) = on_choose
-                {
-                    element = element
-                        .cursor_pointer()
-                        .clicked(window, move |_, window, cx| on_choose(index, window, cx));
-                } else {
-                    element = element.idle(false);
+                    .ml(px(GAP * count.presence))
+                    .w(px(count.width * count.presence))
+                    .opacity(count.presence * count.fade)
+                    .mono(COUNT * scale)
+                    .child(count.text)
+                    .test_support()
+                    .into_any_element()
+            });
+            let close = tab.closable.then(|| {
+                let glyph = match (at, &on_close) {
+                    (Some(at), Some(on_close)) => {
+                        let on_close = on_close.clone();
+                        Button::icon(
+                            name(&tab.key, Some("close")),
+                            Icon::Close,
+                            format!("Close {}", tab.label),
+                        )
+                        // The tabs are one stop of the Tab key, in a dialog too.
+                        .no_stop()
+                        .on_click(move |_, window, cx| {
+                            // Not a click on the tab.
+                            cx.stop_propagation();
+                            on_close(at, window, cx);
+                        })
+                        .into_any_element()
+                    }
+                    // A tab that leaves says nothing and closes nothing.
+                    _ => div()
+                        .w(px(cross))
+                        .flex()
+                        .justify_center()
+                        .child(icon(Icon::Close))
+                        .into_any_element(),
+                };
+                div()
+                    .flex_none()
+                    .ml(px(CLOSE_GAP))
+                    .mr(px(CLOSE_GAP))
+                    .child(glyph)
+                    .into_any_element()
+            });
+            // The words go in after the fill, which the hover paints. They keep the tab's whole
+            // width, which clips them while it grows or shrinks.
+            let content = div()
+                .flex_none()
+                .w(px(wholes[row]))
+                .h_full()
+                .flex()
+                .items_center()
+                .pl(px(pad))
+                .when(!tab.closable, |d| d.pr(px(pad)))
+                .justify_center()
+                .children(glyph)
+                .child(words)
+                .children(count)
+                .children(close);
+            let mut element = div()
+                .id(id)
+                .flex_none()
+                .w(px(widths[row]))
+                .h(px(height - BAR))
+                .flex()
+                .items_center()
+                .whitespace_nowrap()
+                .when(*presence < 1., |d| d.overflow_hidden().opacity(*presence))
+                .ui_face()
+                .control_face()
+                .text_in(FontRole::Control, TEXT);
+            if let Some(at) = at {
+                element = element
+                    .named(Role::Tab, tab.label.clone())
+                    .aria_selected(at == chosen);
+                if let Some(on_close) = on_close.clone().filter(|_| tab.closable) {
+                    element = element.on_aux_click(move |event, window, cx| {
+                        if event.is_middle_click() {
+                            cx.stop_propagation();
+                            on_close(at, window, cx);
+                        }
+                    });
                 }
+                element = match on_choose.clone().filter(|_| at != chosen) {
+                    Some(on_choose) => element
+                        .cursor_pointer()
+                        .clicked(window, move |_, window, cx| on_choose(at, window, cx)),
+                    None => element.idle(false),
+                };
+            }
+            tabs.push(
                 hoverable(element, move |d, hover| {
                     d.surface(
                         Surface::new(px(6.))
@@ -286,37 +555,92 @@ impl RenderOnce for Tabs {
                             .fill(p.hover.opacity(hover * (1. - near))),
                     )
                     .text_color(mix(mix(p.faint, p.text, hover), p.text, near))
-                    .children(content)
+                    .child(content)
                 })
+                .into_any_element(),
+            );
+        }
+        let focus = focus.tab_stop(on_choose.is_some() && !live.is_empty());
+        let (ring, ring_ink) = focus_ring(&self.id, &focus, window, cx);
+        let (watch, on_wheel) = keeps_wheel(&scroll, window.line_height());
+        let mut list = div()
+            .id(self.id.clone())
+            .named(Role::TabList, self.label.clone())
+            .relative()
+            .w_full()
+            .h(px(height))
+            .flex()
+            .items_start()
+            .overflow_x_scroll()
+            .track_scroll(&scroll)
+            .on_scroll(on_wheel)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .children(tabs)
+            .child(
+                div()
+                    .id(part(&self.id, "marker"))
+                    .absolute()
+                    .bottom_0()
+                    .left(px(mark_left))
+                    .w(px(mark_width))
+                    .h(px(BAR))
+                    .surface(Surface::new(px(2.)).at(Which::Top).fill(p.acc))
+                    .test_support(),
+            )
+            .children(crate::follow::stop(focus.is_focused(window)));
+        if ring > 0. {
+            // Inside the tab, where the row's own edges do not cut it, moving with the marker.
+            list = list.child(
+                div()
+                    .absolute()
+                    .top(px(1.))
+                    .left(px(mark_left + 1.))
+                    .w(px((mark_width - 2.).max(0.)))
+                    .h(px(height - BAR - 2.))
+                    .surface(Surface::new(px(6.)).line(ring_ink.opacity(ring))),
+            );
+        }
+        if !live.is_empty() {
+            let count = live.len();
+            list = list.on_key_down(move |event, window, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let to = match event.keystroke.key.as_str() {
+                    "left" | "up" => (chosen + count - 1) % count,
+                    "right" | "down" => (chosen + 1) % count,
+                    "home" => 0,
+                    "end" => count - 1,
+                    "delete" => {
+                        if let Some(on_close) = on_close.as_ref().filter(|_| live[chosen]) {
+                            cx.stop_propagation();
+                            on_close(chosen, window, cx);
+                        }
+                        return;
+                    }
+                    _ => return,
+                };
+                if let Some(on_choose) = &on_choose {
+                    cx.stop_propagation();
+                    if to != chosen {
+                        on_choose(to, window, cx);
+                    }
+                }
             });
-        // The rule under the tabs is the wrapper's border; the tabs scroll sideways when the
-        // window is too narrow for all of them, the marker with them.
-        div().w_full().edge(Side::Bottom, p.line).child(
-            div()
-                .id(self.id.clone())
-                .named(Role::TabList, self.label.clone())
-                .relative()
-                .w_full()
-                .h(px(height))
-                .flex()
-                .items_start()
-                .overflow_x_scroll()
-                .children(tabs)
-                .child(
-                    div()
-                        .id(ElementId::Name(
-                            format!("{}-marker", id_text(&self.id)).into(),
-                        ))
-                        .absolute()
-                        .bottom_0()
-                        .left(px(lerp(lefts[low], lefts[high])))
-                        .w(px(lerp(widths[low], widths[high])))
-                        .h(px(BAR))
-                        .surface(Surface::new(px(2.)).at(Which::Top).fill(p.acc))
-                        .test_support(),
-                )
-                .test_support(),
-        )
+        }
+        // The rule under the tabs is the wrapper's border.
+        div()
+            .relative()
+            .w_full()
+            .edge(Side::Bottom, p.line)
+            .child(
+                list.test_support()
+                    // After `test_support`, which tells a test only of a focus given from there
+                    // on.
+                    .track_focus(&focus),
+            )
+            .child(measure)
+            .child(watch)
     }
 }
 
