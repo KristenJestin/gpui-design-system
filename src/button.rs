@@ -532,15 +532,16 @@ impl RenderOnce for Button {
                 ButtonKind::Round | ButtonKind::Float => 14.,
                 _ => 14.,
             };
+            let mut drawn = icon(glyph);
+            if let Some(turned) = self.turned {
+                drawn = drawn.with_transformation(Transformation::rotate(radians(turned)));
+            }
             button = button.child(
-                icon(glyph)
+                drawn
                     .id(glyph.glyph_id())
                     .size(px(size * glyph.scale()))
                     .text_color(ink_now)
                     .relative()
-                    .when_some(self.turned, |d, turned| {
-                        d.with_transformation(Transformation::rotate(radians(turned)))
-                    })
                     .when(shadow.is_some(), |d| d.left(dx).top(dy))
                     .test_support(),
             );
