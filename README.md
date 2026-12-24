@@ -818,6 +818,38 @@ never goes back; an unknown one turns. With reduced motion the arc jumps, and an
 still, lit and dimmed in turn. Given to `Button::ring`, it goes round the button and folds away
 once full.
 
+## A button that is held
+
+`Button::on_hold(f)` is for what lasts as long as the button is down: a picture shown as it was
+before, for as long as the button is held. `f` is told `true` when the hold starts and `false`
+when it ends, by the left button of the pointer or by Space or Enter on its focus
+(`.track_focus(..)`; a key that repeats starts it once).
+
+```rust
+Button::secondary("before", "Before")
+    .track_focus(&self.before_focus)
+    .on_hold(cx.listener(|editor, held: &bool, _, cx| {
+        editor.show_before = *held;
+        cx.notify();
+    }))
+```
+
+Each `true` is followed by one `false`, the application guessing nothing:
+
+- the pointer is released, over the button or away from it (leaving the button does not end it);
+- the key that started it is released;
+- the focus the button holds with leaves it;
+- the window is no longer active;
+- the button is disabled;
+- the button is no longer drawn (it is known by its id, which must not change while it is held).
+
+A window that closes takes its button with it and says nothing: an application that keeps what was
+held beyond the window drops it with the window.
+
+While it is held, the button is pressed and filled as a chosen one. A held button is not clicked:
+`on_click` is not told. An accessibility client can only click: a click holds, the next one lets
+go, and the button's toggled state says which it is.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
@@ -852,7 +884,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 
 | Component | Role | State |
 |---|---|---|
-| `Button`, `Chip` clicked, a remove button | button | disabled, pressed (`choice`), expanded (`.expanded(open)`) |
+| `Button`, `Chip` clicked, a remove button | button | disabled, pressed (`choice`, held by `on_hold`), expanded (`.expanded(open)`) |
 | `TreeRow` | tree item | level (`.level(n)`: 1 for a `top` row, 2 otherwise), expanded, selected |
 | `ListCard`, `ListRow`, `FlatRow`, `RemovableChip` | list, list item | selected |
 | `ScrollStrip` given a `.role(role, name)`, `ScrollArea` given a `.role(role)` | that role | |

@@ -31,10 +31,10 @@ use gpui_design_system::{
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, FontWeight, Hsla,
-    InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window, WindowBounds,
-    WindowOptions, div, hsla, px, size,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
+    FontWeight, Hsla, InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window,
+    WindowBounds, WindowOptions, div, hsla, px, size,
 };
 
 fn main() {
@@ -152,6 +152,9 @@ struct Gallery {
     name_input: Entity<InputState>,
     /// Whether the name is set here, over the one it would inherit.
     here: bool,
+    /// Whether the button that is held shows what was before, and its focus.
+    before: bool,
+    before_focus: FocusHandle,
     picked: Vec<SharedString>,
     /// The swatch chosen, and the custom colour once one is picked (then the chosen one).
     swatch: usize,
@@ -451,6 +454,8 @@ impl Gallery {
             picker_input,
             name_input,
             here: true,
+            before: false,
+            before_focus: cx.focus_handle().tab_stop(true),
             picked: vec!["database".into(), "cache".into()],
             swatch: 0,
             custom: None,
@@ -779,6 +784,25 @@ impl Render for Gallery {
                     .child(Button::secondary("b-folder", "New folder").leading(Icon::Plus))
                     .child(Button::quiet("b-deny", "Deny"))
                     .child(Button::primary("b-once", "Allow once")),
+            )
+            .child(
+                // Held down, by the pointer or by Space or Enter on its focus.
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(
+                        Button::secondary("b-before", "Hold to see before")
+                            .track_focus(&self.before_focus)
+                            .on_hold(cx.listener(|gallery, held: &bool, _, cx| {
+                                gallery.before = *held;
+                                cx.notify();
+                            })),
+                    )
+                    .child(section_label(
+                        if self.before { "Before" } else { "Now" },
+                        cx,
+                    )),
             )
             .child(
                 div()

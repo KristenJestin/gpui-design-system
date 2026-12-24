@@ -33,6 +33,7 @@ pub mod follow;
 pub mod fuzzy;
 pub mod group;
 mod held;
+mod hold;
 pub mod icons;
 pub mod identity;
 mod ids;
