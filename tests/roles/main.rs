@@ -11,15 +11,16 @@ use client::Client;
 use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
-    ColourChange, ColourPicker, ColourRow, Confirm, Disclosure, Dots, Drawer, DrawnBlock, Dropdown,
-    EmptyState, Field, FilterChip, FilterChips, FlatRow, FooterAction, Group, GroupHeading, Icon,
-    KeyList, LabelledLine, ListCard, ListKeys, ListRow, MachineMark, MachineState, Menu, MenuItem,
-    Modal, ModelChoice, ModelEntry, ModelPicker, NumberField, Piece, Popover, Progress,
-    ProgressRing, QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup,
-    Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere,
-    Slider, Split, SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs,
-    Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding,
-    follow_theme, palette, text_input,
+    ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
+    Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
+    FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
+    MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
+    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode,
+    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
+    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
+    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
+    text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -818,6 +819,51 @@ fn a_popover_is_a_dialog_named_by_its_owner_that_takes_the_focus() {
     );
 }
 
+fn pointed(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let rows = [
+        PointedRow::new("dawn", "Dawn").line("At six"),
+        PointedRow::new("noon", "Noon"),
+        PointedRow::new("dusk", "Dusk"),
+    ];
+    let list = PointedList::new("hours", "Hours", rows, |open, toggle, _, _| {
+        Button::secondary("hour", "Hour")
+            .expanded(open)
+            .track_focus(toggle.focus())
+            .on_click(move |_, window, cx| toggle.call(window, cx))
+            .into_any_element()
+    })
+    .current(Some(page.at))
+    .on_change(tell!(cx, |_page, pointing| format!("{pointing:?}")));
+    vec![list.into_any_element()]
+}
+
+#[test]
+fn a_pointed_list_is_a_named_list_box_that_says_its_current_row_and_the_one_pointed_at() {
+    use gpui_kit::test::TestWindowExt as _;
+    let (client, view) = page(pointed);
+    client.click(Role::Button, "Hour");
+    let hour = client.find(Role::Button, "Hour").node;
+    assert_eq!(hour.is_expanded(), Some(true));
+    client.find(Role::Dialog, "Hours");
+    let roles = client.nodes();
+    assert!(roles.iter().any(|found| found.node.role() == Role::ListBox));
+    let dawn = client.find(Role::ListBoxOption, "Dawn").node;
+    assert_eq!(dawn.toggled(), Some(Toggled::True));
+    assert_eq!(dawn.description(), Some("At six"));
+    assert_eq!(client.focused(), (Role::ListBoxOption, "Dawn".into()));
+
+    client.update(|window, cx| window.press("down", cx));
+    client.settle();
+    assert_eq!(client.focused(), (Role::ListBoxOption, "Noon".into()));
+    let noon = client.find(Role::ListBoxOption, "Noon").node;
+    assert_eq!(noon.is_selected(), Some(true));
+    assert_eq!(noon.toggled(), Some(Toggled::False));
+
+    client.click(Role::ListBoxOption, "Dusk");
+    assert_eq!(told(&client, &view), ["At(1)", "Chosen(2)"]);
+    assert!(client.try_find(Role::Dialog, "Hours").is_none());
+}
+
 fn pickers(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     vec![
         ColourPicker::new("tint", page.tint)
@@ -1428,8 +1474,8 @@ fn a_chart_s_table_is_a_table_of_headers_and_cells() {
 // ── Every control, and the cost ────────────────────────────────────────────────────────────────
 
 /// Every page of this file with nothing over it.
-const PAGES: [Draw; 11] = [
-    rows, controls, sets, folds, lists, fields, read, pickers, groups, facts, models,
+const PAGES: [Draw; 12] = [
+    rows, controls, sets, folds, lists, fields, read, pickers, groups, facts, models, pointed,
 ];
 
 #[test]
@@ -1802,6 +1848,54 @@ fn a_line_between_panes_is_a_splitter_that_says_its_size_and_a_client_moves_it()
     );
     assert_eq!(line().node.numeric_value(), Some(500.));
     assert_eq!(told(&client, &view), ["320", "300", "500"]);
+}
+
+// ── A line across two versions of a picture ────────────────────────────────────────────────────
+
+fn curtains(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let share = (50 + page.at) as f32 / 100.;
+    let curtain = Curtain::new("curtain", "Place of the line", share)
+        .before(div())
+        .after(div())
+        .on_move({
+            let page = cx.entity().downgrade();
+            move |change, _, cx| {
+                page.update(cx, |page, cx| {
+                    let share = (change.share() * 100.).round() as usize;
+                    page.at = share.saturating_sub(50);
+                    if let CurtainChange::Done(_) = change {
+                        page.told.push(format!("{share}"));
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        });
+    vec![
+        div()
+            .w(px(700.))
+            .h(px(200.))
+            .child(curtain)
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_screen_reader_moves_the_line() {
+    let (client, view) = page(curtains);
+    let line = || client.find(Role::Slider, "Place of the line");
+    assert_eq!(line().node.numeric_value(), Some(50.));
+    assert_eq!(line().node.min_numeric_value(), Some(0.));
+    assert_eq!(line().node.max_numeric_value(), Some(100.));
+    client.ask(&line(), Asked::Increment, None);
+    client.ask(&line(), Asked::Decrement, None);
+    client.ask(
+        &line(),
+        Asked::SetValue,
+        Some(ActionData::NumericValue(80.)),
+    );
+    assert_eq!(line().node.numeric_value(), Some(80.));
+    assert_eq!(told(&client, &view), ["51", "50", "80"]);
 }
 
 // ── A slider ───────────────────────────────────────────────────────────────────────────────────

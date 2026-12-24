@@ -339,6 +339,16 @@ clicks or F2 ask to rename (`KeyList::on_rename` for a list that has the focus),
 becomes a field at its place, selected, or up to a part (`.select_before(".jpg")`). Enter and
 leaving keep, Escape gives up, an `Err` of `on_keep` is said under the field, which stays.
 
+## A name asked in the place of a button
+
+`AskedName::new(id, asking, on_done, says, on_name)` goes around the place a button needing a name
+is in (a bar, a row, without its padding). While `asking`, a field rises over it, with the button
+that does it and a cross: nothing around moves. `says` answers, for what is typed, what the button
+says (`Keep`, `Replace`) and why it cannot be done, if it cannot; `.proposed(name)` is there, all
+selected. Enter does it; Escape, the cross and leaving the field untouched or empty give the button
+back; a typed name stays in the field when it is left. The field holds the keys while it has the
+focus, and gives the focus back.
+
 ## A text with no room
 
 `CutText::new(id, text)` cuts the middle of a text (`.keep("_08")` cuts before an end that stays),
@@ -439,6 +449,56 @@ forward buttons) the focus is left where the owner put it. It is the list of the
 "⋯" menu, placed and closed by the same code: its panel is `<id>-menu`, its backdrop
 `<id>-backdrop`, its content `<id>-content`. `open`, `close` (which returns the focus) and `toggle`
 take the window; `is_open` says where it is.
+
+## A list with pictures that says what is pointed at
+
+`PointedList` is a list in a popover, to go from one thing to another by looking at it: the
+application shows the row pointed at while the list is open, and takes it back when none is. It is
+built on every frame, under the element that opens it, given a `Toggle` as a `Popover`'s:
+
+```rust
+let rows = views.iter().map(|view| {
+    PointedRow::new(view.id.clone(), view.name.clone())
+        .line("Seen from above")          // a second line, if it needs one
+        .picture(view.picture.clone())    // an Option: it may come later
+        .menu(view.menu.clone())          // or `.trailing(|window, cx| ..)`: a mark, a button
+});
+PointedList::new("views", "Views", rows, |open, toggle, _, _| {
+    Button::secondary("views-button", "Front")
+        .expanded(open)
+        .track_focus(toggle.focus())
+        .on_click(move |_, window, cx| toggle.call(window, cx))
+        .into_any_element()
+})
+.current(Some(at))
+.search("Search views")
+.on_change(move |pointing, window, cx| match pointing {
+    Pointing::At(row) => show(row, window, cx),
+    Pointing::Left => show_the_current_one(window, cx),
+    Pointing::Chosen(row) => keep(row, window, cx),
+    Pointing::Escaped | Pointing::Outside => {}
+})
+```
+
+`At` and `Left` are told once each, by the pointer and by the keys alike, with no `Left` from one
+row to the next. A list that closes without a choice tells `Left` first when a row was pointed at,
+then `Escaped` or `Outside`; `Chosen` comes alone, for the current row too. A pointer at rest under
+a list that opens, scrolls or changes points at nothing until it moves, and the row of an open menu
+stays pointed at.
+
+It opens with the current row in sight, a check on it and the keys on it. Up, Down, Home and End
+move, Enter chooses, Escape closes, the Menu key or Shift+F10 opens the row's menu, and the
+keyboard goes back where it was. Past nine rows (`SEARCHED_PAST`) a search field stands above them:
+what is typed goes there, the names and the second lines are searched, the keys are on the first
+match, Home and End are the text's once there is one, and Escape clears it before it closes the
+list. The list keeps its height meanwhile.
+
+A picture is 48 by 36, cut to fill; its place is kept until it comes. The list is 286 px wide unless
+`.width(px)`, lined up on the left edge of its trigger unless `.align(Align::End)` or no room.
+
+What moves: the list rises and fades in over `ENTER` and out over `HOVER`; the light of a row, its
+ring under the keys and its "⋯" button fade over `HOVER`; a picture that comes, the check, a row
+that comes, goes or does not match, over `PANEL`.
 
 ## A list that scrolls past a height
 
@@ -822,6 +882,12 @@ the fixed-width face. A link opens on a click where it is only read or drawn who
 a click where it is written. A long text builds what is in sight, and
 the caret does not blink: at rest it asks for no frame.
 
+A step is taken back to the byte: what Enter made goes with Backspace, and with the caret when
+nothing was written on its line. What is typed in a block of code never closes it (its fence gets
+longer), and a bar typed in a cell of a table stays in it. A key reads again the blocks beside the caret, some 2 ms in
+100,000 characters; one block as long as that (a list of 2,000 items), or a text with link
+definitions (`[a]: …`), is read whole, some 40 ms.
+
 `Split::new(id, label, size).pane(list).rest(message)` is two panes side by side and the line that
 is dragged between them. The size is the sized pane's width, the application's:
 `.on_resize(f)` is told `SplitChange::Changing(size)` while the line moves, then one
@@ -839,6 +905,34 @@ the size then a height.
   Home and End go to the least and the most.
 - A key, two clicks or a size the application changes glide over `PANEL` (at once with reduced
   motion); a drag and limits that change are followed at once.
+
+## A line carried across two versions of a picture
+
+`Curtain::new(id, label, share).before(one).after(other)` lays two versions of a picture one over
+the other: the first shows on the left of a line, the second on its right. Both keep the bounds of
+the whole and are only clipped, so nothing is laid out again as the line moves; a `Split` gives
+each side its own room, which is another thing. The place of the line is the application's, a share
+of the width from 0 to 1: `.on_move(f)` is told `CurtainChange::Changing(share)` while it is
+carried, then one `CurtainChange::Done(share)`, which is what to keep.
+
+```rust
+Curtain::new("versions", "Place of the line", self.share)
+    .before(draft)
+    .after(finished)
+    .names("Draft", "Final")
+    .on_move(move |change, _, cx| keep(change.share(), cx));
+```
+
+- Only the line, its knob and a 28 px band around them take the pointer (`<id>-handle`): a press
+  anywhere else goes to the side that shows there. A drag of the line is followed as a `Split`'s:
+  everywhere, a release outside of the window ends it, Escape gives back the place from before.
+- One stop of the Tab key: the arrows move it by a hundredth (Shift: ten), Home and End go to the
+  edges, two clicks give the middle back.
+- The line is white between two dark edges in every theme, to be seen on any picture.
+- `.names(..)` writes what the sides are called in the bottom corners; each fades while the line
+  is over it.
+- A key, two clicks or a place the application changes glide over `PANEL` (at once with reduced
+  motion); a drag is followed at once.
 
 ## A page with nothing to show
 
@@ -972,6 +1066,21 @@ While it is held, the button is pressed and filled as a chosen one. A held butto
 `on_click` is not told. An accessibility client can only click: a click holds, the next one lets
 go, and the button's toggled state says which it is.
 
+## Toasts off the controls
+
+Toasts sit at the bottom right of the window, above everything. An application with a bar of
+controls along the bottom, or a column of them at the right, says how much they take, and the
+toasts stay off them and move there when it changes:
+
+```rust
+use gpui_design_system::toast::keep_off;
+
+// Wherever the shell is drawn: the whole of what is taken, zero where nothing is.
+keep_off(bar_height, column_width, cx);
+```
+
+The same value said again costs nothing. In a window too small for both, the toast stays inside.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
@@ -1020,12 +1129,14 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `MarkdownField` | multiline text input; a document when it is only read | its name, its Markdown; the line in its margin says its label |
 | `ColourRow` | button, and its value read | the colour or the word for several, expanded |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
+| `Curtain` | slider | the place of the line, in percent; it takes `Increment`, `Decrement` and `SetValue` |
 | `EmptyState` | group, its lines read | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
 | `Modal`, `Confirm` | dialog, alert dialog | modal |
 | `Popover` | dialog | |
+| `PointedList` | dialog, list box, option | an option: checked when it is the current one, selected too when it is pointed at, its second line as its description |
 | `Toast` | alert for a failure, status otherwise | read out as it comes |
 | `Progress`, `ProgressRing` | progress indicator | percentage |
 | `Field`, `SearchField` | group, holding its control | |

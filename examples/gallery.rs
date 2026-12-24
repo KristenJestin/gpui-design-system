@@ -16,27 +16,30 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_design_system::look::Role;
 use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
-    Align, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
-    ColourPicker, ColourRow, Corners, CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole,
-    Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look, MachineMark,
-    MachineState, MarkSize, NumberField, Piece, Popover, Progress, ProgressRing, PulsingLabel,
-    QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select,
-    SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split, SplitPane,
-    StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode,
-    TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
-    section_label, selectable, text_input, tree_children, typography,
+    Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
+    ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
+    FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
+    MachineMark, MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow,
+    Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
+    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
+    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    FontWeight, Hsla, InteractiveElement, IntoElement, Modifiers, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, TaskExt as _, Window,
-    WindowBounds, WindowOptions, div, hsla, px, size,
+    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, Modifiers,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled, TaskExt as _, Window, WindowBounds, WindowOptions, div, hsla, img, px, size,
 };
 
 fn main() {
@@ -146,12 +149,22 @@ struct Gallery {
     album_focus: FocusHandle,
     album_opener: SelectOpener,
     renaming: Option<usize>,
+    /// Whether the name of the view to keep is asked, and the views kept.
+    asking: bool,
+    kept: Vec<SharedString>,
     members: Vec<Member>,
     thinking: Entity<PulsingLabel>,
     open_fold: Entity<Fold>,
     shut_fold: Entity<Fold>,
     drawer: Entity<Drawer>,
     popover: Entity<Popover>,
+    /// The landscapes of the list with pictures, the one kept, and the one shown meanwhile.
+    landscapes: Vec<Arc<Image>>,
+    landscape: usize,
+    landscape_shown: Option<usize>,
+    /// The menu of one of them, and whether the picture that comes later has come.
+    landscape_menu: Entity<Menu>,
+    landscape_late: bool,
     draft: Entity<TokenField>,
     picker_input: Entity<InputState>,
     name_input: Entity<InputState>,
@@ -191,6 +204,8 @@ struct Gallery {
     split: Pixels,
     /// A text written where it is read.
     note: Entity<MarkdownField>,
+    /// Where the line across the two versions of the drawing is, as a share of its width.
+    curtain: f32,
     /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
     letters: usize,
     letter: usize,
@@ -482,6 +497,8 @@ impl Gallery {
             album_focus: cx.focus_handle(),
             album_opener: SelectOpener::new(),
             renaming: None,
+            asking: false,
+            kept: vec!["Morning".into()],
             members,
             picker_input,
             name_input,
@@ -508,6 +525,7 @@ impl Gallery {
             messages: ScrollHandle::new(),
             split: px(150.),
             note,
+            curtain: 0.5,
             letters: 20_000,
             letter: 2,
             letters_at: ScrollHandle::new(),
@@ -531,9 +549,41 @@ impl Gallery {
             shut_fold,
             drawer,
             popover,
+            landscapes: (0..LANDSCAPES.len()).map(landscape).collect(),
+            landscape: 9,
+            landscape_shown: None,
+            landscape_menu: cx.new(|cx| {
+                Menu::new("g-landscape-menu", "More", cx).entry(
+                    "g-landscape-rename",
+                    "Rename",
+                    Some(Icon::Edit),
+                    |_, _| {},
+                )
+            }),
+            landscape_late: false,
             draft,
         }
     }
+}
+
+/// The names of the landscapes, each drawn from its place in the list.
+const LANDSCAPES: [&str; 12] = [
+    "Dawn", "Morning", "Noon", "Heat", "Haze", "Harvest", "Dusk", "Ember", "Night", "Frost",
+    "Snow", "Thaw",
+];
+
+/// A sun over two hills, in the hues of its hour.
+fn landscape(n: usize) -> Arc<Image> {
+    let (hue, x, y) = (n * 30, 8 + n * 3, 20 - n);
+    let drawing = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="72" viewBox="0 0 48 36">
+<rect width="48" height="36" fill="hsl({hue}, 55%, 72%)"/>
+<circle cx="{x}" cy="{y}" r="5" fill="hsl({hue}, 80%, 90%)"/>
+<path d="M0 26 Q12 14 26 25 T48 22 V36 H0 Z" fill="hsl({hue}, 40%, 48%)"/>
+<path d="M0 31 Q18 22 48 32 V36 H0 Z" fill="hsl({hue}, 45%, 32%)"/>
+</svg>"#
+    );
+    Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into_bytes()))
 }
 
 /// How many photographs each month has.
@@ -567,6 +617,76 @@ fn entry(id: usize) -> String {
 }
 
 impl Gallery {
+    /// A list with pictures: the landscape pointed at is shown until the list closes without a
+    /// choice. The third one's picture comes a moment after the list first says anything.
+    fn landscapes(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        let rows = LANDSCAPES.iter().enumerate().map(|(n, name)| {
+            let come = n != 2 || self.landscape_late;
+            let row =
+                PointedRow::new(*name, *name).picture(come.then(|| self.landscapes[n].clone()));
+            match n {
+                1 => row.line("With a menu").menu(self.landscape_menu.clone()),
+                2 => row.line("Its picture comes later"),
+                _ => row,
+            }
+        });
+        let kept = LANDSCAPES[self.landscape];
+        let list = PointedList::new(
+            "g-landscapes",
+            "Landscapes",
+            rows,
+            move |open, toggle, _, _| {
+                Button::secondary("g-landscapes-trigger", kept)
+                    .expanded(open)
+                    .track_focus(toggle.focus())
+                    .on_click(move |_, window, cx| toggle.call(window, cx))
+                    .into_any_element()
+            },
+        )
+        .current(Some(self.landscape))
+        .search("Search landscapes")
+        .on_change(move |pointing, _, cx| {
+            this.update(cx, |gallery, cx| {
+                match pointing {
+                    Pointing::At(n) => gallery.landscape_shown = Some(n),
+                    Pointing::Chosen(n) => {
+                        gallery.landscape = n;
+                        gallery.landscape_shown = None;
+                    }
+                    Pointing::Left | Pointing::Escaped | Pointing::Outside => {
+                        gallery.landscape_shown = None;
+                    }
+                }
+                if !gallery.landscape_late {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        this.update(cx, |gallery, cx| {
+                            gallery.landscape_late = true;
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        let shown = self.landscape_shown.unwrap_or(self.landscape);
+        panel("A list with pictures", cx)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(list)
+                    .child(img(self.landscapes[shown].clone()).w(px(96.)).h(px(72.)))
+                    .child(LANDSCAPES[shown]),
+            )
+            .into_any_element()
+    }
+
     /// The colour of the rows of a panel, as an application that undoes would keep it.
     fn change_ink(&mut self, change: ColourChange) {
         let before = *self.ink_before.get_or_insert((self.ink, self.same_ink));
@@ -752,6 +872,55 @@ impl Gallery {
             .children(rows)
             .child(CutText::new("g-cut", long).keep("_08"))
             .child(CutText::new("g-cut-lines", long).keep("_08").two_lines())
+    }
+
+    /// A bar whose button needs a name before it keeps.
+    fn keeping(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (done, keeps) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let kept = self.kept.clone();
+        let asked = AskedName::new(
+            "g-keep",
+            self.asking,
+            move |_, cx| {
+                done.update(cx, |gallery, cx| {
+                    gallery.asking = false;
+                    cx.notify();
+                })
+                .ok();
+            },
+            move |typed, _| {
+                let taken = kept.iter().any(|name| name.as_ref() == typed);
+                let label = if taken { "Replace" } else { "Keep" };
+                let why = typed.contains('/').then(|| "A name has no slash".into());
+                (label.into(), why)
+            },
+            move |typed, _, cx| {
+                keeps
+                    .update(cx, |gallery, cx| {
+                        if !gallery.kept.contains(&typed) {
+                            gallery.kept.push(typed);
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                Ok(())
+            },
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(meta(format!("{} kept", self.kept.len()), cx))
+                .child(div().flex_1())
+                .child(Button::primary("g-keep-ask", "Keep").on_click(cx.listener(
+                    |gallery, _, _, cx| {
+                        gallery.asking = true;
+                        cx.notify();
+                    },
+                ))),
+        );
+        panel("A name asked in place", cx).child(asked)
     }
 
     /// A long list in groups, as tiles or as rows.
@@ -1801,6 +1970,47 @@ impl Render for Gallery {
             ),
         );
 
+        // Two versions of a drawing, and the line carried across them.
+        let this = cx.entity().downgrade();
+        let drawing = |sky, sun, ground| {
+            let hill = |left: f32, size: f32| {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .bottom(px(-size / 2.))
+                    .size(px(size))
+                    .rounded_full()
+                    .bg(ground)
+            };
+            div()
+                .size_full()
+                .relative()
+                .bg(sky)
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(18.))
+                        .left(px(150.))
+                        .size(px(36.))
+                        .rounded_full()
+                        .bg(sun),
+                )
+                .child(hill(-30., 190.))
+                .child(hill(120., 130.))
+        };
+        let curtain = Curtain::new("g-curtain", "Place of the line", self.curtain)
+            .before(drawing(p.card, p.wait, p.mute))
+            .after(drawing(p.acc, p.on_acc, p.ok))
+            .names("Draft", "Final")
+            .on_move(move |change, _, cx| {
+                this.update(cx, |gallery, cx| {
+                    gallery.curtain = change.share();
+                    cx.notify();
+                })
+                .ok();
+            });
+        let curtain = panel("Curtain", cx).child(div().h(px(150.)).child(curtain));
+
         div()
             .size_full()
             .relative()
@@ -1824,7 +2034,8 @@ impl Render for Gallery {
                             .child(scroll_area)
                             .child(scroll_strip)
                             .child(qr_code)
-                            .child(self.names(cx)),
+                            .child(self.names(cx))
+                            .child(self.keeping(cx)),
                     )
                     .child(
                         div()
@@ -1855,13 +2066,15 @@ impl Render for Gallery {
                             .flex()
                             .flex_col()
                             .gap(px(12.))
+                            .child(self.landscapes(cx))
                             .child(section_label("Cards and rows", cx))
                             .child(place)
                             .child(approval)
                             .child(diff)
                             .child(folds)
                             .child(split_line)
-                            .child(note),
+                            .child(note)
+                            .child(curtain),
                     )
                     .child(tabs_and_lists),
             )

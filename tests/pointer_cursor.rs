@@ -17,6 +17,21 @@ const AFTER: usize = 3;
 /// of the same shape is not excused by it.
 const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     (
+        "src/asked_name.rs",
+        ".on_click(move |_, window, cx| leave(&done, Leave::Do, window, cx))",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/asked_name.rs",
+        ".on_click(move |_, window, cx| leave(&crossed, Leave::GiveUp, window, cx));",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/asked_name.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, cx| {",
+        "keeps a press beside the field from taking its focus: it is no control",
+    ),
+    (
         "src/a11y.rs",
         "self.on_click(move |event, window, cx| f(event, window, cx))",
         "what `clicked` does: the scan asks its callers for the hand",
@@ -182,9 +197,9 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "keeps a press from focusing the tabs: each tab shows its own hand",
     ),
     (
-        "src/split.rs",
+        "src/line.rs",
         ".on_mouse_down(MouseButton::Left, take)",
-        "a line that is dragged, not clicked: it shows the resize cursor of its direction",
+        "a line that is dragged, not clicked: what draws it shows the resize cursor",
     ),
 ];
 
