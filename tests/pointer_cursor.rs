@@ -153,7 +153,7 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/question.rs",
-        ".on_click(move |_, window, cx| act(window, cx)),",
+        "let button = button.on_click(move |_, window, cx| act(window, cx));",
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (

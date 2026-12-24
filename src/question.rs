@@ -600,16 +600,14 @@ impl RenderOnce for Question {
 
         for way in self.ways {
             let (way_id, act) = (part(&id, &way.key), when_open(way.act));
+            let button = match way.danger {
+                true => Button::danger(way_id, way.label).outlined(),
+                false => Button::secondary(way_id, way.label),
+            };
+            let button = button.on_click(move |_, window, cx| act(window, cx));
             modal = match way.danger {
-                true => modal.aside(
-                    Button::danger(way_id, way.label)
-                        .outlined()
-                        .on_click(move |_, window, cx| act(window, cx)),
-                ),
-                false => modal.action(
-                    Button::secondary(way_id, way.label)
-                        .on_click(move |_, window, cx| act(window, cx)),
-                ),
+                true => modal.aside(button),
+                false => modal.action(button),
             };
         }
         if let Some(label) = label {
