@@ -41,6 +41,8 @@ type Built = (Vec<usize>, usize);
 /// Photographs by month, the newest first: one keeps its number as others come before it.
 struct Host {
     months: Vec<usize>,
+    /// The photographs that left, wherever they were.
+    gone: Vec<usize>,
     tiles: bool,
     width: f32,
     /// The height of what the list is in, which it takes; at most `VIEW` when there is none.
@@ -69,6 +71,13 @@ impl Render for Host {
         self.built.borrow_mut().push(Default::default());
         let (count, built, asked) = (self.count(), self.built.clone(), self.asked.clone());
         let headings = built.clone();
+        let numbers: Rc<Vec<usize>> = Rc::new(
+            (1..=count + self.gone.len())
+                .rev()
+                .filter(|number| !self.gone.contains(number))
+                .collect(),
+        );
+        let keys = numbers.clone();
         let this = cx.entity().downgrade();
         let tell = move |n: usize, held: Modifiers, cx: &mut gpui_kit::App| {
             this.update(cx, |host, cx| {
@@ -92,13 +101,13 @@ impl Render for Host {
                 px(if self.tiles { TILE } else { ROW }),
                 move |n| {
                     asked.set(asked.get() + 1);
-                    (count - n).into()
+                    keys[n].into()
                 },
                 move |n, _, _| {
                     built.borrow_mut().last_mut().unwrap().0.push(n);
                     let clicked = clicked.clone();
                     div()
-                        .id(("photo", count - n))
+                        .id(("photo", numbers[n]))
                         .size_full()
                         .cursor_pointer()
                         .on_click(move |event, _, cx| clicked(n, event.modifiers(), cx))
@@ -135,6 +144,7 @@ fn host(
     let (_, cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|cx| Host {
             months,
+            gone: Vec::new(),
             tiles,
             width: WIDTH,
             pane: None,
@@ -589,4 +599,73 @@ fn the_screen_puts_the_keyboard_on_the_list(cx: &mut TestAppContext) {
     press("right", cx);
     assert_eq!(told(&view, cx), [1]);
     assert_eq!(seen::seen("photos-ring-1"), Some(1.));
+}
+
+/// Where the photograph `number` is.
+fn numbered(number: usize, cx: &mut VisualTestContext) -> [f32; 4] {
+    let found = cx.update(|window, _| window.find(("photo", number)).bounds());
+    from_list(found, cx)
+}
+
+#[gpui_kit::test]
+fn the_row_that_holds_the_place_leaves_with_its_whole_group(cx: &mut TestAppContext) {
+    let (view, cx) = host(vec![30, 1, 30, 30], false, None, cx);
+    // The only photograph of the second month is the first under its heading.
+    wheel(HEADING + 30. * ROW, cx);
+    assert_eq!(numbered(61, cx)[1], HEADING);
+    // It goes, and its month with it, and ten rows above.
+    change(&view, cx, |host| {
+        host.gone.extend((77..87).chain([61]));
+        host.months = vec![20, 30, 30];
+    });
+    assert_eq!(numbered(60, cx)[1], HEADING, "at once");
+    assert_eq!(heading(1, cx), 0.);
+    advance(cx, PANEL * 2);
+    assert_eq!(numbered(60, cx)[1], HEADING, "and later");
+    // The row goes as a month comes before the others.
+    change(&view, cx, |host| {
+        host.gone.push(60);
+        host.months = vec![5, 20, 29, 30];
+    });
+    advance(cx, PANEL * 2);
+    assert_eq!(numbered(59, cx)[1], HEADING);
+    assert_eq!(pending_frames(cx), 0);
+    built(&view, cx);
+}
+
+#[gpui_kit::test]
+fn the_line_that_holds_the_place_of_tiles_stays_when_its_first_one_leaves(cx: &mut TestAppContext) {
+    let (view, cx) = host(many(), true, None, cx);
+    wheel(50_000., cx);
+    // The second line of the fifteenth month is the first under its heading.
+    assert_eq!(numbered(18_597, cx), [0., HEADING, LEAST, TILE]);
+    built(&view, cx);
+    // Its first tile goes, and ten lines of the first month.
+    cx.update(|_, cx| view.read(cx).asked.set(0));
+    change(&view, cx, |host| {
+        host.gone.extend((19_971..=20_000).chain([18_597]));
+        host.months[0] -= 30;
+        host.months[14] -= 1;
+    });
+    assert_eq!(numbered(18_596, cx), [0., HEADING, LEAST, TILE], "at once");
+    let asked = cx.update(|_, cx| view.read(cx).asked.get());
+    assert!(
+        asked <= 20_000 + MOST_TILES * 3,
+        "they are gone through once: {asked}"
+    );
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        numbered(18_596, cx),
+        [0., HEADING, LEAST, TILE],
+        "and later"
+    );
+    // The whole line goes.
+    change(&view, cx, |host| {
+        host.gone.extend([18_596, 18_595, 18_594]);
+        host.months[14] -= 3;
+    });
+    advance(cx, PANEL * 2);
+    assert_eq!(numbered(18_593, cx), [0., HEADING, LEAST, TILE]);
+    assert_eq!(pending_frames(cx), 0);
+    built(&view, cx);
 }
