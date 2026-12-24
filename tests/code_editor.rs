@@ -354,8 +354,8 @@ fn a_text_from_outside_is_undone(cx: &mut TestAppContext) {
     assert!(shown.told().contains(&CodeEvent::Changed));
     shown.press("ctrl-z");
     assert_eq!(shown.value(), "one\ntwo");
-    shown.press("ctrl-shift-z");
-    shown.press("ctrl-shift-z");
+    shown.press("ctrl-y");
+    shown.press("ctrl-y");
     assert_eq!(shown.value(), "zero\nxone\nthree");
 }
 

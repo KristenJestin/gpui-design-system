@@ -224,6 +224,8 @@ impl CodeEditor {
                 .searchable(false)
                 .auto_close(false)
                 .active_line_only_when_focused(true)
+                // The room of the bar under the last line.
+                .scroll_beyond_last_line(Some(1))
                 .tab_size(TabSize {
                     tab_size: TAB,
                     hard_tabs: true,
