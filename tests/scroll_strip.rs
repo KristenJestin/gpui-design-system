@@ -218,6 +218,31 @@ fn a_tile_that_unfolds_is_followed_to_its_end(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_tile_that_unfolds_is_followed_when_a_frame_is_slow_to_come(cx: &mut TestAppContext) {
+    let (view, cx) = host(10, cx);
+    change(&view, cx, |host| {
+        host.tiles = 11;
+        host.unfolded = Some(false);
+    });
+    change(&view, cx, |host| {
+        host.unfolded = Some(true);
+        host.reveal = Some((1, 10));
+    });
+    // Several frames before any time passes, then one after both motions are over: it is drawn
+    // from a layout where the tile had no width yet.
+    for _ in 0..3 {
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    }
+    cx.executor().advance_clock(PANEL * 2);
+    advance(cx, PANEL);
+    let last = cx.update(|window, _| window.find(("tile", 10usize)).bounds());
+    assert_eq!(f32::from(last.size.width), TILE);
+    assert_eq!(f32::from(last.right()), WIDTH, "whole and in sight");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
 fn a_scroll_of_the_user_s_stops_the_glide(cx: &mut TestAppContext) {
     let (view, cx) = host(20, cx);
     change(&view, cx, |host| host.reveal = Some((1, 19)));
