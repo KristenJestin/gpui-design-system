@@ -1745,6 +1745,14 @@ mod tests {
         "***both* one** [**in** a link](https://a.test)\n",
         "```\nnever closed\n",
         "* * *\n\n+ One\n\n+ Two\n\n\nText\nmore\n",
+        "One\n\n---\n\nT\n\nNext words\n",
+        "> T\n",
+        "> One\n>\n> T\n>\n> Next\n\nAfter\n",
+        "> ```\n> code\n> ```\n> T\n>\n> Next\n",
+        "- One\n\n  ```\n  code\n  ```\n\n  T\n\n  Next\n- Two\n",
+        "- One\n- T\n\nNext\n",
+        "One\n\n> The end",
+        "One\n\n---\n\nT",
         "One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\n- a\n- b\n\nSeven\n\nEight\n\nNine\n\nTen\n",
     ];
 
@@ -1765,123 +1773,522 @@ mod tests {
         found
     }
 
-    /// The bytes before the passages beside those touched, and after them, are the same.
-    fn kept(before: &Text, after: &Text, from: usize, to: usize, what: &str) {
-        let first = from.saturating_sub(1);
-        let start = match first {
-            0 => 0,
-            first => line_start(&before.source, before.lines[first].source.start),
-        };
-        let end = before
-            .lines
-            .get(to + 2)
-            .map_or(before.source.len(), |line| {
-                line_start(&before.source, line.source.start)
-            });
-        assert_eq!(
-            after.source.get(..start),
-            before.source.get(..start),
-            "before: {what} in {:?}",
-            before.source
-        );
-        assert!(
-            after.source.ends_with(&before.source[end..]),
-            "after: {what} at {from}..{to} of {:?} made {:?}",
-            before.source,
-            after.source
-        );
+    fn solid(text: &str) -> String {
+        text.chars().filter(|c| !c.is_whitespace()).collect()
     }
 
-    type Act = (&'static str, fn(&mut Text));
+    /// Whether the letters of `some` are all in `all`, in their order.
+    fn are_in(some: &str, all: &str) -> bool {
+        let mut all = all.chars();
+        some.chars().all(|c| all.any(|other| other == c))
+    }
 
-    const ACTS: &[Act] = &[
-        ("a letter", |text| text.insert("x")),
-        ("a blank", |text| text.insert(" ")),
-        ("enter", Text::enter),
-        ("enter twice", |text| {
-            text.enter();
-            text.enter();
-        }),
-        ("enter then a letter", |text| {
-            text.enter();
-            text.insert("x");
-        }),
-        ("backspace", |text| text.backspace(false)),
-        ("a word back", |text| text.backspace(true)),
-        ("delete", |text| text.forward(false)),
-        ("two lines", |text| text.insert("p\nq")),
-        ("cut then paste", |text| {
-            let copied = text.copied();
-            text.delete();
-            text.paste(&copied);
-        }),
-    ];
+    /// What a step may take out: where, the letters there that stay, and all that stays when no
+    /// mark is beside what goes.
+    struct Reach {
+        at: Range<usize>,
+        stays: String,
+        exactly: Option<String>,
+    }
+
+    /// What taking the letters `cut` of some leaves may take: them, and the marks around them.
+    fn reach(text: &Text, cuts: &[(Spot, usize)]) -> Reach {
+        let (first, last) = (cuts[0], cuts[cuts.len() - 1]);
+        let ends = |spot: Spot, end| {
+            let leaf = text.leaf(spot).unwrap();
+            let mut at = leaf.written(spot.at)..leaf.written(end);
+            let mut bare = true;
+            for inline in &leaf.inlines {
+                if inline.drawn.start <= end && spot.at <= inline.drawn.end {
+                    at.start = at.start.min(inline.outer.start);
+                    at.end = at.end.max(inline.outer.end);
+                    bare = false;
+                }
+            }
+            (at, bare)
+        };
+        let bare = cuts.iter().all(|(spot, end)| ends(*spot, *end).1);
+        let at = ends(first.0, first.1).0.start..ends(last.0, last.1).0.end;
+        // The bytes that go: the letters chosen, and what parts two passages made one.
+        let mut goes = vec![false; at.len()];
+        let mut go = |range: Range<usize>| {
+            for byte in range.start.max(at.start)..range.end.min(at.end) {
+                goes[byte - at.start] = true;
+            }
+        };
+        let mut stays = String::new();
+        for (spot, end) in cuts {
+            for seg in &text.leaf(*spot).unwrap().segs {
+                let (from, to) = (spot.at.max(seg.drawn.start), (*end).min(seg.drawn.end));
+                if from < to && seg.whole {
+                    go(seg.source.clone());
+                } else if from < to {
+                    let at = |drawn: usize| seg.source.start + (drawn - seg.drawn.start);
+                    go(at(from)..at(to));
+                }
+            }
+        }
+        let (one, other) = (&text.lines[first.0.line], &text.lines[last.0.line]);
+        if cuts.len() > 1 && one.joins() && other.joins() {
+            let (a, b) = (text.leaf(first.0).unwrap(), text.leaf(last.0).unwrap());
+            go(a.source.end..b.source.start);
+        }
+        for (n, (spot, end)) in cuts.iter().enumerate() {
+            let leaf = text.leaf(*spot).unwrap();
+            for seg in leaf.segs.iter().filter(|seg| !seg.whole) {
+                let mut keep = |from: usize, to: usize| {
+                    let (from, to) = (from.max(seg.drawn.start), to.min(seg.drawn.end));
+                    if from < to {
+                        let source = seg.source.start + (from - seg.drawn.start)
+                            ..seg.source.start + (to - seg.drawn.start);
+                        if at.start <= source.start && source.end <= at.end {
+                            stays.push_str(&text.source[source]);
+                        }
+                    }
+                };
+                // Before what is chosen of the first, after what is of the last.
+                if n == 0 {
+                    keep(0, spot.at);
+                }
+                if n + 1 == cuts.len() {
+                    keep(*end, leaf.text.len());
+                }
+            }
+        }
+        let bytes = text.source.as_bytes()[at.clone()].iter();
+        let left: Vec<u8> = (bytes.zip(&goes))
+            .filter(|(_, goes)| !**goes)
+            .map(|(byte, _)| *byte)
+            .collect();
+        Reach {
+            at,
+            stays,
+            exactly: bare.then(|| String::from_utf8(left).unwrap()),
+        }
+    }
+
+    /// Nothing went but what `reach` says, to the byte.
+    fn only_goes(before: &Text, after: &Text, reach: &Reach, what: &str) {
+        let (was, now) = (&before.source, &after.source);
+        let said = format!("{what} at {} of {was:?} made {now:?}", before.caret);
+        let (start, end) = (&was[..reach.at.start], &was[reach.at.end..]);
+        assert!(now.starts_with(start), "before it, {said}");
+        assert!(
+            now.len() >= start.len() + end.len() && now.ends_with(end),
+            "after it, {said}"
+        );
+        let middle = &now[start.len()..now.len() - end.len()];
+        if let Some(exactly) = &reach.exactly {
+            let line = before.spot(before.caret).line;
+            match before.lines[line].kind {
+                // A line of code joined to an empty one keeps what holds it.
+                PassageKind::Code => {
+                    let code = |text: &str| text.replace(['>', ' ', '\t'], "");
+                    assert_eq!(code(middle), code(exactly), "{said}");
+                }
+                _ => assert_eq!(middle, exactly, "{said}"),
+            }
+        }
+        assert!(
+            are_in(&solid(middle), &solid(&was[reach.at.clone()])),
+            "something new, {said}"
+        );
+        assert!(are_in(&solid(&reach.stays), &solid(middle)), "{said}");
+    }
+
+    /// Takes something out by a key, or what is selected, and looks at all that went.
+    fn takes_out(text: &mut Text, forth: bool, word: bool) {
+        let before = text.clone();
+        let what = match (text.has_selection(), forth) {
+            (true, _) => "a selection",
+            (false, true) => "delete",
+            (false, false) => "backspace",
+        };
+        let spot = text.spot(text.caret);
+        let leaf = text.leaf(spot).unwrap().clone();
+        let mut spots = text.ends();
+        if !text.has_selection() && forth {
+            spots.1.at = match spot.at < leaf.text.len() {
+                true => leaf.after(spot.at, word),
+                false => spot.at,
+            };
+        } else if !text.has_selection() && spot.at > 0 {
+            spots.0.at = leaf.before(spot.at, word);
+        }
+        match forth {
+            true => text.forward(word),
+            false => text.backspace(word),
+        }
+        whole(text);
+        if spots.0 != spots.1 {
+            let reach = reach(&before, &before.in_leaves(spots.0, spots.1));
+            only_goes(&before, text, &reach, what);
+        } else {
+            // Between two passages: what parts them, or the mark of the second.
+            let at = match forth {
+                true => {
+                    let next = before.lines.get(spot.line + 1);
+                    let end = next.map_or(leaf.source.end, |next| match next.leaves.first() {
+                        Some(leaf) => leaf.source.start,
+                        None => next.source.end,
+                    });
+                    leaf.source.end.min(before.caret)..end.max(leaf.source.end)
+                }
+                false => {
+                    let line = &before.lines[spot.line];
+                    let own = line_start(&before.source, line.source.start);
+                    let last = spot.line.checked_sub(1).map(|last| &before.lines[last]);
+                    let from = match (line.kind, last) {
+                        (PassageKind::Item, _) | (_, None) => own,
+                        (_, Some(last)) => match last.leaves.last() {
+                            Some(leaf) => leaf.source.end.min(own),
+                            None => line_start(&before.source, last.source.start),
+                        },
+                    };
+                    from..leaf.source.start
+                }
+            };
+            // An item that is one no longer is parted from the next by a line of its own.
+            let own = &before.source[leaf.source.clone()];
+            let after = &before.source[at.end.max(leaf.source.end)..];
+            let said = format!("{what} of {:?} made {:?}", before.source, text.source);
+            assert!(
+                text.source.starts_with(&before.source[..at.start]),
+                "{said}"
+            );
+            assert!(text.source.ends_with(after), "{said}");
+            assert!(forth || text.source[at.start..].contains(own), "{said}");
+            let (was, now) = (solid(&before.source), solid(&text.source));
+            assert!(are_in(&now, &was), "something new, {said}");
+        }
+        left(text, what);
+    }
+
+    /// Once the caret leaves, nothing of the text went nor reads otherwise.
+    fn left(text: &Text, what: &str) {
+        let settled = text.settled();
+        let said = |source: &str| -> Vec<String> {
+            let lines = drawn(source).into_iter();
+            lines.filter(|line| !line.trim().is_empty()).collect()
+        };
+        let bare = |source: &str| solid(source).replace('>', "");
+        let told = format!("left after {what}: {:?} became {settled:?}", text.source);
+        assert_eq!(bare(&settled), bare(&text.source), "{told}");
+        assert_eq!(said(&settled), said(&text.source), "{told}");
+        let mut gone = text.clone();
+        gone.leave();
+        gone.draw();
+        assert_eq!(gone.source, settled, "{told}");
+        whole(&gone);
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Typed {
+        Words(&'static str),
+        Enter,
+    }
+
+    /// Types something and looks at what it is put in.
+    fn puts_in(text: &mut Text, typed: Typed) {
+        let before = text.clone();
+        let spot = text.spot(text.caret);
+        let empty = text.leaf(spot).unwrap().text.is_empty();
+        match typed {
+            Typed::Words(words) => text.insert(words),
+            Typed::Enter => text.enter(),
+        }
+        whole(text);
+        let (was, now) = (before.source.as_bytes(), text.source.as_bytes());
+        let same = |(a, b): &(&u8, &u8)| a == b;
+        let start = was.iter().zip(now).take_while(same).count();
+        let ends = was[start..].iter().rev().zip(now[start..].iter().rev());
+        let end = was.len() - ends.take_while(same).count();
+        // Blanks beside the caret, and the mark of a line with nothing on it.
+        let mark = |byte: &u8| empty && b">-+*.)[]xX0123456789".contains(byte);
+        // Enter where a line ends takes its place, with what holds the next.
+        let broken = was[start..was.len().min(end + 1)].contains(&b'\n');
+        let mark = |byte: &u8| mark(byte) || broken && b">\\".contains(byte);
+        assert!(
+            (was[start..end].iter()).all(|byte| byte.is_ascii_whitespace() || mark(byte)),
+            "{typed:?} at {} of {:?} made {:?}",
+            before.caret,
+            before.source,
+            text.source
+        );
+        if let Typed::Words("x") = typed
+            && before.written(spot) == before.caret
+            && before.lines[spot.line].kind == PassageKind::Code
+        {
+            let mut now = before.leaf(spot).unwrap().text.clone();
+            now.insert(spot.at, 'x');
+            let line = &text.lines[spot.line];
+            assert_eq!(line.leaves[0].text, now, "in {:?}", text.source);
+        }
+        left(text, "typing");
+    }
+
+    /// Each place of a text alone, and some of the selections between two.
+    fn selections(text: &Text, some: usize) -> Vec<(Spot, Spot)> {
+        let places = places(text);
+        let step = (places.len() / some).max(1);
+        let few: Vec<Spot> = places.iter().copied().step_by(step).collect();
+        let pairs = few.iter().flat_map(|a| few.iter().map(move |b| (*a, *b)));
+        let alone = places.iter().map(|spot| (*spot, *spot));
+        alone.chain(pairs.filter(|(a, b)| a != b)).collect()
+    }
+
+    fn selected(text: &Text, (a, b): (Spot, Spot)) -> Text {
+        let mut text = text.clone();
+        let (anchor, caret) = (text.written(a), text.written(b));
+        text.select(anchor, caret);
+        text
+    }
+
+    /// Looks at each of the texts, and says all those it fails on.
+    fn on_each(look: impl Fn(&'static str)) {
+        let fails = TEXTS.iter().filter(|source| {
+            let look = std::panic::AssertUnwindSafe(|| look(source));
+            std::panic::catch_unwind(look).is_err()
+        });
+        let fails: Vec<&&str> = fails.collect();
+        assert!(fails.is_empty(), "fails on {fails:#?}");
+    }
 
     #[test]
     fn nothing_is_lost_wherever_one_writes() {
-        for source in TEXTS {
+        on_each(|source| {
             let untouched = new(source);
-            assert_eq!(untouched.settled(), *source, "untouched");
-            let places = places(&untouched);
-            assert!(!places.is_empty(), "{source:?}");
-            for spot in &places {
-                let at = untouched.written(*spot);
-                assert_eq!(untouched.spot(at), *spot, "{source:?}");
+            assert_eq!(untouched.settled(), source, "untouched");
+            assert!(!places(&untouched).is_empty(), "{source:?}");
+            for spot in places(&untouched) {
+                let at = untouched.written(spot);
+                assert_eq!(untouched.spot(at), spot, "{source:?}");
             }
-            // Each place alone, and some of the selections between two.
-            let alone = places.iter().map(|spot| (*spot, *spot));
-            let step = (places.len() / 9).max(1);
-            let some: Vec<Spot> = places.iter().copied().step_by(step).collect();
-            let pairs = some
-                .iter()
-                .flat_map(|a| some.iter().map(move |b| (*a, *b)))
-                .filter(|(a, b)| a != b);
-            for (a, b) in alone.chain(pairs) {
-                let mut from = untouched.clone();
-                let (anchor, caret) = (from.written(a), from.written(b));
-                from.select(anchor, caret);
-                assert_eq!(from.settled(), *source, "a caret alone");
+            for pair in selections(&untouched, 9) {
+                let from = selected(&untouched, pair);
+                assert_eq!(from.settled(), source, "a caret alone");
                 let moment = from.moment();
-                for (what, act) in ACTS {
-                    let mut text = from.clone();
-                    act(&mut text);
-                    whole(&text);
-                    let (first, last) = (a.line.min(b.line), a.line.max(b.line));
-                    kept(&untouched, &text, first, last, what);
+                let undone = |mut text: Text| {
                     // Back, and forth.
                     let (made, after) = (text.moment(), text.source.clone());
                     text.go_back(moment.clone());
-                    assert_eq!(text.source, *source);
+                    assert_eq!(text.source, source);
                     text.go_back(made);
                     assert_eq!(text.source, after);
-                    // Left at once, an empty line is nothing.
-                    text.select(0, 0);
-                    whole(&text);
+                };
+                for (forth, word) in [(false, false), (false, true), (true, false)] {
+                    let mut text = from.clone();
+                    takes_out(&mut text, forth, word);
+                    undone(text);
+                }
+                let mut base = from.clone();
+                base.delete();
+                for typed in [
+                    Typed::Words("x"),
+                    Typed::Words(" "),
+                    Typed::Words("p\nq"),
+                    Typed::Enter,
+                ] {
+                    let mut text = base.clone();
+                    puts_in(&mut text, typed);
+                    undone(text);
                 }
             }
-        }
+        });
     }
 
     #[test]
-    fn an_empty_line_left_gives_the_text_back() {
-        for source in TEXTS {
+    fn one_step_after_another_loses_nothing() {
+        #[derive(Clone, Copy)]
+        enum Key {
+            Back,
+            Forth,
+            Put(Typed),
+        }
+        use Key::{Back, Forth, Put};
+        let (enter, x) = (Put(Typed::Enter), Put(Typed::Words("x")));
+        let chains = [
+            [Back, Back, Back],
+            [Back, Back, x],
+            [Back, enter, x],
+            [Back, enter, enter],
+            [Forth, enter, x],
+            [Forth, Back, enter],
+            [enter, enter, x],
+        ];
+        on_each(|source| {
             let untouched = new(source);
-            for spot in places(&untouched) {
-                let kind = untouched.lines[spot.line].kind;
-                let leaf = untouched.leaf(spot).unwrap();
-                let paragraph = matches!(kind, PassageKind::Paragraph | PassageKind::Title(_));
-                if !paragraph || spot.at < leaf.text.len() || leaf.text.is_empty() {
+            for pair in selections(&untouched, 5) {
+                for chain in &chains {
+                    let mut text = selected(&untouched, pair);
+                    for step in chain {
+                        match step {
+                            Back => takes_out(&mut text, false, false),
+                            Forth => takes_out(&mut text, true, false),
+                            Put(typed) => {
+                                if text.has_selection() {
+                                    takes_out(&mut text, false, false);
+                                }
+                                puts_in(&mut text, *typed);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn what_was_typed_taken_out_gives_the_text_back() {
+        let (enter, x) = (Typed::Enter, Typed::Words("x"));
+        let acts: [(&[Typed], usize); 7] = [
+            (&[x], 1),
+            (&[Typed::Words(" ")], 1),
+            (&[Typed::Words("p\nq")], 3),
+            (&[enter], 1),
+            (&[enter, enter], 2),
+            (&[enter, x], 2),
+            (&[enter, enter, x], 3),
+        ];
+        on_each(|source| {
+            let untouched = new(source);
+            for pair in selections(&untouched, 5) {
+                let mut base = selected(&untouched, pair);
+                base.delete();
+                if base.written(base.spot(base.caret)) != base.caret {
+                    // Beside marks with nothing between them: what is typed is not in them.
                     continue;
                 }
-                let mut text = untouched.clone();
-                let at = text.written(spot);
-                text.select(at, at);
-                text.enter();
-                assert_eq!(text.settled(), *source, "after enter at {spot:?}");
-                text.select(at, at);
-                assert_eq!(text.source, *source, "left at {spot:?}");
+                for (typed, keys) in acts {
+                    let line = &base.lines[base.spot(base.caret).line];
+                    if keys == 3 && typed.len() == 1 && line.kind != PassageKind::Code {
+                        // In a paragraph, a line that goes on is one with the one before.
+                        continue;
+                    }
+                    let mut text = base.clone();
+                    for typed in typed {
+                        puts_in(&mut text, *typed);
+                    }
+                    let blank = matches!(typed, [Typed::Words(" ")]);
+                    if blank && text.read.lines.len() != base.read.lines.len() {
+                        // A blank after a dash makes an item, whose mark goes at once.
+                        continue;
+                    }
+                    let mut seen = vec![text.settled()];
+                    for _ in 0..keys {
+                        text.backspace(false);
+                        whole(&text);
+                        seen.push(text.settled());
+                    }
+                    assert!(
+                        seen.contains(&base.settled()),
+                        "{typed:?} at {} of {:?}: {seen:?}",
+                        base.caret,
+                        base.source
+                    );
+                }
             }
+        });
+    }
+
+    #[test]
+    fn what_is_cut_and_put_back_gives_the_text_back() {
+        on_each(|source| {
+            let untouched = new(source);
+            for (a, b) in selections(&untouched, 9) {
+                let (from, to) = (a.min(b), a.max(b));
+                let (first, last) = (&untouched.lines[from.line], &untouched.lines[to.line]);
+                let one = (from.line, from.leaf) == (to.line, to.leaf);
+                // The words of cells and of code are put back as words; marks cut in two are
+                // two pairs of marks.
+                let joined = first.joins() && last.joins();
+                let row = matches!(first.kind, PassageKind::Row { .. });
+                let marked = row && !untouched.leaf(from).unwrap().inlines.is_empty();
+                // Nor is a title one of several lines.
+                let title = !one && matches!(first.kind, PassageKind::Title(_));
+                let cells = !one && !joined || marked || title;
+                let halves = [from, to].iter().any(|spot| {
+                    let leaf = untouched.leaf(*spot).unwrap();
+                    let in_it = |drawn: &Range<usize>| drawn.start < spot.at && spot.at < drawn.end;
+                    leaf.inlines.iter().any(|inline| in_it(&inline.drawn))
+                });
+                if from == to || cells || halves {
+                    continue;
+                }
+                let mut text = selected(&untouched, (a, b));
+                let copied = text.copied();
+                text.delete();
+                text.paste(&copied);
+                whole(&text);
+                assert_eq!(text.source, source, "{from:?} to {to:?}, {copied:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_emptied_line_is_nothing_more_than_what_went() {
+        let keys = |source: &str, keys: &str| {
+            let mut text = text(source);
+            for key in keys.chars() {
+                match key {
+                    '<' => text.backspace(false),
+                    '/' => text.enter(),
+                    key => text.insert(&key.to_string()),
+                }
+                whole(&text);
+            }
+            (shown(&text), text.settled())
+        };
+        // Taken out with what parted it, never with a letter of the next.
+        let (_, settled) = keys("One\n\n---\n\nT|\n\nNext words\n", "<<");
+        assert!(settled.ends_with("\n\nNext words\n"), "{settled:?}");
+        assert_eq!(keys("> T|\n", "<<").0, "|\n");
+        let (_, settled) = keys("> One\n>\n> T|\n>\n> Next\n", "<");
+        assert_eq!(drawn(&settled), ["One", "Next"], "{settled:?}");
+        let (_, settled) = keys("> ```\n> code\n> ```\n> T|\n", "</x");
+        assert!(settled.starts_with("> ```\n> code\n> ```\n"), "{settled:?}");
+        assert_eq!(drawn(&settled), ["code", "x"], "{settled:?}");
+    }
+
+    #[test]
+    fn a_fence_put_in_a_block_of_code_does_not_close_it() {
+        let put = |source: &str, words: &str| after_it(source, |text| text.insert(words));
+        assert_eq!(
+            put("```sh\na|\n```\n\nTwo\n", "\n```\nb"),
+            "````sh\na\n```\nb|\n````\n\nTwo\n"
+        );
+        assert_eq!(
+            put("> ~~~\n> a|\n> ~~~\n", "\n~~~~"),
+            "> ~~~~~\n> a\n> ~~~~|\n> ~~~~~\n"
+        );
+        // Another mark, or one inside a line, closes nothing.
+        assert_eq!(put("```\na|\n```\n", "\n~~~"), "```\na\n~~~|\n```\n");
+        assert_eq!(put("```\na|\n```\n", " ```"), "```\na ```|\n```\n");
+    }
+
+    #[test]
+    fn a_bar_put_in_a_cell_stays_in_it() {
+        for words in ["a|b", "a\\|b", "a\\", "\\\\|"] {
+            let mut table = new("|c|d|\n|---|---|\n|e|f|\n");
+            table.select(2, 2);
+            table.insert(words);
+            whole(&table);
+            let row = &table.lines[0];
+            assert_eq!(row.leaves.len(), 2, "{:?}", table.source);
+            assert_eq!(
+                row.leaves[0].text,
+                format!("c{words}"),
+                "{:?}",
+                table.source
+            );
+            assert_eq!(row.leaves[1].text, "d");
         }
+        // One after the other, as they are typed.
+        let mut table = new("| c | d |\n|---|---|\n");
+        table.select(3, 3);
+        table.insert("\\");
+        table.insert("|");
+        assert_eq!(table.lines[0].leaves[0].text, "c\\|", "{:?}", table.source);
     }
 
     #[test]
@@ -2010,7 +2417,7 @@ mod tests {
         assert_eq!(entered("- One\n- |\n"), "- One\n\n|\n");
         assert_eq!(entered("- One\n- |\n- Two\n"), "- One\n\n|\n\n- Two\n");
         assert_eq!(entered("> One|\n"), "> One\n>\n> |\n");
-        assert_eq!(entered("**one| two**\n"), "**one**\n\n**|two**\n");
+        assert_eq!(entered("**one| two**\n"), "**one**\n\n|**two**\n");
         assert_eq!(entered("```\na|\n```\n"), "```\na\n|\n```\n");
         let out = after_it("> One|\n", |text| {
             text.enter();
