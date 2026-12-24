@@ -14,11 +14,12 @@ use gpui_design_system::{
     Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
     MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
-    NumberField, Piece, Popover, Progress, ProgressRing, QrCode, QuoteBlock, QuoteChip,
-    RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField, Section,
-    Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange, StripHandle, Subpage,
-    Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook,
-    TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette, text_input,
+    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode,
+    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
+    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
+    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
+    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
+    text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -817,6 +818,51 @@ fn a_popover_is_a_dialog_named_by_its_owner_that_takes_the_focus() {
     );
 }
 
+fn pointed(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let rows = [
+        PointedRow::new("dawn", "Dawn").line("At six"),
+        PointedRow::new("noon", "Noon"),
+        PointedRow::new("dusk", "Dusk"),
+    ];
+    let list = PointedList::new("hours", "Hours", rows, |open, toggle, _, _| {
+        Button::secondary("hour", "Hour")
+            .expanded(open)
+            .track_focus(toggle.focus())
+            .on_click(move |_, window, cx| toggle.call(window, cx))
+            .into_any_element()
+    })
+    .current(Some(page.at))
+    .on_change(tell!(cx, |_page, pointing| format!("{pointing:?}")));
+    vec![list.into_any_element()]
+}
+
+#[test]
+fn a_pointed_list_is_a_named_list_box_that_says_its_current_row_and_the_one_pointed_at() {
+    use gpui_kit::test::TestWindowExt as _;
+    let (client, view) = page(pointed);
+    client.click(Role::Button, "Hour");
+    let hour = client.find(Role::Button, "Hour").node;
+    assert_eq!(hour.is_expanded(), Some(true));
+    client.find(Role::Dialog, "Hours");
+    let roles = client.nodes();
+    assert!(roles.iter().any(|found| found.node.role() == Role::ListBox));
+    let dawn = client.find(Role::ListBoxOption, "Dawn").node;
+    assert_eq!(dawn.toggled(), Some(Toggled::True));
+    assert_eq!(dawn.description(), Some("At six"));
+    assert_eq!(client.focused(), (Role::ListBoxOption, "Dawn".into()));
+
+    client.update(|window, cx| window.press("down", cx));
+    client.settle();
+    assert_eq!(client.focused(), (Role::ListBoxOption, "Noon".into()));
+    let noon = client.find(Role::ListBoxOption, "Noon").node;
+    assert_eq!(noon.is_selected(), Some(true));
+    assert_eq!(noon.toggled(), Some(Toggled::False));
+
+    client.click(Role::ListBoxOption, "Dusk");
+    assert_eq!(told(&client, &view), ["At(1)", "Chosen(2)"]);
+    assert!(client.try_find(Role::Dialog, "Hours").is_none());
+}
+
 fn pickers(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     vec![
         ColourPicker::new("tint", page.tint)
@@ -1427,8 +1473,8 @@ fn a_chart_s_table_is_a_table_of_headers_and_cells() {
 // ── Every control, and the cost ────────────────────────────────────────────────────────────────
 
 /// Every page of this file with nothing over it.
-const PAGES: [Draw; 11] = [
-    rows, controls, sets, folds, lists, fields, read, pickers, groups, facts, models,
+const PAGES: [Draw; 12] = [
+    rows, controls, sets, folds, lists, fields, read, pickers, groups, facts, models, pointed,
 ];
 
 #[test]
