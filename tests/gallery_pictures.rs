@@ -94,11 +94,13 @@ fn what_opens_by_a_gesture_is_drawn_open() {
         "components-subpage",
         "components-toasts-off-a-bar",
         "list-parts-open",
+        "code-editor-focused",
+        "code-editor-given",
     ];
     for theme in ["dark", "light"] {
         for opened in opened {
             // The theme comes after the example's name.
-            let example = ["gallery", "components", "list-parts"]
+            let example = ["gallery", "components", "list-parts", "code-editor"]
                 .into_iter()
                 .find(|example| opened.starts_with(example))
                 .unwrap();

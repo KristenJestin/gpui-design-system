@@ -643,8 +643,66 @@ state: keyword (magenta), string (lime), type (yellow), number and constant (pin
 (sky) are hues of their own, clear of every state's hue and of each other, lighter on a dark page
 as a chart's series are, and moved until they read on `card` and `card2`. A comment is `faint`,
 punctuation `text`, and a diff's lines `ok` and `fail`, as `add` and `del` are. Code cross-fades
-with the theme. The kit holds no highlighter: the application tells the kinds apart and draws
-each in its ink.
+with the theme. `Ink` names a kind and `Syntax::ink` gives its colour. The kit holds no
+highlighter: the application tells the kinds apart and draws each in its ink, or gives them to a
+`CodeEditor`.
+
+## An editor of code
+
+`CodeEditor` is a text of code that is edited, or only read: its lines are numbered, a long one
+scrolls sideways, and it is as large as what holds it. The editing is gpui-base's own engine, which
+the kit already stands on: no dependency comes with it, and no grammar.
+
+```rust
+use gpui_design_system::{CodeEditor, CodeEvent, Coloured, Icon, Ink, LineMark, Tone};
+
+let code = cx.new(|cx| {
+    let mut code = CodeEditor::new("code", "Source", text, window, cx);
+    code.set_colouring(
+        |line, _| Coloured {
+            inks: line.find("//").map(|at| (at..line.len(), Ink::Comment)).into_iter().collect(),
+            then: 0,
+        },
+        cx,
+    );
+    code
+});
+cx.subscribe(&code, |app, code, event: &CodeEvent, cx| match event {
+    CodeEvent::Changed => app.read_again(code.read(cx).text(cx)),
+    CodeEvent::CaretLine(line) => app.show_what_is_on(*line),
+    CodeEvent::Left => {}
+})
+.detach();
+```
+
+- `set_colouring(f, cx)`: `f` is given a line, without its end, and what the line above left, a
+  number whose meaning is its own (0 for the first line, 1 inside a comment that is still open). It
+  gives back the ranges of bytes that have an `Ink`, in their order, and what the line leaves to
+  the next. It is called again for a line that changed, then for those below while what they are
+  left changes, 32 KB at a time: the typing never waits for the end of a long text. A line over
+  10,000 bytes keeps the ink of the text.
+- `set_marks([LineMark::new(line, tone, sign)], cx)`: the marks from now on, one to a line, the
+  first line being 1. A mark washes its line and puts its sign beside the number; it follows its
+  line as the text changes above.
+- `line(cx)` is the line of the caret, `CaretLine` says it when it is another one.
+  `go_to_line(line, cx)` puts the caret on a line and brings it into sight, and never takes the
+  focus; it is not told back.
+- `text(cx)`, and `set_text(text, window, cx)` for a text that comes from outside: the caret and
+  the first line in sight stay on what they are on, and one undo takes it back. It is not told as
+  `Changed`; its undo is.
+- `set_saved(text, cx)` says what is saved (at first, the text it was made with), `differs()`
+  whether the text is another one.
+- `set_read_only(true, cx)`: the caret, the selection and the copy stay, and `set_text` still
+  works. What was typed before can no longer be undone.
+- `Tab` writes a tab, drawn over 4 columns. `Escape` leaves the text and says `Left`; from there
+  `Tab` goes on and `Shift+Tab` comes back, and the next `Escape` is what is around's. In a text
+  that is only read, `Tab` goes on.
+- It has no search, no folding and no list of completions. `Ctrl+F` is left to the application.
+
+The frame and the line of the caret fade with the focus and the frame with the hover, over `HOVER`;
+marks fade in and out over `HOVER`; a line out of sight is glided to over `PANEL`, which a scroll of
+the person's stops. A test finds `<id>-text`, and in `seen` `<id>-ring` and `<id>-mark-<line>`. A
+mark is not told to a screen reader: what it says is also said elsewhere (a message under the text).
 
 ## A QR code
 
@@ -1145,7 +1203,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `TreeRow` | tree item | level (`.level(n)`: 1 for a `top` row, 2 otherwise), expanded, selected |
 | `ListCard`, `ListRow`, `FlatRow`, `RemovableChip` | list, list item | selected |
 | `ScrollStrip` given a `.role(role, name)`, `ScrollArea` given a `.role(role)` | that role | |
-| `TokenField`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
+| `TokenField`, `CodeEditor`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
@@ -1219,13 +1277,14 @@ cargo test --no-default-features
 cargo run --example gallery
 cargo run --example components
 cargo run --example list_parts
+cargo run --example code_editor
 ```
 
 The tests run on GPUI's test platform and open no window.
 
 ## Pictures of the examples
 
-A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the three examples,
+A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the four examples,
 in both themes: each page whole, and what only shows itself after a gesture drawn open. The `gallery`
 job of the run makes them in a compositor without a screen, and keeps them for 14 days:
 
