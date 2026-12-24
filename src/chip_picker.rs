@@ -139,6 +139,7 @@ impl RenderOnce for RemovableChip {
             Some(detail) => format!("{} {detail}", self.label).into(),
             None => self.label.clone(),
         };
+        let (name_id, detail_id) = (part(&self.id, "label"), part(&self.id, "detail"));
         let words = div()
             .min_w_0()
             .flex()
@@ -146,14 +147,17 @@ impl RenderOnce for RemovableChip {
             .gap(px(6.))
             .child(
                 div()
+                    .id(name_id)
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(self.label.clone()),
+                    .child(self.label.clone())
+                    .test_support(),
             )
             .children(self.detail.map(|detail| {
                 div()
+                    .id(detail_id)
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -161,6 +165,7 @@ impl RenderOnce for RemovableChip {
                     .text_in(FontRole::Ui, 11.)
                     .text_color(p.faint)
                     .child(detail)
+                    .test_support()
             }));
         let remove = Button::icon(
             part(&self.id, "remove"),

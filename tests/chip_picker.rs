@@ -538,3 +538,98 @@ fn the_marked_row_moves_its_fill_over_hover_and_a_long_menu_scrolls_to_it(cx: &m
         "the keys went down the whole list, 26 items long, to its last"
     );
 }
+
+/// Chips side by side: one with a detail that has no room, the same name alone, a name that has
+/// no room by itself, with a detail and without one, and a chip that holds both whole.
+struct Named;
+
+const LONG_DETAIL: &str = "redis-server --port 6380 --save 60 1000 --dir data/cache";
+const LONG_NAME: &str = "a cache whose name alone is wider than the widest chip can be";
+
+impl Render for Named {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p(px(40.))
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(
+                RemovableChip::new("long-detail", "cache")
+                    .detail(LONG_DETAIL)
+                    .at_rest(),
+            )
+            .child(RemovableChip::new("alone", "cache").at_rest())
+            .child(
+                RemovableChip::new("long-both", LONG_NAME)
+                    .detail(LONG_DETAIL)
+                    .at_rest(),
+            )
+            .child(RemovableChip::new("long-name", LONG_NAME).at_rest())
+            .child(RemovableChip::new("short", "api").detail("v2").at_rest())
+    }
+}
+
+fn named(cx: &mut TestAppContext) -> &mut VisualTestContext {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Named);
+    cx.simulate_resize(size(px(600.), px(400.)));
+    // A text learns that it is cut as it is drawn, and says so from the next frame.
+    cx.update(|window, cx| window.render_frame(cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    cx
+}
+
+/// The words of the tooltip of the chip `id` once the pointer rests on its name, if any.
+fn said_on_hover(id: &str, cx: &mut VisualTestContext) -> Option<String> {
+    let name = format!("{id}-label");
+    cx.update(|window, cx| window.hover(name, cx));
+    advance(cx, TOOLTIP + HOVER * 2);
+    let tooltip = format!("{id}-words-tooltip");
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window
+            .try_find(tooltip)
+            .and_then(|found| found.label().map(str::to_string))
+    })
+}
+
+#[gpui_kit::test]
+fn a_chip_with_a_long_detail_keeps_its_name_whole(cx: &mut TestAppContext) {
+    let cx = named(cx);
+    let whole = width("alone-label", cx).unwrap();
+    assert_eq!(width("long-detail-label", cx), Some(whole), "the name");
+    assert!(
+        width("long-detail", cx).unwrap() <= px(246.),
+        "the chip is no wider than a chip grows, its margin aside"
+    );
+    assert_eq!(
+        said_on_hover("long-detail", cx),
+        Some(format!("cache {LONG_DETAIL}"))
+    );
+}
+
+#[gpui_kit::test]
+fn a_name_wider_than_its_chip_is_cut_and_said_whole_in_a_tooltip(cx: &mut TestAppContext) {
+    let cx = named(cx);
+    for id in ["long-both", "long-name"] {
+        let (chip, name) = (
+            width(id, cx).unwrap(),
+            width(&format!("{id}-label"), cx).unwrap(),
+        );
+        assert!(chip <= px(246.), "{id}: {chip:?}");
+        assert!(name < chip, "{id}: the name {name:?} stays in {chip:?}");
+    }
+    assert_eq!(
+        said_on_hover("long-both", cx),
+        Some(format!("{LONG_NAME} {LONG_DETAIL}"))
+    );
+    assert_eq!(said_on_hover("long-name", cx), Some(LONG_NAME.to_string()));
+}
+
+#[gpui_kit::test]
+fn a_chip_that_holds_its_words_has_no_tooltip(cx: &mut TestAppContext) {
+    let cx = named(cx);
+    assert_eq!(said_on_hover("short", cx), None);
+    assert_eq!(said_on_hover("alone", cx), None);
+}
