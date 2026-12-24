@@ -4,10 +4,16 @@
 //! the chosen one with a check that fades along it. Picking one closes the list; so do Escape and
 //! a click outside it.
 //!
+//! Given a focus ([`Select::track_focus`]), the closed select is a stop of the Tab key with the
+//! kit's ring, Enter, Space, Down and Up open it, and closing its list leaves it the keyboard. A
+//! key of the application's opens it through a [`SelectOpener`] ([`Select::opened_by`]); closed,
+//! the keyboard is then back where it was before. Tab in an open list closes it and goes on from
+//! the select.
+//!
 //! A long list stops at about eight rows, and short of the window's edge, and scrolls inside
 //! ([`ScrollArea`], `<id>-list`): it opens scrolled to the chosen option. The arrows move the
 //! active option, whose fill moves over [`HOVER`], and keep it in view; Enter picks it. A closed
-//! select with the focus opens on an arrow or Enter.
+//! select with the focus opens on an arrow, Enter or Space.
 //!
 //! A list too long to look through is searched ([`Select::searchable`]): the kit's
 //! [`SearchField`] stands above the options, `<id>-search`, and has the caret as the list opens.
@@ -35,7 +41,7 @@
 //! [`presence`](crate::presence), they unfold when the option is chosen and fold away when another
 //! is.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -43,19 +49,20 @@ use std::time::{Duration, Instant};
 use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, ElementId, Entity, FocusHandle, Focusable as _,
-    FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas,
-    div, point, px,
+    AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
+    Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
+    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, WeakEntity, Window, actions, canvas, div, gpui, point, px,
 };
 
 use crate::a11y::Says as _;
+use crate::button::FOCUS_GAP;
 use crate::color::mix;
 use crate::dropdown::{Align, Handler, Width, list_overlay};
 use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
-use crate::interact::{fade, hoverable, selectable};
+use crate::interact::{fade, focus_ring, hoverable, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::reveal::{changed, presence, presence_of};
@@ -75,6 +82,40 @@ const LIST_FRAME: f32 = 24.;
 const SEARCH_GAP: f32 = 4.;
 /// No option is the active one: a mixed choice, before an arrow is pressed.
 const NONE: usize = usize::MAX;
+/// The key context of a select whose list is open: Tab there is the select's before it moves on.
+const OPEN_CONTEXT: &str = "KitSelectOpen";
+
+actions!(kit_select, [Leave]);
+
+/// Binds the keys of an open list. The kit's `init` calls it.
+pub(crate) fn install(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", Leave, Some(OPEN_CONTEXT)),
+        KeyBinding::new("shift-tab", Leave, Some(OPEN_CONTEXT)),
+    ]);
+}
+
+/// Opens a [`Select`] from a key or an action of the application's. The screen keeps one, gives
+/// it to the select ([`Select::opened_by`]) and calls [`open`](Self::open). It is one value for
+/// one select.
+#[derive(Clone, Default)]
+pub struct SelectOpener(Rc<RefCell<Option<WeakEntity<Open>>>>);
+
+impl SelectOpener {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Opens the select's list, the keyboard in it (in its search field when it has one). Closed,
+    /// the keyboard is back where it is now. Nothing happens while the select is disabled, not
+    /// drawn, behind a dialog or open already.
+    pub fn open(&self, window: &mut Window, cx: &mut App) {
+        let state = self.0.borrow().as_ref().and_then(WeakEntity::upgrade);
+        if let Some(state) = state {
+            state.update(cx, |s, cx| s.open_for_application(window, cx));
+        }
+    }
+}
 
 /// How the pill of a compact select is drawn for the option chosen: a fill, an ink and a border,
 /// all read from the palette of now so that they follow the theme.
@@ -233,6 +274,11 @@ struct Open {
     field: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
     active: usize,
+    /// The option active as the list opens.
+    start: usize,
+    disabled: bool,
+    /// The application opened the list: what had the keyboard then, if anything did.
+    before: Option<Option<FocusHandle>>,
     scroll: ScrollHandle,
     /// The list has just opened and is to be scrolled to the chosen option.
     reveal: bool,
@@ -258,6 +304,54 @@ impl Open {
             .as_ref()
             .is_some_and(|input| input.focus_handle(cx).is_focused(window))
     }
+
+    fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        self.open = true;
+        self.active = self.start;
+        self.refused = None;
+        // A new scroll: the last one measured the list where the field was then, and would scroll
+        // it from there.
+        self.scroll = ScrollHandle::new();
+        self.reveal = true;
+        self.tall = px(0.);
+        self.query = SharedString::default();
+        match self.search.clone() {
+            Some(input) => {
+                input.update(cx, |input, cx| input.clean(window, cx));
+                window.focus(&input.focus_handle(cx), cx);
+            }
+            None => window.focus(&self.focus, cx),
+        }
+    }
+
+    fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        self.open = false;
+        let searching = self.searching(window, cx);
+        let before = self.before.take();
+        // What took the keyboard meanwhile keeps it.
+        if !searching && !self.focus.is_focused(window) {
+            return;
+        }
+        match before {
+            Some(Some(before)) => window.focus(&before, cx),
+            Some(None) => window.blur(cx),
+            // The search field goes with the list: the arrows open it again.
+            None if searching => window.focus(&self.focus, cx),
+            None => {}
+        }
+    }
+
+    fn open_for_application(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let behind = crate::held::top(window, cx)
+            .is_some_and(|dialog| !dialog.contains(&self.focus, window));
+        if self.disabled || self.open || behind {
+            return;
+        }
+        self.before = Some(window.focused(cx));
+        self.show(window, cx);
+    }
 }
 
 #[derive(IntoElement)]
@@ -273,6 +367,8 @@ pub struct Select {
     on_choose: Option<OnChoose>,
     mixed: Option<SharedString>,
     on_add: Option<OnAdd>,
+    focus: Option<FocusHandle>,
+    opener: Option<SelectOpener>,
 }
 
 impl Select {
@@ -295,6 +391,8 @@ impl Select {
             on_choose: None,
             mixed: None,
             on_add: None,
+            focus: None,
+            opener: None,
         }
     }
 
@@ -351,6 +449,20 @@ impl Select {
         self
     }
 
+    /// The select is what `focus` is on: closed, it is a stop of the Tab key, Enter, Space, Down
+    /// and Up open it, and closing its list leaves it the keyboard. While the keyboard is on it, a
+    /// ring stands around it, fading over [`HOVER`]. A disabled one is no stop.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    /// `opener` opens this select from a key or an action of the application's.
+    pub fn opened_by(mut self, opener: &SelectOpener) -> Self {
+        self.opener = Some(opener.clone());
+        self
+    }
+
     /// Called with the index of the option picked, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_choose = Some(Rc::new(f));
@@ -381,6 +493,9 @@ impl RenderOnce for Select {
             field: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
             active: 0,
+            start: 0,
+            disabled: false,
+            before: None,
             scroll: ScrollHandle::new(),
             reveal: false,
             search: searchable.then(|| {
@@ -398,6 +513,9 @@ impl RenderOnce for Select {
             to: want,
             tone: Motion::settled(1.0),
         });
+        if let Some(opener) = &self.opener {
+            *opener.0.borrow_mut() = Some(state.downgrade());
+        }
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         // Enabled or not is a state: it fades over HOVER instead of switching.
@@ -446,13 +564,26 @@ impl RenderOnce for Select {
             found.push(adds);
             rows.push(rows.last().map_or(1, |row| row + 2));
         }
+        let start = if self.mixed.is_some() {
+            NONE
+        } else {
+            self.chosen
+        };
         let (open, motion, field_bounds, focus, marked, scroll, tall, pill) =
             state.update(cx, |s, cx| {
+                s.start = start;
+                s.disabled = self.disabled;
+                if let Some(focus) = &self.focus {
+                    s.focus = focus.clone().tab_stop(!self.disabled);
+                }
                 if self.disabled {
                     s.open = false;
                     // A disabled select takes no focus, and one that had it gives it up.
                     if s.focus.is_focused(window) || s.searching(window, cx) {
-                        window.blur(cx);
+                        match s.before.take().flatten() {
+                            Some(before) => window.focus(&before, cx),
+                            None => window.blur(cx),
+                        }
                     }
                 }
                 // Another text: the list starts again from its first match.
@@ -517,36 +648,16 @@ impl RenderOnce for Select {
             window.request_animation_frame();
         }
         let t = motion.value(now);
-        let start = if self.mixed.is_some() {
-            NONE
-        } else {
-            self.chosen
-        };
         let set_open = {
             let state = state.clone();
             move |open: bool, window: &mut Window, cx: &mut App| {
                 state.update(cx, |s, cx| {
-                    s.open = open;
-                    cx.notify();
                     if open {
-                        s.active = start;
-                        s.refused = None;
-                        // A new scroll: the last one measured the list where the field was then,
-                        // and would scroll it from there.
-                        s.scroll = ScrollHandle::new();
-                        s.reveal = true;
-                        s.tall = px(0.);
-                        s.query = SharedString::default();
-                        match s.search.clone() {
-                            Some(input) => {
-                                input.update(cx, |input, cx| input.clean(window, cx));
-                                window.focus(&input.focus_handle(cx), cx);
-                            }
-                            None => window.focus(&s.focus, cx),
-                        }
-                    } else if s.searching(window, cx) {
-                        // The search field goes with the list: the arrows open it again.
-                        window.focus(&s.focus, cx);
+                        // Opened from itself: closing leaves it the keyboard.
+                        s.before = None;
+                        s.show(window, cx);
+                    } else {
+                        s.hide(window, cx);
                     }
                 });
             }
@@ -687,6 +798,20 @@ impl RenderOnce for Select {
                 }
             }) as Handler
         });
+        // Only a select given a focus says where the keyboard is.
+        let ring = self.focus.as_ref().and_then(|_| {
+            let (shown, ink) = focus_ring(&self.id, &focus, window, cx);
+            (shown > 0.0).then(|| {
+                div()
+                    .absolute()
+                    .top(px(-FOCUS_GAP))
+                    .left(px(-FOCUS_GAP))
+                    .right(px(-FOCUS_GAP))
+                    .h(px(height + 2. * FOCUS_GAP))
+                    .surface(Surface::new(radius + px(FOCUS_GAP)).line(ink.opacity(shown)))
+            })
+        });
+        let leave = state.clone();
         let (keys, key_choose) = (state.clone(), self.on_choose.clone());
         let (options, last) = (self.options.len(), found.len());
         let (found, key_add, rows_of) = (found.clone(), add.clone(), rows.clone());
@@ -695,10 +820,22 @@ impl RenderOnce for Select {
             .role(Role::Group)
             .when(!self.disabled, |d| d.track_focus(&focus))
             .children(crate::follow::stop(focus.is_focused(window)))
+            .when(open, |d| d.key_context(OPEN_CONTEXT))
+            // The caret leaves with the list closed behind it, from the select's own place: the
+            // key then goes on to what moves the focus.
+            .on_action(move |_: &Leave, window, cx| {
+                leave.update(cx, |s, cx| {
+                    if s.open {
+                        s.before = None;
+                        s.hide(window, cx);
+                    }
+                });
+                cx.propagate();
+            })
             .on_key_down(move |event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" if open => close(false, window, cx),
-                    "down" | "up" | "enter" if !open && (last > 0 || addable) => {
+                    "down" | "up" | "enter" | "space" if !open && (last > 0 || addable) => {
                         close(true, window, cx)
                     }
                     key @ ("down" | "up") if open && last > 0 => keys.update(cx, |s, cx| {
@@ -715,11 +852,6 @@ impl RenderOnce for Select {
                         }
                         cx.notify();
                     }),
-                    // The caret leaves with the list closed behind it, from the select's own place.
-                    "tab" if open && searchable => {
-                        close(false, window, cx);
-                        return;
-                    }
                     "enter" if open => {
                         let active = keys.read(cx).active;
                         if !found.get(active).is_some_and(|found| *found) {
@@ -753,7 +885,8 @@ impl RenderOnce for Select {
                 (None, true) => d.self_start(),
                 (None, false) => d.w_full(),
             })
-            .child(field);
+            .child(field)
+            .children(ring);
         if t == 0.0 && !open {
             return root.test_support();
         }

@@ -23,10 +23,11 @@ use gpui_design_system::{
     CutText, DotKind, Drawer, EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons,
     Identity, KeyList, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, NumberField,
     Piece, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
-    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOption, SetHere, Shadow, Side,
-    Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token, TokenField,
-    TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta,
-    palette, presence, section_label, selectable, text_input, tree_children, typography,
+    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
+    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
+    TokenField, TokenLook, TokenText, TreeRow, Type, Typeset, carrying, enter, follow_theme, fuzzy,
+    icon, meta, palette, presence, section_label, selectable, text_input, tree_children,
+    typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -140,6 +141,9 @@ struct Gallery {
     /// The albums a list adds to, the one chosen, and the row being renamed.
     albums: Vec<SharedString>,
     album: Option<usize>,
+    /// The select of the albums, as a stop of the Tab key and for the button that opens it.
+    album_focus: FocusHandle,
+    album_opener: SelectOpener,
     renaming: Option<usize>,
     members: Vec<Member>,
     thinking: Entity<PulsingLabel>,
@@ -449,6 +453,8 @@ impl Gallery {
         Self {
             albums: vec!["Summer by the sea".into(), "Portraits".into()],
             album: None,
+            album_focus: cx.focus_handle(),
+            album_opener: SelectOpener::new(),
             renaming: None,
             members,
             picker_input,
@@ -530,6 +536,8 @@ impl Gallery {
             .map(|name| SelectOption::new(name.clone(), name.clone()));
         let mut album = Select::new("g-album", options, self.album.unwrap_or(0))
             .searchable("Search albums")
+            .track_focus(&self.album_focus)
+            .opened_by(&self.album_opener)
             .on_choose(move |index, _, cx| {
                 chosen
                     .update(cx, |gallery, cx| {
@@ -583,8 +591,12 @@ impl Gallery {
                 .rename(rename)
         });
         let long = "A very long name of a photograph taken by the sea_08";
+        let opener = self.album_opener.clone();
+        let change = Button::quiet("g-album-change", "Change the album")
+            .on_click(move |_, window, cx| opener.open(window, cx));
         panel("Names", cx)
             .child(album)
+            .child(change)
             .children(rows)
             .child(CutText::new("g-cut", long).keep("_08"))
             .child(CutText::new("g-cut-lines", long).keep("_08").two_lines())
