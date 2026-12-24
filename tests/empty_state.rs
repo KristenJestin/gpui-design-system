@@ -9,10 +9,11 @@ use std::rc::Rc;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{ENTER, MAX_STAGGER, STAGGER};
 use gpui_design_system::{Button, EmptyState, Icon};
+use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Bounds, Context, IntoElement, ParentElement, Pixels, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div, px,
+    AppContext, Bounds, Context, IntoElement, Modifiers, MouseButton, ParentElement, Pixels,
+    Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
 struct Room {
@@ -111,6 +112,53 @@ fn its_button_is_clicked(cx: &mut TestAppContext) {
     let (made, cx) = room(800., 600., true, cx);
     cx.update(|window, cx| window.click("new", cx));
     assert_eq!(made.get(), 1);
+}
+
+const WHY: &str = "Line 12 is not closed.";
+
+struct Failed {
+    is_selectable: bool,
+}
+
+impl Render for Failed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let empty = EmptyState::new("empty", Icon::Warning, "It cannot be read").line(WHY);
+        div().size_full().child(match self.is_selectable {
+            true => empty.selectable(),
+            false => empty,
+        })
+    }
+}
+
+/// What is on the clipboard once the line was dragged over and copied.
+fn copied(is_selectable: bool, cx: &mut TestAppContext) -> Option<String> {
+    init(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let failed = cx.new(|_| Failed { is_selectable });
+        Root::new(failed, window, cx)
+    });
+    cx.update(|window, cx| window.render_frame(cx));
+    let line = bounds("empty-line-0", cx);
+    let (from, to) = (
+        point(line.left() + px(1.), line.center().y),
+        point(line.right() - px(1.), line.center().y),
+    );
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_keystrokes("ctrl-c");
+    cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+#[gpui_kit::test]
+fn its_lines_are_selected_and_copied_when_it_says_so(cx: &mut TestAppContext) {
+    assert_eq!(copied(true, cx).as_deref(), Some(WHY));
+}
+
+#[gpui_kit::test]
+fn its_lines_are_not_selected_unless_it_says_so(cx: &mut TestAppContext) {
+    assert_eq!(copied(false, cx), None);
 }
 
 #[test]

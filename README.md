@@ -1022,8 +1022,9 @@ Curtain::new("versions", "Place of the line", self.share)
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
 up to two lines and up to two buttons in the middle of the room it is given (give it a size). In a
-room too small it starts at the top and scrolls. `EmptyLine` stays for the one line of an empty
-list inside a page.
+room too small it starts at the top and scrolls. `.selectable()` lets its lines be selected and
+copied, for an error someone looks up (the window needs the `Root` of gpui-kit). `EmptyLine` stays
+for the one line of an empty list inside a page.
 
 ## A choice that may have none
 
@@ -1213,7 +1214,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `ColourRow` | button, and its value read | the colour or the word for several, expanded |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `Curtain` | slider | the place of the line, in percent; it takes `Increment`, `Decrement` and `SetValue` |
-| `EmptyState` | group, its lines read | |
+| `EmptyState` | group, its lines read; copied when `selectable` | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
