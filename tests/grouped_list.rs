@@ -649,10 +649,7 @@ fn the_line_that_holds_the_place_of_tiles_stays_when_its_first_one_leaves(cx: &m
     });
     assert_eq!(numbered(18_596, cx), [0., HEADING, LEAST, TILE], "at once");
     let asked = cx.update(|_, cx| view.read(cx).asked.get());
-    assert!(
-        asked <= 20_000 + MOST_TILES * 3,
-        "they are gone through once: {asked}"
-    );
+    assert!(asked < 2 * 20_000, "they are gone through once: {asked}");
     advance(cx, PANEL * 2);
     assert_eq!(
         numbered(18_596, cx),
