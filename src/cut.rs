@@ -27,32 +27,48 @@ use crate::ids::part;
 
 /// What the probe saw the last time the element was laid out.
 #[derive(Clone, Copy, Default, PartialEq)]
-struct Seen {
-    cut: bool,
+pub(crate) struct Seen {
+    pub(crate) cut: bool,
     height: Pixels,
 }
 
 /// `element`, a one-line text clipped by its frame (`overflow_hidden` and `text_ellipsis`), with `text` for its tooltip when `text` is wider than the element. It
 /// needs an id; the tooltip is `<id>-tooltip`.
 pub fn tipped_when_cut(
-    mut element: Stateful<Div>,
+    element: Stateful<Div>,
     text: impl Into<SharedString>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let text: SharedString = text.into();
+    let (element, now) = probed(element, text.clone(), window, cx);
+    if now.cut {
+        tipped(element, text, now.height.into(), window, cx).into_any_element()
+    } else {
+        element.test_support().into_any_element()
+    }
+}
+
+/// `element` with the probe of [`tipped_when_cut`] on it, and what it saw in the last frame: for
+/// a text whose tooltip is another element's.
+pub(crate) fn probed(
+    mut element: Stateful<Div>,
+    text: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Stateful<Div>, Seen) {
     let id = element
         .interactivity()
         .element_id
         .clone()
         .expect("an element with a tooltip has an id");
-    let text: SharedString = text.into();
     // The probe covers the padding box: the text's room is what the padding leaves.
     let padding = element.style().padding.clone();
     let key = ElementId::NamedChild(Arc::new(id), "cut".into());
     let seen = window.use_keyed_state(key, cx, |_, _| Seen::default());
     let now = *seen.read(cx);
     let probe = {
-        let (seen, text) = (seen.clone(), text.clone());
+        let seen = seen.clone();
         canvas(
             move |bounds, window, cx| {
                 let style = window.text_style();
@@ -87,12 +103,7 @@ pub fn tipped_when_cut(
         .absolute()
         .size_full()
     };
-    let element = element.relative().child(probe);
-    if now.cut {
-        tipped(element, text, now.height.into(), window, cx).into_any_element()
-    } else {
-        element.test_support().into_any_element()
-    }
+    (element.relative().child(probe), now)
 }
 
 /// What a text that has no room is broken after, onto its second line.
