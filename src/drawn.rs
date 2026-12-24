@@ -254,7 +254,10 @@ impl RenderOnce for DrawnBlock {
             (s.chosen, s.shown, s.from, s.motion.value(now), running)
         });
         if running {
-            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+            {
+                eprintln!("raf {}:{}", file!(), line!());
+                window.request_animation_frame();
+            }
         }
 
         // The controls come to life once drawn.
@@ -397,7 +400,10 @@ impl RenderOnce for DrawnBlock {
 
         let spin = window.use_keyed_state(part(&id, "since"), cx, move |_, _| now);
         let turn = if arriving.is_some() && !reduce {
-            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+            {
+                eprintln!("raf {}:{}", file!(), line!());
+                window.request_animation_frame();
+            }
             let since = *spin.read(cx);
             (now.saturating_duration_since(since).as_secs_f32() / TURN.as_secs_f32()).fract()
         } else {

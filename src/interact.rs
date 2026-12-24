@@ -234,7 +234,10 @@ pub(crate) fn feel(id: &ElementId, window: &mut Window, cx: &mut App) -> (Entity
         || feel.press.is_running(now)
         || feel.chosen.is_some_and(|chosen| chosen.is_running(now))
     {
-        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+        {
+            eprintln!("raf {}:{}", file!(), line!());
+            window.request_animation_frame();
+        }
     }
     let sample = Sample {
         hover: feel.hover.value(now),
@@ -266,7 +269,10 @@ pub fn fade(
         *motion
     });
     if motion.is_running(now) {
-        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+        {
+            eprintln!("raf {}:{}", file!(), line!());
+            window.request_animation_frame();
+        }
     }
     motion.value(now)
 }
@@ -322,7 +328,10 @@ pub fn tint(
         )
     });
     if running {
-        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+        {
+            eprintln!("raf {}:{}", file!(), line!());
+            window.request_animation_frame();
+        }
     }
     color
 }
@@ -347,7 +356,10 @@ pub(crate) fn choose(feel: &Entity<Feel>, chosen: bool, window: &mut Window, cx:
         *motion
     });
     if motion.is_running(now) {
-        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+        {
+            eprintln!("raf {}:{}", file!(), line!());
+            window.request_animation_frame();
+        }
     }
     motion.value(now)
 }

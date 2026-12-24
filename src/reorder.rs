@@ -1147,7 +1147,10 @@ impl RenderOnce for Reorderable {
             )
         });
         if running {
-            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+            {
+                eprintln!("raf {}:{}", file!(), line!());
+                window.request_animation_frame();
+            }
         }
         let (heights, frame, focus) = {
             let s = state.read(cx);

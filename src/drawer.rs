@@ -118,7 +118,10 @@ impl Render for Drawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = cx.background_executor().now();
         if self.slide.is_running(now) {
-            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+            {
+                eprintln!("raf {}:{}", file!(), line!());
+                window.request_animation_frame();
+            }
         } else {
             self.slide.settle(now);
         }

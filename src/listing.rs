@@ -279,7 +279,10 @@ impl RenderOnce for Item {
         let at = drive(&state, !self.placement.gone, window, cx);
         let slide = state.read(cx).slide;
         if slide.is_running(now) {
-            { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+            {
+                eprintln!("raf {}:{}", file!(), line!());
+                window.request_animation_frame();
+            }
         }
         let offset = (f32::from(at.height.get()) + self.gap) * slide.value(now);
         shown_frame(

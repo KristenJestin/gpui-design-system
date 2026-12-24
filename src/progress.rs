@@ -111,7 +111,10 @@ impl RenderOnce for Progress {
                     *motion
                 });
                 if motion.is_running(now) {
-                    { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+                    {
+                        eprintln!("raf {}:{}", file!(), line!());
+                        window.request_animation_frame();
+                    }
                 } else {
                     state.update(cx, |motion, _| motion.settle(now));
                 }
@@ -128,7 +131,10 @@ impl RenderOnce for Progress {
                 let start = match reduce {
                     true => (1.0 - STRIPE) / 2.0,
                     false => {
-                        { eprintln!("raf {}:{}", file!(), line!()); window.request_animation_frame(); }
+                        {
+                            eprintln!("raf {}:{}", file!(), line!());
+                            window.request_animation_frame();
+                        }
                         stripe_start(now.saturating_duration_since(epoch(now)))
                     }
                 };
