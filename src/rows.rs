@@ -18,8 +18,9 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
+use crate::branches;
 use crate::color::{mix, over};
-use crate::cut::tipped_when_cut;
+use crate::cut::{CutText, tipped_when_cut};
 use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::{choose, fade, feel, wire, wire_with};
@@ -40,12 +41,18 @@ type OnEnter = Box<dyn Fn(&mut App) + 'static>;
 /// A row of a tree. The tree has no fixed depth: a row is placed under another with
 /// [`tree_children`], which indents it, and what a level is (a folder, a branch) is said by the
 /// row's [`leading`](Self::leading) mark.
+///
+/// In a [`KeyList::tree`](crate::KeyList::tree) it is told its place by the list: its level,
+/// whether it is unfolded and what folds it need not be said. It is then indented itself, its
+/// fill as wide as the list, with a guide line for each level above it, and its chevron stands before
+/// its title, whose place a row that holds nothing keeps.
 #[derive(IntoElement)]
 pub struct TreeRow {
     id: ElementId,
     top: bool,
     level: Option<usize>,
     title: SharedString,
+    cut_middle: bool,
     expanded: Option<bool>,
     /// A chevron on a row that is no first-level row's, which turns up as what it holds unfolds above it.
     upward: bool,
@@ -69,6 +76,10 @@ pub struct TreeRow {
 pub const TWO_LINES: f32 = 40.;
 /// The title's line in such a row.
 const TITLE_LINE: f32 = 18.;
+/// Where the guide line of a level is, under the chevron of the row it is of.
+const GUIDE: f32 = 14.;
+/// How far a level is from the one above: as [`tree_children`] indents it, its line included.
+const INDENT: f32 = GUIDE + 7.;
 
 /// The element id of a row's chevron, which folds and unfolds the level below.
 pub fn toggle_id(row: impl Into<ElementId>) -> ElementId {
@@ -83,6 +94,7 @@ impl TreeRow {
             top: false,
             level: None,
             title: title.into(),
+            cut_middle: false,
             expanded: None,
             upward: false,
             selected: false,
@@ -109,6 +121,13 @@ impl TreeRow {
     /// and 2 for any other unless said.
     pub fn level(mut self, level: usize) -> Self {
         self.level = Some(level);
+        self
+    }
+
+    /// A title that has no room is cut in its middle, which keeps its two ends (see
+    /// [`CutText`]), and not at its end.
+    pub fn cut_middle(mut self) -> Self {
+        self.cut_middle = true;
         self
     }
 
@@ -167,7 +186,8 @@ impl TreeRow {
         self
     }
 
-    /// On the right: a state mark when running or waiting, otherwise a time (see [`meta`]).
+    /// On the right: a state mark when running or waiting, otherwise a time (see [`meta`]). A click
+    /// on it is a click on the row too: a button there stops it (`cx.stop_propagation()`).
     pub fn trailing(mut self, element: impl IntoElement) -> Self {
         self.trailing = Some(element.into_any_element());
         self
@@ -208,8 +228,17 @@ impl TreeRow {
 }
 
 impl RenderOnce for TreeRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
+        let tree = branches::place();
+        let (in_tree, set) = (tree.is_some(), tree.as_ref().and_then(|tree| tree.set));
+        if let Some(tree) = tree {
+            self.level = Some(tree.node.level);
+            self.expanded = tree.node.unfolded;
+            self.foldable = tree.node.unfolded.is_some();
+            self.on_toggle
+                .get_or_insert_with(|| Box::new(move |_, window, cx| (tree.turn)(window, cx)));
+        }
         let (state, now) = feel(&self.id, window, cx);
         let top = self.top;
         let chosen = choose(&state, self.selected, window, cx);
@@ -240,17 +269,26 @@ impl RenderOnce for TreeRow {
         let fill = over(background, background.a, p.side);
         let chevron_turn = self
             .expanded
+            .or(in_tree.then_some(false))
             .map(|open| turning(self.id.clone(), open, window, cx));
 
         let text = if top { 13.5 } else { 13. };
         // A line of the row holds the title, or a word in the mono face (`meta`).
         let holds = |height: f32| room(room(px(height), FontRole::Ui, text), FontRole::Mono, 11.);
         let title_line = holds(TITLE_LINE);
+        // The levels above it, for a row that is not inside them.
+        let above = match in_tree {
+            true => self.level.unwrap_or(1).saturating_sub(1),
+            false => 0,
+        };
         let mut row = div()
             .id(self.id.clone())
             .named(Role::TreeItem, self.title.clone())
             .aria_level(self.level.unwrap_or(if top { 1 } else { 2 }))
             .aria_selected(self.selected)
+            .when_some(set, |d, (place, of)| {
+                d.aria_position_in_set(place).aria_size_of_set(of)
+            })
             .w_full()
             .flex()
             .items_center()
@@ -261,7 +299,15 @@ impl RenderOnce for TreeRow {
                 (false, true) => title_line + holds(TWO_LINES - TITLE_LINE),
             })
             .px(px(8.))
+            .when(above > 0, |d| {
+                d.relative().pl(px(8. + INDENT * above as f32))
+            })
             .surface(Surface::new(radius::ROW).fill(background))
+            .children((0..above).map(|level| {
+                let line = div().absolute().top_0().bottom_0();
+                line.left(px(GUIDE + INDENT * level as f32))
+                    .edge(Side::Left, p.line)
+            }))
             .text_color(ink)
             .ui_text()
             .text_in(FontRole::Ui, text)
@@ -327,7 +373,7 @@ impl RenderOnce for TreeRow {
                     .into_any_element(),
                 None => chevron.opacity(shown).into_any_element(),
             };
-            match top || self.upward {
+            match top || self.upward || in_tree {
                 true => row = row.child(chevron),
                 false => fold = Some(chevron),
             }
@@ -354,21 +400,31 @@ impl RenderOnce for TreeRow {
                 .child(field)
                 .into_any_element(),
             None => {
-                let title = tipped_when_cut(
+                let title = if self.cut_middle {
                     div()
-                        .id(title_id)
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
                         .text_color(title_ink)
                         .opacity(opacity)
-                        .child(self.title.clone()),
-                    self.title.clone(),
-                    window,
-                    cx,
-                );
+                        .child(CutText::new(title_id, self.title.clone()).said())
+                        .into_any_element()
+                } else {
+                    tipped_when_cut(
+                        div()
+                            .id(title_id)
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(title_ink)
+                            .opacity(opacity)
+                            .child(self.title.clone()),
+                        self.title.clone(),
+                        window,
+                        cx,
+                    )
+                };
                 match ring {
                     // The ring of a field just left fades out around the title.
                     Some(ring) => div()

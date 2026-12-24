@@ -17,7 +17,8 @@ use gpui_design_system::{
     QrCode, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
     ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
     SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeRow, Unfolding, follow_theme, palette, text_input,
+    Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
+    text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1543,6 +1544,65 @@ fn a_long_key_list_says_its_name_and_how_many_rows_it_has() {
     assert_eq!(list.node.size_of_set(), Some(20_000));
     client.find(Role::ListItem, "Message 0");
     assert!(client.try_find(Role::ListItem, "Message 100").is_none());
+}
+
+/// Two parts, the first of three chapters.
+fn tree_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let open = !page.on;
+    let names: &'static [&'static str] = match open {
+        true => &["Part one", "Arrival", "The house", "The garden", "Part two"],
+        false => &["Part one", "Part two"],
+    };
+    let list = KeyList::new("contents", "Contents", &page.scroll, px(200.))
+        .chosen(Some(0))
+        .uniform_rows(
+            names.len(),
+            px(28.),
+            move |n| names[n].into(),
+            move |n, _, _| TreeRow::new(names[n], names[n]).selected(n == 0),
+        )
+        .tree(
+            move |n| match names[n] {
+                "Part one" => TreeNode::branch(1, open),
+                "Part two" => TreeNode::leaf(1),
+                _ => TreeNode::leaf(2),
+            },
+            tell!(cx, |page, n, unfold| {
+                page.on = !unfold;
+                format!("{n} {unfold}")
+            }),
+        );
+    vec![list.into_any_element()]
+}
+
+#[test]
+fn a_tree_says_the_level_the_place_and_the_state_of_its_rows_and_a_client_folds_them() {
+    let (client, view) = page(tree_list);
+    let tree = client.find(Role::Tree, "Contents").node;
+    assert_eq!(tree.size_of_set(), None, "its rows are of several sets");
+    let part = client.find(Role::TreeItem, "Part one");
+    assert_eq!(part.node.level(), Some(1));
+    assert_eq!(part.node.is_expanded(), Some(true));
+    assert_eq!(part.node.is_selected(), Some(true));
+    assert_eq!(part.node.position_in_set(), Some(0));
+    assert_eq!(part.node.size_of_set(), Some(2));
+    let house = client.find(Role::TreeItem, "The house").node;
+    assert_eq!(house.level(), Some(2));
+    assert_eq!(house.is_expanded(), None, "it holds nothing");
+    assert_eq!(house.is_selected(), Some(false));
+    assert_eq!(house.position_in_set(), Some(1));
+    assert_eq!(house.size_of_set(), Some(3));
+    let last = client.find(Role::TreeItem, "Part two").node;
+    assert_eq!(last.position_in_set(), Some(1));
+
+    client.ask(&part, Asked::Collapse, None);
+    client.pass(std::time::Duration::from_secs(1));
+    assert_eq!(told(&client, &view), ["0 false"]);
+    let part = client.find(Role::TreeItem, "Part one");
+    assert_eq!(part.node.is_expanded(), Some(false));
+    assert!(client.try_find(Role::TreeItem, "The house").is_none());
+    client.ask(&part, Asked::Expand, None);
+    assert_eq!(told(&client, &view), ["0 false", "0 true"]);
 }
 
 fn grouped_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {

@@ -17,6 +17,9 @@
 //! changes, what is in sight stays in sight and glides to its new place over [`PANEL`], and what
 //! comes fades in.
 //!
+//! Or they are a [`tree`](KeyList::tree), whose branches the right and left arrows unfold and fold:
+//! what a branch holds unfolds and folds away over [`PANEL`], and what is under it slides.
+//!
 //! A field over the list moves it too, the keyboard staying in the field: the screen keeps a
 //! [`ListKeys`], which the list takes ([`moved_by`](KeyList::moved_by)) and the field too
 //! ([`SearchField::moves`](crate::SearchField::moves)). Up, Down, Page Up and Page Down then do in
@@ -41,6 +44,7 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
+use crate::branches::{Branches, InTree, Node, Rows, Strips, TreeNode, What, placed};
 use crate::cut::tipped_when_cut;
 use crate::ids::part;
 use crate::interact::{fade, focus_ring};
@@ -55,7 +59,9 @@ use crate::theme::{palette, radius};
 use crate::through::Through;
 use crate::typography::{FontRole, Type as _, room};
 
-type OnChoose = Box<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
+type OnChoose = Rc<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
+/// Told a branch, and whether it is to unfold.
+type OnFold = Rc<dyn Fn(usize, bool, &mut Window, &mut App) + 'static>;
 /// What a key, with those held, does to the choice of a list.
 type Step = dyn Fn(&str, Modifiers, &mut Window, &mut App);
 type OnRename = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -125,6 +131,7 @@ pub struct KeyList {
     uniform: Option<Uniform>,
     tiles: Option<Tiles>,
     groups: Option<Groups>,
+    tree: Option<Tree>,
     on_choose: Option<OnChoose>,
     on_rename: Option<OnRename>,
     /// Whether the application is told of the keys pressed with Shift or Ctrl.
@@ -132,11 +139,17 @@ pub struct KeyList {
 }
 
 /// The rows of a long list.
-struct Uniform {
-    count: usize,
-    height: Pixels,
-    key: Box<dyn Fn(usize) -> ElementId>,
+pub(crate) struct Uniform {
+    pub(crate) count: usize,
+    pub(crate) height: Pixels,
+    pub(crate) key: Box<dyn Fn(usize) -> ElementId>,
     row: BuildRow,
+}
+
+/// What makes a tree of the rows of a long list.
+struct Tree {
+    node: Rc<Node>,
+    on_fold: OnFold,
 }
 
 /// The groups of a long list.
@@ -238,6 +251,7 @@ impl KeyList {
             uniform: None,
             tiles: None,
             groups: None,
+            tree: None,
             on_choose: None,
             on_rename: None,
             modified: false,
@@ -266,7 +280,7 @@ impl KeyList {
 
     /// Called with the row a key asks for, when it is not the chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
-        self.on_choose = Some(Box::new(move |n, _, window, cx| f(n, window, cx)));
+        self.on_choose = Some(Rc::new(move |n, _, window, cx| f(n, window, cx)));
         self.modified = false;
         self
     }
@@ -280,7 +294,7 @@ impl KeyList {
         mut self,
         f: impl Fn(usize, Modifiers, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_choose = Some(Box::new(f));
+        self.on_choose = Some(Rc::new(f));
         self.modified = true;
         self
     }
@@ -364,6 +378,35 @@ impl KeyList {
         });
         self
     }
+
+    /// The rows of a long list as a tree: `node` says what the one at an index is. The rows are
+    /// those that are unfolded, in order, each branch followed by what it holds. The application
+    /// keeps what is folded; `on_fold` is told the row to unfold (`true`) or to fold, by a key, the
+    /// chevron of a [`TreeRow`](crate::TreeRow) or a screen reader.
+    ///
+    /// Right unfolds a folded row, then goes to its first child; Left folds an unfolded one, then
+    /// goes to its parent. What a branch holds unfolds and folds over [`PANEL`], also when the
+    /// application does it by itself, and what is under it slides. When the chosen row went with a
+    /// branch that was folded, [`chosen`](Self::chosen) is `None` and the list asks for that branch,
+    /// as a key would: the keys are never on a row that is not there.
+    ///
+    /// The rows that fold away are drawn by the closures given before they went: `row`, `key` and
+    /// `node` hold what they show (a shared list) and never look it up elsewhere by its index.
+    ///
+    /// A [`TreeRow`](crate::TreeRow) in it is told its level, whether it is unfolded, its place
+    /// among its siblings and what its chevron does. It needs [`uniform_rows`](Self::uniform_rows);
+    /// [`groups`](Self::groups) and [`tiles`](Self::tiles) are then left out.
+    pub fn tree(
+        mut self,
+        node: impl Fn(usize) -> TreeNode + 'static,
+        on_fold: impl Fn(usize, bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.tree = Some(Tree {
+            node: Rc::new(node),
+            on_fold: Rc::new(on_fold),
+        });
+        self
+    }
 }
 
 impl ParentElement for KeyList {
@@ -400,6 +443,8 @@ struct Kept {
     column: Option<(usize, usize)>,
     /// What [`ListKeys`] reaches, kept as long as the list is drawn.
     step: Option<Rc<Step>>,
+    /// The branches of a tree, on their way or not.
+    branches: Option<Branches>,
 }
 
 type Places = HashMap<ElementId, Bounds<Pixels>>;
@@ -468,6 +513,28 @@ impl Kept {
             place.origin.y -= by;
         }
     }
+
+    /// [`hold`](Self::hold) for a tree, whose branches start on their way. Returns the one folded
+    /// over the chosen row.
+    fn unfold(
+        &mut self,
+        rows: Rows,
+        scroll: &ScrollHandle,
+        tall: Pixels,
+        now: Instant,
+        reduce: bool,
+    ) -> Option<usize> {
+        let was = scroll.offset();
+        let branches = self.branches.get_or_insert_default();
+        let turned = branches.update(rows, was.y, tall, now, reduce);
+        if turned.by != px(0.) {
+            let to = (was.y - turned.by).min(px(0.));
+            scroll.set_offset(point(was.x, to));
+            self.from = (self.from + to - was.y).min(px(0.));
+            self.at = (self.at + to - was.y).min(px(0.));
+        }
+        turned.over_chosen
+    }
 }
 
 /// Where the rows that stay are down the column, line by line.
@@ -476,6 +543,8 @@ enum Lines {
     Measured(Vec<usize>),
     /// Computed, those of a long list.
     Planned(Plan),
+    /// Those of a tree, the branches on their way included.
+    Tree(Strips),
 }
 
 impl Lines {
@@ -484,6 +553,7 @@ impl Lines {
         match self {
             Self::Measured(slots) => slots.len(),
             Self::Planned(plan) => plan.count,
+            Self::Tree(strips) => strips.count,
         }
     }
 
@@ -491,13 +561,14 @@ impl Lines {
         match self {
             Self::Measured(slots) => slots.len(),
             Self::Planned(plan) => plan.lines,
+            Self::Tree(strips) => strips.count,
         }
     }
 
     /// The line and the column of `row`.
     fn of(&self, row: usize) -> (usize, usize) {
         match self {
-            Self::Measured(_) => (row, 0),
+            Self::Measured(_) | Self::Tree(_) => (row, 0),
             Self::Planned(plan) => (plan.line(row), plan.column(row)),
         }
     }
@@ -505,7 +576,7 @@ impl Lines {
     /// The row in `column` of `line`.
     fn row(&self, line: usize, column: usize) -> usize {
         match self {
-            Self::Measured(_) => line,
+            Self::Measured(_) | Self::Tree(_) => line,
             Self::Planned(plan) => plan.item(line, column),
         }
     }
@@ -522,13 +593,17 @@ impl Lines {
                 let top = plan.top(line);
                 Some((top, top + plan.height))
             }
+            Self::Tree(strips) => {
+                let top = strips.top(line);
+                Some((top, top + strips.height))
+            }
         }
     }
 
     /// What the heading that stays at the top hides of the view.
     fn heading(&self) -> Pixels {
         match self {
-            Self::Measured(_) => px(0.),
+            Self::Measured(_) | Self::Tree(_) => px(0.),
             Self::Planned(plan) => plan.heading,
         }
     }
@@ -538,6 +613,7 @@ impl Lines {
         let room = match self {
             Self::Measured(_) => scroll.max_offset().y,
             Self::Planned(plan) => plan.length - scroll.bounds().size.height,
+            Self::Tree(strips) => strips.length - scroll.bounds().size.height,
         };
         room.max(px(0.))
     }
@@ -602,48 +678,16 @@ impl RenderOnce for KeyList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
-        let uniform = self.uniform;
-        let groups = self.groups;
-        let tiled = self.tiles.is_some();
+        let uniform = self.uniform.map(Rc::new);
+        let tree = self.tree.filter(|_| uniform.is_some());
+        let groups = self.groups.filter(|_| tree.is_none());
+        let tiles = self.tiles.filter(|_| tree.is_none());
+        let tiled = tiles.is_some();
         // How wide the last layout made the list: one never laid out has no columns yet, and builds
         // no tile.
         let measured = self.scroll.bounds().size;
         let width = measured.width;
         let known = !tiled || width > px(0.);
-        let lines = match &uniform {
-            Some(rows) => {
-                let heading = room(HEADING, FontRole::Ui, 12.5);
-                let groups = groups
-                    .as_ref()
-                    .map(|groups| (heading, groups.sizes.as_slice()));
-                Lines::Planned(Plan::new(
-                    rows.count,
-                    rows.height,
-                    width,
-                    self.tiles,
-                    groups,
-                ))
-            }
-            None => Lines::Measured(
-                self.rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (item, _))| item.as_ref().is_none_or(|(_, at)| !at.is_gone()))
-                    .map(|(slot, _)| slot)
-                    .collect(),
-            ),
-        };
-        let plan = match &lines {
-            Lines::Planned(plan) => Some(plan),
-            Lines::Measured(_) => None,
-        };
-        let long = uniform.as_ref().zip(plan);
-        let key = |n: usize| match &uniform {
-            Some(rows) => (rows.key)(n),
-            None => n.into(),
-        };
-        let count = lines.rows();
-        let chosen = self.chosen.filter(|chosen| *chosen < count);
         // The view is never taller, whatever the last layout made of it.
         let fills = self.max_height.is_none();
         let most = self.max_height.unwrap_or(match measured.height {
@@ -667,8 +711,70 @@ impl RenderOnce for KeyList {
             drawn: Places::new(),
             column: None,
             step: None,
+            branches: None,
         });
         let scroll = self.scroll;
+        // What the rows are in the tree, and where they are in it.
+        let nodes = uniform
+            .as_ref()
+            .zip(tree.as_ref())
+            .map(|(rows, tree)| Rows {
+                uniform: rows.clone(),
+                node: tree.node.clone(),
+            });
+        let (strips, folded) = kept.update(cx, |kept, _| match &nodes {
+            Some(nodes) => {
+                kept.anchor = None;
+                let folded = kept.unfold(nodes.clone(), &scroll, tall, now, reduce);
+                let strips = kept.branches.as_ref().map(|tree| tree.strips(now));
+                (strips, folded)
+            }
+            None => {
+                kept.branches = None;
+                (None, None)
+            }
+        });
+        let lines = match (&uniform, strips) {
+            (_, Some(strips)) => Lines::Tree(strips),
+            (Some(rows), None) => {
+                let heading = room(HEADING, FontRole::Ui, 12.5);
+                let groups = groups
+                    .as_ref()
+                    .map(|groups| (heading, groups.sizes.as_slice()));
+                Lines::Planned(Plan::new(rows.count, rows.height, width, tiles, groups))
+            }
+            (None, None) => Lines::Measured(
+                self.rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (item, _))| item.as_ref().is_none_or(|(_, at)| !at.is_gone()))
+                    .map(|(slot, _)| slot)
+                    .collect(),
+            ),
+        };
+        let plan = match &lines {
+            Lines::Planned(plan) => Some(plan),
+            Lines::Measured(_) | Lines::Tree(_) => None,
+        };
+        let long = uniform.as_ref().zip(plan);
+        let strips = match &lines {
+            Lines::Tree(strips) => Some(strips),
+            _ => None,
+        };
+        let key = |n: usize| match &uniform {
+            Some(rows) => (rows.key)(n),
+            None => n.into(),
+        };
+        let count = lines.rows();
+        let chosen = self.chosen.filter(|chosen| *chosen < count);
+        // The branch folded over the chosen row takes the choice, which the application is asked for.
+        let folded = folded.filter(|_| chosen.is_none());
+        if let Some((branch, on_choose)) = folded.zip(self.on_choose.clone()) {
+            window.defer(cx, move |window, cx| {
+                on_choose(branch, Modifiers::none(), window, cx)
+            });
+        }
+        let chosen = chosen.or(folded);
         let again = kept.update(cx, |kept, _| {
             if let Some(rows) = uniform.as_ref().filter(|_| known) {
                 kept.hold(rows, &lines, &scroll, now, reduce);
@@ -767,8 +873,66 @@ impl RenderOnce for KeyList {
                 .child(row)
                 .children(mark)
         };
-        let rows: Vec<AnyElement> = match long {
-            Some((rows, plan)) => {
+        let rows: Vec<AnyElement> = match (long, nodes.as_ref().zip(strips)) {
+            (_, Some((nodes, strips))) => {
+                // The layout brings back an offset past the end.
+                let top = (-here).min(strips.length - tall).max(px(0.));
+                let around = strips.height * AROUND;
+                let drawn = strips.drawn(top - around, top + tall + around);
+                let moving = kept.update(cx, |kept, _| {
+                    let branches = kept.branches.get_or_insert_default();
+                    branches.drew(&drawn, chosen);
+                    branches.is_moving()
+                });
+                if moving {
+                    window.request_animation_frame();
+                }
+                // Only a client is told them, and all the rows are gone through for it.
+                let sets = window.is_a11y_active().then(|| nodes.sets());
+                let on_fold = tree.as_ref().map(|tree| tree.on_fold.clone());
+                let parts = drawn.into_iter().map(|drawn| {
+                    let (rows, n, given) = match &drawn.what {
+                        What::Row(n) => (nodes, *n, true),
+                        What::Gone(rows, n) => (rows, *n, false),
+                    };
+                    let node = (rows.node)(n);
+                    let on_fold = on_fold.clone().filter(|_| given);
+                    let place = InTree {
+                        node,
+                        set: sets.as_ref().filter(|_| given).map(|sets| sets[n]),
+                        turn: Rc::new(move |window: &mut Window, cx: &mut App| {
+                            if let Some((on_fold, unfolded)) = on_fold.as_ref().zip(node.unfolded) {
+                                on_fold(n, !unfolded, window, cx);
+                            }
+                        }),
+                    };
+                    let row = placed((rows.uniform.row)(n, window, cx), place);
+                    let row = match given {
+                        true => {
+                            seen::note(&part(&self.id, &format!("in-{n}")), drawn.shown);
+                            framed(Some(n), row, window, cx)
+                        }
+                        // It answers no more, under what takes the pointer.
+                        false => framed(None, row, window, cx)
+                            .child(div().absolute().inset_0().block_mouse_except_scroll()),
+                    };
+                    let whole = drawn.shown >= 1. && drawn.height >= strips.height;
+                    row.absolute()
+                        .left_0()
+                        .top(drawn.top)
+                        .h(drawn.height)
+                        .when(!whole, |row| row.overflow_hidden().opacity(drawn.shown))
+                        .into_any_element()
+                });
+                let column = div()
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .h(strips.length)
+                    .children(parts.collect::<Vec<_>>());
+                vec![column.into_any_element()]
+            }
+            (Some((rows, plan)), None) => {
                 let (glide, old) =
                     kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
                 let gliding = glide.is_running(now);
@@ -841,7 +1005,7 @@ impl RenderOnce for KeyList {
                     .children(parts);
                 vec![column.into_any_element()]
             }
-            None => {
+            (None, None) => {
                 let mut index = 0;
                 self.rows
                     .into_iter()
@@ -872,9 +1036,18 @@ impl RenderOnce for KeyList {
         let around_list = around(part(&self.id, "ring"), ring * none);
         let mut list = div()
             .id(self.id.clone())
-            .named(Role::List, self.label)
-            // The rows out of sight are not told.
-            .when(uniform.is_some(), |list| list.aria_size_of_set(count))
+            .named(
+                if nodes.is_some() {
+                    Role::Tree
+                } else {
+                    Role::List
+                },
+                self.label,
+            )
+            // The rows out of sight are not told. Those of a tree are of several sets.
+            .when(uniform.is_some() && nodes.is_none(), |list| {
+                list.aria_size_of_set(count)
+            })
             .relative()
             .w_full()
             .when(fills, |list| list.h_full())
@@ -884,12 +1057,28 @@ impl RenderOnce for KeyList {
         let (on_choose, on_rename) = (self.on_choose, self.on_rename);
         // One handling of the keys that move the choice, whether they are pressed on the list or
         // in the field over it.
+        let tree = nodes.zip(tree.map(|tree| tree.on_fold));
         let step = on_choose.filter(|_| count > 0).map(|on_choose| {
             let (scroll, modified) = (scroll.clone(), self.modified);
             // Weak: the list keeps this itself.
             let kept = kept.downgrade();
             Rc::new(
                 move |key: &str, held: Modifiers, window: &mut Window, cx: &mut App| {
+                    if let (Some((rows, on_fold)), "left" | "right", Some(at)) =
+                        (&tree, key, chosen)
+                    {
+                        cx.stop_propagation();
+                        let to = match (key, (rows.node)(at).unfolded) {
+                            ("right", Some(false)) => return on_fold(at, true, window, cx),
+                            ("left", Some(true)) => return on_fold(at, false, window, cx),
+                            ("right", _) => rows.first_child(at),
+                            _ => rows.parent(at),
+                        };
+                        if let Some(to) = to {
+                            on_choose(to, held, window, cx);
+                        }
+                        return;
+                    }
                     let last = count - 1;
                     let mut kept_column = None;
                     let to = match (key, chosen) {
