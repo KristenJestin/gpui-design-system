@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{Curtain, CurtainChange, seen};
 use gpui_kit::base::Root;
@@ -20,6 +20,7 @@ use CurtainChange::Done;
 struct Host {
     share: f32,
     names: bool,
+    gone: bool,
     told: Vec<CurtainChange>,
     /// What was pressed under the curtain, in order.
     pressed: Vec<&'static str>,
@@ -53,7 +54,7 @@ impl Render for Host {
         if self.names {
             curtain = curtain.names("Draft", "Final");
         }
-        div().size_full().child(curtain)
+        div().size_full().children((!self.gone).then_some(curtain))
     }
 }
 
@@ -64,6 +65,7 @@ fn host(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
         let host = cx.new(|_| Host {
             share: 0.5,
             names: false,
+            gone: false,
             told: Vec::new(),
             pressed: Vec::new(),
         });
@@ -146,6 +148,31 @@ fn up(at: Point<Pixels>, cx: &mut VisualTestContext) {
 
 fn by(x: f32) -> Point<Pixels> {
     point(px(x), px(0.))
+}
+
+#[gpui_kit::test]
+fn a_press_and_a_release_in_the_same_update_end_the_gesture(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx);
+    let at = on_line(cx);
+    flick(at, at + point(px(80.), px(0.)), cx);
+    assert_eq!(hundredths(&view, cx), [(false, 60), (true, 60)]);
+    frame(cx);
+    cx.simulate_mouse_move(at, None, Default::default());
+    assert_eq!(hundredths(&view, cx), [], "done once");
+}
+
+#[gpui_kit::test]
+fn a_curtain_that_goes_while_held_says_where_it_ended(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx);
+    let at = on_line(cx);
+    down(at, cx);
+    cx.update(|window, cx| {
+        window.pointer_move(at + point(px(80.), px(0.)), Some(MouseButton::Left), cx)
+    });
+    frame(cx);
+    set(&view, cx, |host| host.gone = true);
+    frame(cx);
+    assert_eq!(hundredths(&view, cx), [(false, 60), (true, 60)]);
 }
 
 #[gpui_kit::test]

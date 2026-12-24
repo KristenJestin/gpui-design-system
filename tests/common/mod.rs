@@ -7,7 +7,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::test::TestEventExt as _;
+use gpui_kit::{
+    Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    TestAppContext, VisualTestContext,
+};
 
 /// Initialises the kit for an application with its own look and no desktop source.
 pub fn init(cx: &mut TestAppContext) {
@@ -66,4 +70,27 @@ pub fn advance(cx: &mut VisualTestContext, by: Duration) {
 
 pub fn pending_frames(cx: &mut VisualTestContext) -> usize {
     cx.update(|window, cx| window.simulate_next_frame(cx))
+}
+
+/// A press at `from` and a release at `to` in one update: nothing is painted between the two, as
+/// for a click shorter than a frame.
+pub fn flick(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.pointer_move(from, None, cx);
+        let down = MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        };
+        window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        let up = MouseUpEvent {
+            button: MouseButton::Left,
+            position: to,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        };
+        window.dispatch_event(PlatformInput::MouseUp(up), cx);
+    });
 }
