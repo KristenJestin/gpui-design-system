@@ -349,6 +349,34 @@ selected. Enter does it; Escape, the cross and leaving the field untouched or em
 back; a typed name stays in the field when it is left. The field holds the keys while it has the
 focus, and gives the focus back.
 
+## A question with more than two ways out
+
+`Confirm` asks before one thing, which is a danger. `Question::new(id, question)` is for when there
+are several answers and none is the wrong one (keep it, throw it away, stay): `.action(label, f)` is
+the main one, `.other(key, label, f)` and `.danger(label, f)` the ones beside it, two at most, and
+`.on_cancel(f)` is Cancel, Escape and the scrim. The danger is alone at the left, outlined; only the
+main action is filled. Enter takes the main action, never the danger.
+
+```rust
+Question::new("leave", "Close the album?")
+    .open(self.leaving)
+    .pictures([
+        QuestionPicture::new("new", "Not named yet", picture).asked(),
+        QuestionPicture::new("sea", "The sea at dusk", other),
+    ])
+    .named_action("", says, on_name)
+    .danger("Throw away", throw)
+    .on_cancel(stay)
+```
+
+`.pictures(..)` shows what it is about, each whole whatever its ratio over its name, side by side in
+as many as fit; past `question::PICTURES_MAX`, or what the window leaves, they scroll and the buttons
+stay in sight. `.named_action(proposed, says, on_name)` in the place of `.action` needs a name first,
+with the `says` and `on_name` of an `AskedName`: the field is under the picture that is `.asked()`,
+or under them all, and has the focus. While the main action waits, a line above the buttons says why.
+What is typed stays when it is refused or the field is left; Cancel gives it up. Each answer closes
+nothing by itself: the application says `.open(false)`, and the focus goes back where it was.
+
 ## A text with no room
 
 `CutText::new(id, text)` cuts the middle of a text (`.keep("_08")` cuts before an end that stays),
@@ -1066,7 +1094,7 @@ the focus ring, in the ink of the text: around a button, as the border of a row.
 `HOVER`, and a focus the pointer gave shows none. A press on a `ChoiceRow` picks it and leaves the
 focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`, how far it is in and its colour.
 
-An open `Modal` or `Confirm` has the keys, as its scrim has the pointer. Tab and Shift+Tab go round its
+An open `Modal`, `Confirm` or `Question` has the keys, as its scrim has the pointer. Tab and Shift+Tab go round its
 stops, never to the page behind. The focus is in it from its first frame (where the owner gave it, on
 the dialog itself otherwise) and goes back where it was once it closes, unless the owner gave it to
 something else. A key pressed while the focus is behind brings it into the dialog, and Space or Enter
@@ -1110,7 +1138,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
-| `Modal`, `Confirm` | dialog, alert dialog | modal |
+| `Modal`, `Confirm`, `Question` | dialog, alert dialog | modal; a picture of a `Question` is an image with its name, and why its main action waits is read out |
 | `Popover` | dialog | |
 | `PointedList` | dialog, list box, option | an option: checked when it is the current one, selected too when it is pointed at, its second line as its description |
 | `Toast` | alert for a failure, status otherwise | read out as it comes |

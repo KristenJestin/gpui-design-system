@@ -49,7 +49,8 @@ pub enum ButtonKind {
     /// No border, a hover background: Cancel, Deny, lesser actions.
     Quiet,
     /// Filled with the failure colour: only the action of a confirmation of something
-    /// destructive ([`Confirm`](crate::Confirm)).
+    /// destructive ([`Confirm`](crate::Confirm)). In a [`Question`](crate::Question), where it
+    /// stands beside a main action, its words and its border alone have that colour.
     Danger,
     /// A 28 px square holding one icon.
     Icon,
@@ -102,6 +103,7 @@ pub struct Button {
     chosen: Option<bool>,
     expanded: Option<bool>,
     ghost: bool,
+    outlined: bool,
     icon_only: bool,
     no_stop: bool,
     on_click: Option<OnClick>,
@@ -125,6 +127,7 @@ impl Button {
             chosen: None,
             expanded: None,
             ghost: false,
+            outlined: false,
             icon_only: false,
             no_stop: false,
             on_click: None,
@@ -188,6 +191,12 @@ impl Button {
     /// filled in the composer).
     pub fn ghost(mut self) -> Self {
         self.ghost = true;
+        self
+    }
+
+    /// A danger that is not filled: the main action beside it is.
+    pub(crate) fn outlined(mut self) -> Self {
+        self.outlined = true;
         self
     }
 
@@ -322,15 +331,21 @@ impl RenderOnce for Button {
         });
         let (fill, ink, hover_ink) = match self.kind {
             ButtonKind::Primary | ButtonKind::Round => (Some(p.acc), p.on_acc, p.on_acc),
+            ButtonKind::Danger if self.outlined => (None, p.fail, p.fail),
             ButtonKind::Danger => (Some(p.fail), p.on_fail, p.on_fail),
             ButtonKind::Secondary => (None, p.text, p.text),
             ButtonKind::Quiet | ButtonKind::Icon => (None, p.mute, p.text),
             ButtonKind::Float => (Some(p.card), p.mute, p.text),
         };
-        let border = matches!(self.kind, ButtonKind::Secondary | ButtonKind::Float)
-            .then(|| mix(p.line2, p.focus_line, now.hover));
+        let border = match self.kind {
+            ButtonKind::Secondary | ButtonKind::Float => Some((p.line2, p.focus_line)),
+            ButtonKind::Danger if self.outlined => Some((p.fail.opacity(0.45), p.fail)),
+            _ => None,
+        };
+        let border = border.map(|(rest, hovered)| mix(rest, hovered, now.hover));
         let hover_bg = match self.kind {
             ButtonKind::Primary | ButtonKind::Round => mix(p.acc, p.on_acc, 0.08),
+            ButtonKind::Danger if self.outlined => p.fail_bg,
             ButtonKind::Danger => mix(p.fail, p.text, 0.15),
             _ => p.hover,
         };

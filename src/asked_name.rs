@@ -27,7 +27,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::base::input::{Input, InputEvent, InputState};
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, Focusable as _,
@@ -35,18 +35,13 @@ use gpui_kit::{
     Styled, Subscription, TestSupportExt, Window, canvas, div, px,
 };
 
-use crate::a11y::text_input;
 use crate::button::Button;
-use crate::color::mix;
 use crate::icons::Icon;
 use crate::ids::part;
 use crate::in_place;
 use crate::interact::{fade, open_holding_overlay};
-use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL, RISE};
 use crate::reveal::changing;
-use crate::theme::{palette, radius};
-use crate::typography::{FontRole, Type as _};
 
 /// Narrower than this, the field has no cross: Escape and leaving it empty still give up.
 const NARROW: Pixels = px(220.);
@@ -234,7 +229,6 @@ fn start(proposed: &SharedString, window: &mut Window, cx: &mut Context<State>) 
 
 impl RenderOnce for AskedName {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = palette(cx);
         let id = self.id;
         let (asking, asked) = (self.asking, self.asked);
         let state = window.use_keyed_state(part(&id, "state"), cx, |_, _| State {
@@ -300,33 +294,13 @@ impl RenderOnce for AskedName {
         let red = fade(part(&id, "failed"), why.is_some(), HOVER, window, cx);
         let said = fade(part(&id, "said"), why.is_some(), HOVER, window, cx);
         let why = why.map(|why| in_place::said_under(part(&id, "refused"), why, px(0.), said, cx));
-        let name = text_input(
-            div()
-                .id(part(&id, "field"))
-                .relative()
-                .flex_1()
-                .min_w(FIELD)
-                .h(look().sizes.button)
-                .px(px(9.))
-                .flex()
-                .items_center()
-                .surface(Surface::new(radius::BUTTON).fill(p.field).line(mix(
-                    p.focus_line,
-                    p.fail,
-                    red,
-                )))
-                .ui_text()
-                .text_in(FontRole::Ui, 13.),
-            &input,
-            "Name",
-            window,
-            cx,
-        );
+        let name = in_place::name_field(part(&id, "field"), &input, red, window, cx)
+            .flex_1()
+            .min_w(FIELD);
         let escaped = state.clone();
         let name = in_place::own_keys(name, move |window, cx| {
             leave(&escaped, Leave::GiveUp, window, cx)
         })
-        .child(div().w_full().child(Input::new(&input)))
         .children(why)
         .test_support();
 
