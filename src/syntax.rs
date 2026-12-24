@@ -27,6 +27,22 @@ pub struct Syntax {
     pub deleted: Hsla,
 }
 
+/// The kind of a token, which names its ink: what a colouring gives to a
+/// [`CodeEditor`](crate::CodeEditor), whatever the theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ink {
+    Keyword,
+    String,
+    Comment,
+    Type,
+    Number,
+    Function,
+    Constant,
+    Punctuation,
+    Inserted,
+    Deleted,
+}
+
 /// The hues of the tokens, in degrees: magenta, lime, yellow, pink, sky. Each stays clear of the
 /// hue of every state of the palette and of the others.
 const KEYWORD: f32 = 295.;
@@ -54,6 +70,22 @@ impl Syntax {
             punctuation: p.text,
             inserted: p.ok,
             deleted: p.fail,
+        }
+    }
+
+    /// The colour of `ink`.
+    pub fn ink(&self, ink: Ink) -> Hsla {
+        match ink {
+            Ink::Keyword => self.keyword,
+            Ink::String => self.string,
+            Ink::Comment => self.comment,
+            Ink::Type => self.type_,
+            Ink::Number => self.number,
+            Ink::Function => self.function,
+            Ink::Constant => self.constant,
+            Ink::Punctuation => self.punctuation,
+            Ink::Inserted => self.inserted,
+            Ink::Deleted => self.deleted,
         }
     }
 }
