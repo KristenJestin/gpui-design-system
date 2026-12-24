@@ -490,7 +490,7 @@ impl RenderOnce for Tabs {
                     .into_any_element()
             });
             let close = tab.closable.then(|| {
-                let glyph = match (at, &on_close) {
+                match (at, &on_close) {
                     (Some(at), Some(on_close)) => {
                         let on_close = on_close.clone();
                         Button::icon(
@@ -514,8 +514,7 @@ impl RenderOnce for Tabs {
                         .justify_center()
                         .child(icon(Icon::Close).text_color(p.mute))
                         .into_any_element(),
-                };
-                glyph
+                }
             });
             let closable = tab.closable;
             let cross_id = name(&tab.key, Some("cross"));
