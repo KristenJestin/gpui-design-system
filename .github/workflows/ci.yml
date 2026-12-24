@@ -86,8 +86,12 @@ jobs:
           esac | tee -a "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.drawn == 'true'
         run: rustup show active-toolchain || rustup toolchain install stable
+      # The dependencies are those `verify` builds: its cache is read, and none is added.
       - if: steps.scope.outputs.drawn == 'true'
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: verify
+          save-if: false
       # A compositor without a screen, and lavapipe, the Vulkan driver that runs on the processor.
       - name: System packages
         if: steps.scope.outputs.drawn == 'true'

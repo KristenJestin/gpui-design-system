@@ -155,12 +155,7 @@ fn drawn(file: &str) -> String {
 
 #[test]
 fn a_change_of_documents_draws_nothing() {
-    for document in [
-        "README.md",
-        "docs/releases.md",
-        "AGENTS.md",
-        "tests/menus.rs",
-    ] {
+    for document in ["README.md", "docs/releases.md", "LICENSE", "tests/menus.rs"] {
         assert_eq!(drawn(document), "drawn=false", "{document}");
     }
     for source in ["src/menu.rs", "examples/gallery.rs", "Cargo.lock"] {

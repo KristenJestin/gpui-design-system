@@ -11,15 +11,16 @@
 set -euo pipefail
 
 # One line per picture: name, example, screen, arguments, gestures, then what it is held to:
-# `whole:<width>` says the bottom of the screen is empty over that width, `opens:<name>` that it is
+# `whole:<width>` says the bottom of the screen is empty over that width and its right edge over
+# its upper half, `opens:<name>` that it is
 # not the picture of that name.
 shots() {
   local theme light gallery components parts
   for theme in dark light; do
     light=
     if [ "$theme" = light ]; then light=--light; fi
-    gallery="gallery|1720x2600"
-    echo "gallery-$theme|$gallery|$light||whole:1720"
+    gallery="gallery|2100x2600"
+    echo "gallery-$theme|$gallery|$light||whole:2100"
     echo "gallery-$theme-drawer|$gallery|--drawer $light||opens:gallery-$theme"
     echo "gallery-$theme-popover|$gallery|--popover $light||opens:gallery-$theme"
     echo "gallery-$theme-chip-menu|$gallery|--menu $light||opens:gallery-$theme"
@@ -126,6 +127,9 @@ while IFS='|' read -r name example screen arguments gestures held <&3; do
       shoot "$work/bottom.ppm" "0,$((height - 24)) ${held#whole:}x24"
       colours=$(tail -n +4 "$work/bottom.ppm" | od -v -An -w3 -tx1 | sort -u | wc -l)
       [ "$colours" -eq 1 ] || fail "$name: the page is longer than its screen of $screen"
+      shoot "$work/side.ppm" "$((${screen%x*} - 8)),0 8x$((height / 2))"
+      colours=$(tail -n +4 "$work/side.ppm" | od -v -An -w3 -tx1 | sort -u | wc -l)
+      [ "$colours" -eq 1 ] || fail "$name: the page is wider than its screen of $screen"
       ;;
     opens:*)
       [ "$(differing "$work/${held#opens:}.ppm" "$work/$name.ppm")" -gt 3000 ] \

@@ -1183,7 +1183,7 @@ impl Render for Gallery {
                     .child(self.popover.clone()),
             )
             .child(
-                div().flex().gap(px(10.)).children(
+                div().w(px(340.)).flex().flex_wrap().gap(px(10.)).children(
                     Icon::ALL
                         .iter()
                         .map(|&glyph| icon(glyph).size(px(16.)).text_color(p.mute)),
