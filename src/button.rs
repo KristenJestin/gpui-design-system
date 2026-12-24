@@ -8,22 +8,26 @@
 //! The buttons of a dialog are stops of the Tab key ([`Modal`](crate::Modal)); one elsewhere is
 //! given a focus to be one ([`Button::track_focus`]).
 //!
+//! A button is clicked, or held ([`Button::on_hold`]): what it does lasts as long as it is down.
+//!
 //! Pressed, a button shrinks a little over [`PRESS`](crate::motion::PRESS); in a look with a hard
 //! shadow, it moves onto its shadow instead.
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
-    FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
+    AccessibleAction, Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
+    Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::dot::DotKind;
+use crate::hold::{By, Hold, OnHold, hold, let_go, take_hold, turn};
 use crate::icons::{Icon, icon};
 use crate::interact::{choose, fade, feel, focus_ring, wire_with};
 use crate::layer;
@@ -101,6 +105,7 @@ pub struct Button {
     icon_only: bool,
     no_stop: bool,
     on_click: Option<OnClick>,
+    on_hold: Option<OnHold>,
 }
 
 impl Button {
@@ -123,6 +128,7 @@ impl Button {
             icon_only: false,
             no_stop: false,
             on_click: None,
+            on_hold: None,
         }
     }
 
@@ -262,6 +268,26 @@ impl Button {
         self.on_click = Some(Box::new(f));
         self
     }
+
+    /// What lasts while the button is held: `f` is told `true` when it starts to be and `false`
+    /// when it ends, by the left button of the pointer or by Space or Enter on its focus
+    /// ([`track_focus`](Self::track_focus)). Meanwhile it is drawn pressed and on. A button that
+    /// is held is not clicked: [`on_click`](Self::on_click) is not told.
+    ///
+    /// Each `true` is followed by one `false`: at the release, over the button or not; when the
+    /// focus it has leaves it; when the window is no longer active; when it is disabled; when it
+    /// is no longer drawn. A window that closes takes its button with it and says nothing: there
+    /// is no window to say it in.
+    ///
+    /// An accessibility client can only click: a click holds, the next one lets go, and the
+    /// button's toggled state says which it is.
+    ///
+    /// The button is known by its id from a frame to the next, which is then what must not change
+    /// while it is held.
+    pub fn on_hold(mut self, f: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_hold = Some(Rc::new(f));
+        self
+    }
 }
 
 impl RenderOnce for Button {
@@ -270,6 +296,25 @@ impl RenderOnce for Button {
         let look = look();
         let sizes = look.sizes;
         let (state, now) = feel(&self.id, window, cx);
+        let stop = in_dialog() && !self.no_stop;
+        let part = |name: &str| ElementId::Name(format!("{}-{name}", self.id).into());
+        let focus = match self.focus {
+            None if stop => {
+                let kept = window.use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle());
+                Some(kept.read(cx).clone())
+            }
+            focus => focus,
+        };
+        let held = self.on_hold.map(|tell| {
+            let focus = focus.as_ref();
+            hold(&self.id, &state, tell, self.disabled, focus, window, cx)
+        });
+        // Held, it is on; one that can be held is a choice from its first frame, so that the
+        // fill moves.
+        let chosen = match &held {
+            Some((_, held)) => Some(*held || self.chosen == Some(true)),
+            None => self.chosen,
+        };
         let height = f32::from(match self.kind {
             ButtonKind::Icon => sizes.icon_button,
             ButtonKind::Float => sizes.float_button,
@@ -294,7 +339,7 @@ impl RenderOnce for Button {
             None => hover_bg.opacity(now.hover),
         };
         let mut ink_now = mix(ink, hover_ink, now.hover);
-        if let Some(chosen) = self.chosen {
+        if let Some(chosen) = chosen {
             let t = choose(&state, chosen, window, cx);
             if self.ghost {
                 background = mix(background, p.hover, t);
@@ -309,7 +354,7 @@ impl RenderOnce for Button {
         let pressed = (1.0 - now.scale) / (1.0 - PRESSED);
         let shadow = look
             .shadow
-            .filter(|_| fill.is_some() || border.is_some() || self.chosen == Some(true));
+            .filter(|_| fill.is_some() || border.is_some() || chosen == Some(true));
         let inset = match shadow {
             Some(_) => px(0.),
             None => px(height * (1.0 - now.scale) / 2.0),
@@ -330,11 +375,10 @@ impl RenderOnce for Button {
         } else {
             Surface::new(radius::BUTTON)
         };
-        let part = |name: &str| ElementId::Name(format!("{}-{name}", self.id).into());
         let mut button = div()
             .id(self.id.clone())
             .named(Role::Button, accessible)
-            .when_some(self.chosen, |d, chosen| d.toggled(chosen))
+            .when_some(chosen, |d, chosen| d.toggled(chosen))
             .when_some(self.expanded, |d, open| d.aria_expanded(open))
             .relative()
             .flex()
@@ -373,14 +417,6 @@ impl RenderOnce for Button {
                     .surface(shape.fill(background).line_some(border))
                     .test_support(),
             );
-        let stop = in_dialog() && !self.no_stop;
-        let focus = match self.focus {
-            None if stop => {
-                let kept = window.use_keyed_state(part("focus"), cx, |_, cx| cx.focus_handle());
-                Some(kept.read(cx).clone())
-            }
-            focus => focus,
-        };
         // Disabled while it has the focus (what it does is under way), it keeps it.
         let focus = match stop {
             true => focus.map(|focus| focus.tab_stop(!self.disabled)),
@@ -498,12 +534,14 @@ impl RenderOnce for Button {
         if enabled < 1.0 {
             button = button.opacity(0.35 + 0.65 * enabled);
         }
-        if !self.disabled
-            && let Some(on_click) = self.on_click
-        {
-            button = button.cursor_pointer().clicked(window, on_click);
-        } else {
-            button = button.idle(self.disabled);
+        match (held, self.on_click) {
+            (Some((hold, _)), _) if !self.disabled => {
+                button = held_by(button, hold, window);
+            }
+            (None, Some(on_click)) if !self.disabled => {
+                button = button.cursor_pointer().clicked(window, on_click);
+            }
+            _ => button = button.idle(self.disabled),
         }
         let on_hover = tip.clone();
         wire_with(button, state, true, move |hovered, cx| {
@@ -513,6 +551,47 @@ impl RenderOnce for Button {
         // After `test_support`, which tells a test only of a focus given from there on.
         .when_some(focus, |d, focus| d.track_focus(&focus))
     }
+}
+
+/// Listens to what holds `button` and lets it go: the pointer, the keys on its focus, and a
+/// client's click.
+fn held_by(button: Stateful<Div>, hold: Entity<Hold>, window: &mut Window) -> Stateful<Div> {
+    let down = hold.clone();
+    let up = hold.clone();
+    let out = hold.clone();
+    let key_down = hold.clone();
+    let key_up = hold.clone();
+    button
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            take_hold(&down, By::Pointer, window, cx)
+        })
+        // Before anything under the pointer can keep the release to itself.
+        .capture_any_mouse_up(move |event, window, cx| {
+            if event.button == MouseButton::Left {
+                let_go(&up, Some(&By::Pointer), window, cx);
+            }
+        })
+        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
+            let_go(&out, Some(&By::Pointer), window, cx)
+        })
+        .on_key_down(move |event, window, cx| {
+            let key = &event.keystroke;
+            // A repeat starts nothing: what ended while the key was down stays ended.
+            if !event.is_held
+                && matches!(key.key.as_str(), "enter" | "space")
+                && !key.modifiers.modified()
+            {
+                take_hold(&key_down, By::Key(key.key.clone()), window, cx);
+            }
+        })
+        .on_key_up(move |event, window, cx| {
+            let by = By::Key(event.keystroke.key.clone());
+            let_go(&key_up, Some(&by), window, cx)
+        })
+        .asked(window, AccessibleAction::Click, move |window, cx| {
+            turn(&hold, window, cx)
+        })
 }
 
 use gpui_kit::prelude::FluentBuilder as _;

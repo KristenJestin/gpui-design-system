@@ -216,6 +216,15 @@ impl RenderOnce for Hoverable {
     }
 }
 
+/// Puts the button of `feel` down or lets it up over [`PRESS`], for a hold the pointer may not
+/// be what makes or ends.
+pub(crate) fn press(feel: &Entity<Feel>, down: bool, cx: &mut App) {
+    let target = if down { PRESSED } else { 1.0 };
+    update(feel, cx, |f, now, reduce| {
+        f.press.animate(target, PRESS, now, reduce)
+    });
+}
+
 pub(crate) struct Feel {
     hover: Motion,
     press: Motion,

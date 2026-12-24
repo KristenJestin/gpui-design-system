@@ -264,6 +264,34 @@ fn controls(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyEleme
     ]
 }
 
+fn held(_: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        Button::secondary("before", "Before")
+            .on_hold(tell!(cx, |_page, held| format!("held {held}")))
+            .into_any_element(),
+        Button::secondary("not-now", "Not now")
+            .disabled(true)
+            .on_hold(tell!(cx, |_page, held| format!("held {held}")))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_clients_click_holds_a_button_and_the_next_one_lets_go() {
+    let (client, page) = page(held);
+    let toggled = || client.find(Role::Button, "Before").node.toggled();
+    assert_eq!(toggled(), Some(Toggled::False));
+    client.click(Role::Button, "Before");
+    assert_eq!(told(&client, &page), ["held true"]);
+    assert_eq!(toggled(), Some(Toggled::True));
+    client.click(Role::Button, "Before");
+    assert_eq!(told(&client, &page), ["held true", "held false"]);
+    assert_eq!(toggled(), Some(Toggled::False));
+    let off = client.find(Role::Button, "Not now");
+    assert!(off.node.is_disabled());
+    assert!(!off.node.supports_action(Asked::Click));
+}
+
 #[test]
 fn a_button_says_whether_it_is_disabled_and_a_toggle_whether_it_is_pressed() {
     let (client, view) = page(controls);
