@@ -35,6 +35,21 @@ pub(crate) fn stop(focused: bool) -> Option<AnyElement> {
     })
 }
 
+/// `element` laid out and drawn as it is, `f` told where the stop in it that has the focus is, if it
+/// has one.
+pub(crate) fn told_stop(
+    element: impl IntoElement,
+    f: impl FnOnce(Option<Bounds<Pixels>>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    Through::new(element).prepaint(move |element, window, cx| {
+        let around = AT.take();
+        element.prepaint(window, cx);
+        let stop = AT.get();
+        f(stop, window, cx);
+        AT.set(stop.or(around));
+    })
+}
+
 /// `element`, still without children, holds a stop of its owner's that says nothing of where it is
 /// (a text field of gpui-kit): it is `element` that is brought into sight.
 pub(crate) fn holds_stop<E: InteractiveElement + ParentElement>(

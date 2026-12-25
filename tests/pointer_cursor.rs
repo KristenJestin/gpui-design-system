@@ -207,6 +207,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "keeps a press from focusing the tabs: each tab shows its own hand",
     ),
     (
+        "src/scroll_strip.rs",
+        ".on_click(move |_, _, cx| {",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/split_button.rs",
         ".on_click(move |_, window, cx| click.call(window, cx));",
         "a call on a `Button`, which sets its own hand while it can act",
