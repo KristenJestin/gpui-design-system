@@ -278,6 +278,12 @@ draws it whole from its first frame. It is not `Chip` (a read-only fact under a 
 In a chip too narrow for both, the detail is cut before the label, and a cut chip says both whole
 in a tooltip.
 
+In a list edited in place, `.on_open(f)` makes the words of a chip a button, `<id>-open`, with a
+chevron, and it and the cross stops of the Tab key; `.under_way(bool)` outlines the one being worked on
+in the accent, the outline fading over `PANEL`. The list ends with what adds to it,
+`Button::secondary(id, "Add a place").leading(Icon::Plus).dashed()`, a stop of the Tab key too, and
+stands in a `ScrollStrip` with `.arrows()` when it may be longer than its line.
+
 `ChipPicker::new(id, label, &input, options, chosen)` is a multi-select whose value is an ordered
 list of keys: the application keeps it and is told the new list by `.on_change(keys)`. `options`
 are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the caller made with
@@ -583,6 +589,11 @@ screen reader; its tiles say theirs.
 `request` (a counter of the screen's; give the same one on every render): a tile that just joined,
 even while it unfolds, or the one the keyboard is on. A scroll of the user's stops the glide. A test
 finds the strip as `<id>`, its row as `<id>-scroll` and the bar as `<id>-scrollbar`.
+
+`.arrows()` puts the tiles between two arrow buttons, `<id>-before` and `<id>-after`, while they do not
+all fit: they unfold and fold away over `PANEL`. A click glides the strip by most of what is in
+sight, clicks in a row add up, and each is off at its end. They are stops of the Tab key, and a stop
+in a tile out of sight is brought into sight as the keyboard reaches it.
 
 ## A block drawn from a text
 
@@ -1044,6 +1055,22 @@ control keeps its width.
 Every `Segmented` is one stop of the Tab key: the arrows choose the one before or after, round the
 ends, Home and End the first and the last. A press leaves the focus where it was.
 
+### One that is a number
+
+`.number(index, value, limits, written, on_step)` makes the choice at `index` a number between a "-"
+and a "+" of its own (`<id>-less`, `<id>-more`), each off at its limit:
+
+```rust
+Segmented::new("span", "How long", [("once", "Once"), ("weeks", ""), ("always", "Always")], chosen)
+    .number(1, weeks, 1..=12, |weeks| format!("{weeks} weeks"), |weeks, _, _| {
+        /* keep it, and make it the choice: a step chooses the number too */
+    })
+    .on_choose(|index, _, _| { /* a click on the number chooses it as it is */ })
+```
+
+It keeps the width of its widest writing. While it is the chosen one, the up and down arrows step it;
+left and right go through the choices as ever.
+
 ## A number and its unit
 
 `NumberField::new(id, label, value).min(0.).max(100.).step(5.).decimals(1).unit("ms")` is a number
@@ -1056,6 +1083,23 @@ within the limits, rounded), and Escape gives back the value.
 The value is the application's: `.on_change(f)` is told `NumberChange::Changing(v)` while a button,
 an arrow or the wheel is at it, then one `NumberChange::Done(v)`, which is what to keep. A number
 typed is only `Done`.
+
+## A small number, stepped
+
+`Stepper::new(id, label, value, 1..=20)` is a whole number between a "-" and a "+" (`<id>-less`,
+`<id>-more`), never typed: each is off at its limit, and the number keeps the width of its widest
+writing, so that the "+" stays under the pointer. `.written(|n| format!("{n} %"))` says how it is
+written, `.step(5)` how far a step goes, and `.on_change(f)` is told the number asked for. One stop of
+the Tab key: the arrows step it, Home and End go to its limits. Put it in a `Field`, which draws its
+label. A number that is typed, held or has decimals is a `NumberField`.
+
+## A cell tied to the next one
+
+`GridCell::new(id, label, on)` is a cell of a grid that is in or not: days, seats. `.tied(true)` says
+the one on its right is in too: the gap between them, `CELL_GAP`, fills over `PANEL` and no cell moves.
+The application lays the grid out, never ties the last cell of a line, and turns a cell on
+`.on_click(f)`. `.says("Monday 14")` is its name to a screen reader, `.size(w, h)` its size. Each is a
+stop of the Tab key.
 
 ## A value on a line
 
@@ -1171,6 +1215,10 @@ keep_off(bar_height, column_width, cx);
 
 The same value said again costs nothing. In a window too small for both, the toast stays inside.
 
+A short message with one action is a `Toast::notice(words).action(label, f)`. When what it offers is
+nowhere else (put back what was just taken out), `.reachable()` makes its button and its cross stops
+of the Tab key, and it stays while the keyboard is on them.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
@@ -1212,6 +1260,8 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `TokenField`, `CodeEditor`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
+| `Stepper` | spin button, its two buttons | value, limits, step; a button off at its limit is disabled; it takes `Increment` and `Decrement` |
+| `GridCell` | check box | in or not |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
 | `KeyList` | list, the heading of a group a heading; with `.tree(..)`, a tree | with `uniform_rows`, how many rows; the `TreeRow`s of a tree say their level, their place among their siblings and how many those are |

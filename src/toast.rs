@@ -15,10 +15,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::accesskit::Live as Region;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, Context, ElementId, FontWeight, Global, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task,
-    TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
+    App, BoxShadow, Context, ElementId, FocusHandle, FontWeight, Global, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement,
+    Styled, Task, TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
 use crate::a11y::{OVER_DIALOGS, Says as _};
@@ -26,7 +27,8 @@ use crate::button::{Button, ButtonKind};
 use crate::color::mix;
 use crate::cut::quoted;
 use crate::icons::{Icon, icon};
-use crate::interact::hoverable;
+use crate::ids::part;
+use crate::interact::{focus_ring, hoverable};
 use crate::layer;
 use crate::listing::{Item, Listing};
 use crate::look::{Shaped as _, Surface};
@@ -80,6 +82,7 @@ pub struct Toast {
     actions: Vec<Action>,
     open: Option<Run>,
     key: Option<SharedString>,
+    reachable: bool,
 }
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -140,6 +143,7 @@ impl Toast {
             actions: Vec::new(),
             open: None,
             key: None,
+            reachable: false,
         }
     }
 
@@ -240,6 +244,14 @@ impl Toast {
         self
     }
 
+    /// Its buttons, and the cross that dismisses it, are stops of the Tab key: for a message whose
+    /// action is given nowhere else. It stays while the keyboard is on one of them, as it does under
+    /// the pointer.
+    pub fn reachable(mut self) -> Self {
+        self.reachable = true;
+        self
+    }
+
     pub fn kind(&self) -> ToastKind {
         self.kind
     }
@@ -329,6 +341,9 @@ struct Live {
     number: usize,
     toast: Toast,
     hovered: bool,
+    /// Whether the keyboard is on one of its buttons, which `focus` is around.
+    focused: bool,
+    focus: FocusHandle,
     leaving: Option<Task<()>>,
 }
 
@@ -387,6 +402,8 @@ impl ToastStack {
             number,
             toast,
             hovered: false,
+            focused: false,
+            focus: cx.focus_handle(),
             leaving,
         });
         cx.notify();
@@ -406,7 +423,8 @@ impl ToastStack {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(after).await;
             this.update(cx, |this, cx| {
-                if this.live.iter().any(|l| l.number == number && !l.hovered) {
+                let left = |l: &Live| l.number == number && !l.hovered && !l.focused;
+                if this.live.iter().any(left) {
                     this.dismiss(number, cx);
                 }
             })
@@ -422,12 +440,34 @@ impl ToastStack {
             live.hovered = hovered;
             live.toast.kind.stays().is_some()
         };
-        if !restart {
-            return;
+        if restart {
+            self.stay(number, hovered, cx);
         }
-        let leaving = (!hovered).then(|| self.leave_after(number, STAYS_AFTER_HOVER, cx));
+    }
+
+    /// Keeps the toast while the pointer or the keyboard is on it (`held`), and has it leave a
+    /// moment after.
+    fn stay(&mut self, number: usize, held: bool, cx: &mut Context<Self>) {
+        let leaving = (!held).then(|| self.leave_after(number, STAYS_AFTER_HOVER, cx));
         if let Some(live) = self.live.iter_mut().find(|l| l.number == number) {
             live.leaving = leaving;
+        }
+    }
+
+    /// Follows the keyboard onto the toasts it can reach and off them.
+    fn follow_keyboard(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let mut moved = Vec::new();
+        for live in self.live.iter_mut().filter(|live| live.toast.reachable) {
+            let focused = live.focus.contains_focused(window, cx);
+            if focused != live.focused {
+                live.focused = focused;
+                if live.toast.kind.stays().is_some() {
+                    moved.push((live.number, focused));
+                }
+            }
+        }
+        for (number, focused) in moved {
+            self.stay(number, focused, cx);
         }
     }
 
@@ -513,6 +553,10 @@ impl ToastStack {
                         ButtonKind::Quiet => Button::quiet(id, action.label.clone()),
                         _ => Button::secondary(id, action.label.clone()),
                     };
+                    let button = match toast.reachable {
+                        true => button.own_stop(),
+                        false => button,
+                    };
                     button.on_click(move |_, window, cx| {
                         run(window, cx);
                         this.update(cx, |this, cx| this.dismiss(number, cx)).ok();
@@ -525,8 +569,20 @@ impl ToastStack {
                     .gap(space::SM)
                     .children(buttons)
             }));
+        let dismiss_id = ElementId::Name(format!("toast-{number}-dismiss").into());
+        let dismiss_focus = toast.reachable.then(|| {
+            window
+                .use_keyed_state(part(&dismiss_id, "focus"), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+                .tab_stop(true)
+        });
+        let ring = dismiss_focus
+            .as_ref()
+            .map(|focus| focus_ring(&dismiss_id, focus, window, cx))
+            .filter(|(ring, _)| *ring > 0.0);
         let dismiss = div()
-            .id(ElementId::Name(format!("toast-{number}-dismiss").into()))
+            .id(dismiss_id)
             .named(Role::Button, "Dismiss")
             .flex_none()
             .size(px(22.))
@@ -542,7 +598,17 @@ impl ToastStack {
             let ink = mix(p.mute, p.text, t);
             d.surface(Surface::new(px(7.)).fill(p.hover.opacity(t)))
                 .child(icon(Icon::Close).size(px(12.)).text_color(ink))
-        });
+                .children(ring.map(|(ring, ink)| {
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .surface(Surface::new(px(7.)).line(ink.opacity(ring)))
+                }))
+        })
+        .track_focus(dismiss_focus);
+        let around = self.live.iter().find(|live| live.number == number);
+        let around = around.filter(|_| toast.reachable);
+        let around = around.map(|live| live.focus.clone());
         let label = match &toast.detail {
             Some(detail) => format!("{} {detail}", toast.title),
             None => toast.title.to_string(),
@@ -627,11 +693,17 @@ impl ToastStack {
             })
             .child(dismiss)
             .test_support()
+            .when_some(around, |d, focus| {
+                d.track_focus(&focus)
+                    // It only knows what is in it: a press on the toast gives it no focus.
+                    .on_any_mouse_down(|_, window, _| window.prevent_default())
+            })
     }
 }
 
 impl Render for ToastStack {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_keyboard(window, cx);
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
         // With no toast on screen there is nothing to move: the next one comes at its place.

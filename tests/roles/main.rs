@@ -13,14 +13,14 @@ use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
     Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
-    FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
-    MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
-    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode, Question,
-    QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable,
-    ScrollStrip, SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split,
-    SplitChange, StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack,
-    Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
-    text_input,
+    FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
+    ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
+    ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing,
+    QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
+    ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
+    SetHere, Slider, Split, SplitChange, Stepper, StripHandle, Subpage, Summary, Swatch, Swatches,
+    Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow,
+    Unfolding, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -1746,6 +1746,79 @@ fn a_tree_says_the_level_the_place_and_the_state_of_its_rows_and_a_client_folds_
     assert!(client.try_find(Role::TreeItem, "The house").is_none());
     client.ask(&part, Asked::Expand, None);
     assert_eq!(told(&client, &view), ["0 false", "0 true"]);
+}
+
+fn short_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let at = page.at as i64;
+    vec![
+        RemovableChip::new("dawn", "Dawn")
+            .at_rest()
+            .under_way(true)
+            .on_open(tell!(cx, |_page, _event| "open dawn".into()))
+            .on_remove(tell!(cx, |_page, _event| "remove dawn".into()))
+            .into_any_element(),
+        Stepper::new("copies", "Copies", at, 0..=1)
+            .on_change(tell!(cx, |page, to| {
+                page.at = to as usize;
+                format!("copies {to}")
+            }))
+            .into_any_element(),
+        Segmented::new("span", "Weeks", [("day", "A day"), ("weeks", "")], 0)
+            .number(
+                1,
+                4,
+                1..=4,
+                |weeks| format!("{weeks} weeks"),
+                tell!(cx, |_page, to| format!("weeks {to}")),
+            )
+            .into_any_element(),
+        GridCell::new("day", "14", page.on)
+            .says("Monday 14")
+            .on_click(tell!(cx, |page| {
+                page.on = !page.on;
+                "day".into()
+            }))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn the_controls_of_a_short_list_say_what_they_are_and_a_client_uses_them() {
+    let (client, view) = page(short_list);
+    let dawn = client.find(Role::ListItem, "Dawn").node;
+    assert_eq!(dawn.is_selected(), Some(true), "it is under way");
+    client.click(Role::Button, "Dawn");
+    client.click(Role::Button, "Remove Dawn");
+    let copies = client.find(Role::SpinButton, "Copies");
+    assert_eq!(copies.node.numeric_value(), Some(0.));
+    assert_eq!(copies.node.max_numeric_value(), Some(1.));
+    assert!(!copies.node.supports_action(Asked::Decrement));
+    client.ask(&copies, Asked::Increment, None);
+    let more = client.find(Role::Button, "Increase Copies").node;
+    assert!(more.is_disabled(), "at its limit");
+    client.click(Role::Button, "Decrease Copies");
+    client.find(Role::RadioButton, "4 weeks");
+    client.click(Role::Button, "Decrease Weeks");
+    assert!(
+        client
+            .find(Role::Button, "Increase Weeks")
+            .node
+            .is_disabled()
+    );
+    client.click(Role::CheckBox, "Monday 14");
+    let day = client.find(Role::CheckBox, "Monday 14").node;
+    assert_eq!(day.toggled(), Some(Toggled::True));
+    assert_eq!(
+        told(&client, &view),
+        [
+            "open dawn",
+            "remove dawn",
+            "copies 1",
+            "copies 0",
+            "weeks 3",
+            "day"
+        ]
+    );
 }
 
 fn grouped_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {

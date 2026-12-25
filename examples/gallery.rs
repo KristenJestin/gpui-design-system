@@ -13,6 +13,7 @@
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--light` draws the kit's own light palette.
 
+mod short_list;
 mod shot;
 
 use std::collections::HashSet;
@@ -144,6 +145,7 @@ struct Member {
 }
 
 struct Gallery {
+    short_list: Entity<short_list::ShortList>,
     /// The albums a list adds to, the one chosen, and the row being renamed.
     albums: Vec<SharedString>,
     album: Option<usize>,
@@ -596,6 +598,7 @@ impl Gallery {
             entry: 0,
             folded: (0..PARTS).map(|part| part * PART).skip(1).collect(),
             contents_at: ScrollHandle::new(),
+            short_list: cx.new(|cx| short_list::ShortList::new("g-short", cx)),
             carried_to: vec![
                 ("Beach".into(), 12),
                 ("Mountains".into(), 48),
@@ -2126,7 +2129,8 @@ impl Render for Gallery {
                             .child(fields)
                             .child(colours)
                             .child(colour_rows)
-                            .child(machine_marks),
+                            .child(machine_marks)
+                            .child(self.short_list.clone()),
                     )
                     .child(
                         div()
