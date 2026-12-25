@@ -40,12 +40,12 @@ use crate::color::mix;
 use crate::cut::probed;
 use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay};
 use crate::fuzzy;
-use crate::icons::Icon;
+use crate::icons::{Icon, icon};
 use crate::ids::part;
-use crate::interact::{fade, hoverable};
+use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
 use crate::look::{Shaped as _, Surface, look};
-use crate::motion::{ENTER, HOVER, Motion};
+use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::reveal::{Shown, drive, presence};
 use crate::search_field::SearchField;
 use crate::theme::palette;
@@ -71,6 +71,9 @@ const MENU_MAX: f32 = 272.;
 /// and fades out when it is no longer [`present`](Self::present); the owner builds it on every
 /// frame, also while it folds away. [`at_rest`](Self::at_rest) draws it whole from its first
 /// frame, for the chips a screen opens with.
+///
+/// One of a list that is edited in place opens what it stands for ([`on_open`](Self::on_open)), and
+/// the one being worked on has a stronger outline ([`under_way`](Self::under_way)).
 #[derive(IntoElement)]
 pub struct RemovableChip {
     id: ElementId,
@@ -78,6 +81,8 @@ pub struct RemovableChip {
     detail: Option<SharedString>,
     present: bool,
     rest: bool,
+    under_way: Option<bool>,
+    on_open: Option<OnRemove>,
     on_remove: Option<OnRemove>,
 }
 
@@ -90,6 +95,8 @@ impl RemovableChip {
             detail: None,
             present: true,
             rest: false,
+            under_way: None,
+            on_open: None,
             on_remove: None,
         }
     }
@@ -110,6 +117,21 @@ impl RemovableChip {
     /// Whole from its first frame, with no entrance.
     pub fn at_rest(mut self) -> Self {
         self.rest = true;
+        self
+    }
+
+    /// Its words are a button, `<id>-open`, with a chevron: its click opens what the chip stands
+    /// for. The words and the remove button are then each a stop of the Tab key, until the chip
+    /// folds away.
+    pub fn on_open(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open = Some(Rc::new(f));
+        self
+    }
+
+    /// Whether it is the one under way: an outline in the accent, twice as thick, fades in over
+    /// [`PANEL`](crate::motion::PANEL) and moves nothing. Say it of every chip of the list.
+    pub fn under_way(mut self, under_way: bool) -> Self {
+        self.under_way = Some(under_way);
         self
     }
 
@@ -184,34 +206,74 @@ impl RenderOnce for RemovableChip {
             }
             false => words.into_any_element(),
         };
+        let opens = self.on_open.is_some();
+        // One that leaves and is a stop of the Tab key is asked nothing more.
+        let on_remove = self.on_remove.filter(|_| self.present || !opens);
         let remove = Button::icon(
             part(&self.id, "remove"),
             Icon::Close,
             format!("Remove {}", self.label),
         )
-        .when_some(self.on_remove, |button, on_remove| {
+        .when(opens && self.present, Button::own_stop)
+        .when_some(on_remove, |button, on_remove| {
             button.on_click(move |event, window, cx| on_remove(event, window, cx))
         });
-        let content: Vec<AnyElement> = vec![
-            div().min_w_0().flex_1().child(words).into_any_element(),
+        let words = match self.on_open {
+            Some(on_open) => {
+                let opener = Opener {
+                    id: part(&self.id, "open"),
+                    name: accessible.clone(),
+                    words,
+                    on_open: self.present.then_some(on_open),
+                };
+                div().min_w_0().flex_1().h_full().child(opener)
+            }
+            None => div().min_w_0().flex_1().child(words),
+        };
+        let mut content: Vec<AnyElement> = vec![
+            words.into_any_element(),
             div().flex_none().child(remove).into_any_element(),
         ];
+        let on = self.under_way.map_or(0.0, |on| {
+            let id = part(&self.id, "under-way");
+            let on = fade(id.clone(), on, PANEL, window, cx);
+            crate::seen::note(&id, on);
+            on
+        });
+        if on > 0.0 {
+            // Two lines of the look's width over the chip's own, which keeps its size.
+            let outline = |inset: Pixels, radius: Pixels| {
+                div()
+                    .absolute()
+                    .inset(inset)
+                    .surface(Surface::new(radius).line(p.acc.opacity(on)))
+                    .into_any_element()
+            };
+            content.push(outline(-look.border, px(7.)));
+            content.push(outline(px(0.), px(6.)));
+        }
         let body = div()
             .id(part(&self.id, "body"))
             .max_w(px(CHIP_MAX))
             .h(height)
-            .pl(look.sizes.chip_padding)
+            .when(!opens, |d| d.pl(look.sizes.chip_padding))
             .flex()
             .items_center()
             .gap(px(2.))
             .mono(12.);
         // The fill is one step away from the button's own hover, which it must not hide.
         let body = hoverable(body, move |d, t| {
-            d.surface(Surface::new(px(7.)).fill(mix(p.field, p.card, t)).line(mix(
-                p.line2,
-                p.focus_line,
-                t,
-            )))
+            let ground = mix(p.field, p.card, t);
+            let ground = if on > 0.0 {
+                mix(ground, p.sel, on)
+            } else {
+                ground
+            };
+            d.surface(
+                Surface::new(px(7.))
+                    .fill(ground)
+                    .line(mix(p.line2, p.focus_line, t)),
+            )
             .text_color(p.text)
             .children(content)
         });
@@ -232,6 +294,7 @@ impl RenderOnce for RemovableChip {
         let outer = div()
             .id(self.id)
             .named(Role::ListItem, accessible)
+            .when_some(self.under_way, |d, on| d.aria_selected(on))
             .flex()
             .flex_none();
         let t = at.t;
@@ -254,6 +317,65 @@ impl RenderOnce for RemovableChip {
             .child(whole)
             .test_support()
             .into_any_element()
+    }
+}
+
+/// The words of a chip as the button that opens what it stands for; inert without `on_open`.
+#[derive(IntoElement)]
+struct Opener {
+    id: ElementId,
+    name: SharedString,
+    words: AnyElement,
+    on_open: Option<OnRemove>,
+}
+
+impl RenderOnce for Opener {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = palette(cx);
+        let focus = window
+            .use_keyed_state(part(&self.id, "focus"), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone()
+            .tab_stop(self.on_open.is_some());
+        let (ring, ink) = focus_ring(&self.id, &focus, window, cx);
+        let stop = crate::follow::stop(focus.is_focused(window));
+        let hover_id = part(&self.id, "hover");
+        let mut button = div()
+            .id(self.id)
+            .named(Role::Button, self.name)
+            .relative()
+            .min_w_0()
+            .h_full()
+            .pl(look().sizes.chip_padding)
+            .pr(px(5.))
+            .flex()
+            .items_center()
+            .gap(px(5.));
+        button = match self.on_open {
+            Some(on_open) => button
+                .cursor_pointer()
+                .clicked(window, move |event, window, cx| on_open(event, window, cx)),
+            None => button.idle(false),
+        };
+        let words = self.words;
+        hoverable(button, move |d, t| {
+            crate::seen::note(&hover_id, t);
+            d.surface(Surface::new(px(6.)).fill(p.hover.opacity(t)))
+                .child(words)
+                .child(
+                    icon(Icon::Chevron)
+                        .size(px(12.))
+                        .text_color(mix(p.mute, p.text, t)),
+                )
+                .children((ring > 0.0).then(|| {
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .surface(Surface::new(px(6.)).line(ink.opacity(ring)))
+                }))
+                .children(stop)
+        })
+        .track_focus(Some(focus))
     }
 }
 
