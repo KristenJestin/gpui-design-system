@@ -1340,6 +1340,7 @@ impl Render for Gallery {
             ],
             self.span,
         )
+        .unkept(1, "changes not kept")
         .on_choose(move |index, _, cx| {
             this.update(cx, |gallery, cx| {
                 gallery.span = Some(index);
