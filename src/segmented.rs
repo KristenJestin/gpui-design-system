@@ -327,7 +327,8 @@ impl RenderOnce for Segmented {
             if disabled || unavailable == Some(number.index) {
                 return None;
             }
-            let to = stepped(number.value, steps, 1, &number.limits)?;
+            let wide = *number.limits.start() - 9..=*number.limits.end() + 9;
+            let to = stepped(number.value, steps, 1, &wide)?;
             let on_step = number.on_step.clone();
             Some(move |window: &mut Window, cx: &mut App| on_step(to, window, cx))
         };

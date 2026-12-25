@@ -208,7 +208,7 @@ impl RenderOnce for RemovableChip {
         };
         let opens = self.on_open.is_some();
         // One that leaves and is a stop of the Tab key is asked nothing more.
-        let on_remove = self.on_remove.filter(|_| self.present || !opens);
+        let on_remove = self.on_remove.filter(|_| !opens);
         let remove = Button::icon(
             part(&self.id, "remove"),
             Icon::Close,
@@ -256,7 +256,7 @@ impl RenderOnce for RemovableChip {
             .id(part(&self.id, "body"))
             .max_w(px(CHIP_MAX))
             .h(height)
-            .when(!opens, |d| d.pl(look.sizes.chip_padding))
+            .when(!opens, |d| d.pl(look.sizes.chip_padding + px(2.)))
             .flex()
             .items_center()
             .gap(px(2.))
@@ -336,7 +336,7 @@ impl RenderOnce for Opener {
             .use_keyed_state(part(&self.id, "focus"), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone()
-            .tab_stop(self.on_open.is_some());
+            .tab_stop(false);
         let (ring, ink) = focus_ring(&self.id, &focus, window, cx);
         let stop = crate::follow::stop(focus.is_focused(window));
         let hover_id = part(&self.id, "hover");

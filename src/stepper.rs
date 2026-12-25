@@ -213,7 +213,8 @@ impl RenderOnce for Stepper {
             let on_change = on_change.clone()?;
             Some(move |window: &mut Window, cx: &mut App| on_change(to, window, cx))
         };
-        let by = |steps: i64| stepped(value, steps, step, &limits);
+        let wide = *limits.start() - 9..=*limits.end() + 9;
+        let by = |steps: i64| stepped(value, steps, step, &wide);
         let side = f32::from(look.sizes.icon_button);
         let face = StepFace {
             side,
@@ -292,7 +293,7 @@ impl RenderOnce for Stepper {
                     return;
                 }
                 let to = match event.keystroke.key.as_str() {
-                    "up" | "right" => up,
+                    "up" => up,
                     "down" | "left" => down,
                     "home" => Some(first),
                     "end" => Some(last),
