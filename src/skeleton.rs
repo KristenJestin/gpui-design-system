@@ -6,8 +6,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, AppContext as _, Bounds, Context, ElementId, Entity, InteractiveElement,
@@ -16,13 +16,13 @@ use gpui_kit::{
 };
 
 use crate::look::{Shaped as _, Surface};
-use crate::motion::{Motion, PANEL};
+use crate::motion::{Motion, PANEL, epoch, until_tick};
 use crate::reveal::PULSE;
 use crate::theme::palette;
 
-/// Ten draws a second: a pulse of nearly two seconds is smooth with no more, and a forge that
-/// hangs keeps the skeleton drawn for as long as it hangs.
-const PULSE_FRAME: Duration = Duration::from_millis(100);
+/// Every third tick, ten draws a second: a pulse of nearly two seconds is smooth with no more, and
+/// a forge that hangs keeps the skeleton drawn for as long as it hangs.
+const EVERY: u32 = 3;
 /// How faint a skeleton gets at the bottom of its pulse, and how bright at the top.
 const FAINTEST: f32 = 0.35;
 const BRIGHTEST: f32 = 0.85;
@@ -94,7 +94,8 @@ impl Pulse {
         self.ticking = true;
         self.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(PULSE_FRAME).await;
+                let executor = cx.background_executor().clone();
+                executor.timer(until_tick(executor.now(), EVERY)).await;
                 let goes_on = this.update(cx, |pulse, cx| {
                     if !std::mem::take(&mut pulse.drawn) {
                         pulse.ticking = false;
@@ -119,12 +120,6 @@ thread_local! {
 /// small view, which a test can only see by counting.
 pub fn blocks_drawn() -> usize {
     DRAWN.with(Cell::get)
-}
-
-/// The instant all skeletons count their pulse from.
-fn epoch(now: Instant) -> Instant {
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    *EPOCH.get_or_init(|| now)
 }
 
 impl Render for Pulse {
