@@ -15,32 +15,51 @@
 //! A choice with something not kept behind it ([`Segmented::unkept`]) has a dot in its corner, in the
 //! ink of its words, which fades in and out over [`PANEL`]. The control keeps its width.
 //!
+//! One of the choices may be a number ([`Segmented::number`]): it stands between a "-" and a "+" of its
+//! own, each off at its limit, and keeps the width of its widest writing.
+//!
 //! It is one stop of the Tab key: the arrows choose the one before or after (round the ends),
-//! Home and End the first and the last. A press of the pointer leaves the focus where it was.
+//! Home and End the first and the last. On a number that is chosen, the up and down arrows step it
+//! instead. A press of the pointer leaves the focus where it was.
 //!
 //! [`RadioChoices`]: crate::RadioChoices
 //! [`Select`]: crate::Select
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun,
-    Window, canvas, div, px,
+    App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, TextRun, Window, canvas, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::button::FOCUS_GAP;
 use crate::color::mix;
+use crate::icons::Icon;
 use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
+use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
+use crate::stepper::{StepFace, step_button, stepped, widest};
 use crate::theme::{Palette, palette};
 use crate::typography::{FontRole, Type as _, control_font, drawn};
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnNumber = Arc<dyn Fn(i64, &mut Window, &mut App) + 'static>;
+
+/// The choice that is a number.
+struct Number {
+    index: usize,
+    value: i64,
+    limits: RangeInclusive<i64>,
+    /// How wide its widest writing is.
+    widest: [SharedString; 2],
+    on_step: OnNumber,
+}
 
 /// The most choices [`Segmented::new`] takes: more is a select's, or [`Segmented::optional`]'s.
 pub const MAX_CHOICES: usize = 4;
@@ -64,6 +83,7 @@ pub struct Segmented {
     unavailable: Option<usize>,
     alarm: Option<usize>,
     unkept: Vec<(usize, SharedString)>,
+    number: Option<Number>,
     on_choose: Option<OnChoose>,
 }
 
@@ -115,6 +135,7 @@ impl Segmented {
             unavailable: None,
             alarm: None,
             unkept: Vec::new(),
+            number: None,
             on_choose: None,
         }
     }
@@ -141,8 +162,35 @@ impl Segmented {
             unavailable: None,
             alarm: None,
             unkept: Vec::new(),
+            number: None,
             on_choose: None,
         }
+    }
+
+    /// The choice at `index` is a number: `written(value)` in place of its words, between a "-"
+    /// (`<id>-less`) and a "+" (`<id>-more`) that keep it within `limits`. `on_step` is told the
+    /// number either asks for, or the up and down arrows while it is the chosen one: the
+    /// application keeps it and makes it the choice, as a step of a number that was not chosen
+    /// chooses it too. A click on the number itself is `on_choose`'s. There is one at most.
+    pub fn number<W: Into<SharedString>>(
+        mut self,
+        index: usize,
+        value: i64,
+        limits: RangeInclusive<i64>,
+        written: impl Fn(i64) -> W,
+        on_step: impl Fn(i64, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some((_, words)) = self.options.get_mut(index) {
+            *words = written(value).into();
+            self.number = Some(Number {
+                index,
+                value,
+                widest: [*limits.start(), *limits.end()].map(|end| written(end).into()),
+                limits,
+                on_step: Arc::new(on_step),
+            });
+        }
+        self
     }
 
     /// The choice at `index` is drawn in the alarm colour when it is the chosen one.
@@ -227,7 +275,9 @@ impl RenderOnce for Segmented {
         // the other's.
         let face = control_font();
         let text = px(drawn(FontRole::Control, TEXT));
-        let widths: Vec<f32> = self
+        // The buttons of a number are as high as its segment.
+        let step_side = height - 2. * INSET - 2. * border;
+        let mut widths: Vec<f32> = self
             .options
             .iter()
             .map(|(_, words)| {
@@ -245,6 +295,11 @@ impl RenderOnce for Segmented {
                 (f32::from(line.width) + 2. * pad).ceil()
             })
             .collect();
+        if let Some(number) = &self.number {
+            let ends = widest(number.widest.clone(), TEXT, FontWeight::NORMAL, window);
+            let words = widths[number.index].max(ends + 2. * pad);
+            widths[number.index] = words + 2. * step_side;
+        }
         let lefts: Vec<f32> = widths
             .iter()
             .scan(0., |left, width| {
@@ -266,6 +321,16 @@ impl RenderOnce for Segmented {
         let on_choose: Option<Arc<OnChoose>> = self.on_choose.map(Arc::new);
         let disabled = self.disabled;
         let unavailable = self.unavailable;
+        // What a step of the number does; nothing at its limit, nor while it cannot be taken.
+        let step = |steps: i64| {
+            let number = self.number.as_ref()?;
+            if disabled || unavailable == Some(number.index) {
+                return None;
+            }
+            let to = stepped(number.value, steps, 1, &number.limits)?;
+            let on_step = number.on_step.clone();
+            Some(move |window: &mut Window, cx: &mut App| on_step(to, window, cx))
+        };
         // Kept in sight while the choice moves; the person's own scroll is left alone otherwise.
         let view = f32::from(scroll.bounds().size.width);
         let revealed = mark.read(cx).revealed;
@@ -291,6 +356,11 @@ impl RenderOnce for Segmented {
                 // How near the highlight is to this segment: 1 on it, 0 a segment away or more.
                 let near = (1.0 - (at - index as f32).abs()).clamp(0.0, 1.0) * shown;
                 let on_choose = on_choose.clone();
+                let counted = self.number.as_ref().is_some_and(|n| n.index == index);
+                let own_width = match counted {
+                    true => widths[index] - 2. * step_side,
+                    false => widths[index],
+                };
                 let mut segment = div()
                     .id(name(key))
                     .named(Role::RadioButton, words.clone())
@@ -298,7 +368,7 @@ impl RenderOnce for Segmented {
                     .toggled(chosen == Some(index))
                     .relative()
                     .flex_none()
-                    .w(px(widths[index]))
+                    .w(px(own_width))
                     .h(px(height - 2. * INSET - 2. * border))
                     .flex()
                     .items_center()
@@ -306,8 +376,15 @@ impl RenderOnce for Segmented {
                     .whitespace_nowrap()
                     .corners(px(6.))
                     .control_face()
-                    .text_in(FontRole::Control, TEXT)
-                    .child(words.clone());
+                    .text_in(FontRole::Control, TEXT);
+                segment = if counted {
+                    let id = part(&name(key), "number");
+                    let fading = changed(&id, words, window, cx);
+                    crate::seen::note(&id, fading);
+                    segment.child(div().opacity(fading).child(words.clone()))
+                } else {
+                    segment.child(words.clone())
+                };
                 let unkept = self.unkept.iter().find(|(at, _)| *at == index);
                 if let Some((_, words)) = unkept {
                     segment = segment.aria_description(words.clone());
@@ -343,17 +420,42 @@ impl RenderOnce for Segmented {
                 } else {
                     segment = segment.idle(disabled || taken);
                 }
-                if taken {
+                let segment = if taken {
                     // It cannot be taken, so the pointer moves nothing on it.
-                    return segment
+                    segment
                         .text_color(mix(p.mute, ink, near))
                         .test_support()
-                        .into_any_element();
+                        .into_any_element()
+                } else {
+                    hoverable(segment, move |d, hover| {
+                        d.text_color(mix(mix(p.mute, p.text, hover), ink, near))
+                    })
+                    .into_any_element()
+                };
+                if !counted {
+                    return segment;
                 }
-                hoverable(segment, move |d, hover| {
-                    d.text_color(mix(mix(p.mute, p.text, hover), ink, near))
-                })
-                .into_any_element()
+                let face = StepFace {
+                    side: step_side,
+                    rest: mix(p.mute, ink, near),
+                    lit: mix(p.text, ink, near),
+                    fill: mix(p.hover, ink.opacity(0.16), near),
+                };
+                let mut button = |what: &str, glyph: Icon, does: &str, steps: i64| {
+                    let name = format!("{does} {}", self.label).into();
+                    let id = part(&self.id, what);
+                    step_button(id, name, glyph, face, step(steps), window, cx)
+                };
+                let less = button("less", Icon::Minus, "Decrease", -1);
+                let more = button("more", Icon::Plus, "Increase", 1);
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .child(less)
+                    .child(segment)
+                    .child(more)
+                    .into_any_element()
             })
             .collect::<Vec<_>>();
         let inner = widths.iter().sum::<f32>();
@@ -374,6 +476,11 @@ impl RenderOnce for Segmented {
             .filter(|index| unavailable != Some(*index))
             .collect();
         let keys = on_choose.clone().filter(|_| !disabled);
+        let on_number = self
+            .number
+            .as_ref()
+            .is_some_and(|n| chosen == Some(n.index));
+        let (up, down) = (step(1), step(-1));
         let (watch, on_wheel) = keeps_wheel(&scroll, window.line_height());
         // Without the room, a frame more brings the chosen one into sight, once it is measured.
         // With no width at all there is no sight to bring it into: no frame would end the wait.
@@ -450,6 +557,23 @@ impl RenderOnce for Segmented {
                     .inset(px(-FOCUS_GAP))
                     .surface(Surface::new(px(8. + FOCUS_GAP)).line(ring_ink.opacity(ring))),
             );
+        }
+        if on_number && !disabled {
+            // Before the keys of the choices: up and down are the number's, at its limit too.
+            control = control.capture_key_down(move |event, window, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let act = match event.keystroke.key.as_str() {
+                    "up" => &up,
+                    "down" => &down,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                if let Some(act) = act {
+                    act(window, cx);
+                }
+            });
         }
         if let Some(on_choose) = keys {
             control = control.on_key_down(move |event, window, cx| {
