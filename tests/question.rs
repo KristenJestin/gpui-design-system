@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, MODAL, PANEL};
-use gpui_design_system::{Button, Question, QuestionPicture, seen};
+use gpui_design_system::{Button, DiffLine, DiffLines, Question, QuestionPicture, seen};
 use gpui_kit::base::Root;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt};
 use gpui_kit::{
@@ -30,6 +30,8 @@ struct Page {
     proposed: SharedString,
     /// Whether another way out is beside the danger.
     other: bool,
+    /// How many lines it is about.
+    lines: usize,
     focus: FocusHandle,
     told: Told,
 }
@@ -96,6 +98,10 @@ impl Render for Page {
         if self.other {
             question = question.other("copy", "Keep a copy", act("copy"));
         }
+        if self.lines > 0 {
+            let lines = (0..self.lines).map(|n| DiffLine::added(format!("Line {n}")));
+            question = question.body(DiffLines::new("changed", lines));
+        }
         div()
             .size_full()
             .child(Button::quiet("behind", "Behind").track_focus(&self.focus))
@@ -122,6 +128,7 @@ fn setup(change: impl FnOnce(&mut Page), cx: &mut TestAppContext) -> Setup<'_> {
             named: false,
             proposed: SharedString::default(),
             other: false,
+            lines: 0,
             focus: cx.focus_handle(),
             told: given,
         });
@@ -249,6 +256,22 @@ fn each_way_out_is_told_apart(cx: &mut TestAppContext) {
     s.cx.update(|window, cx| window.click_at("leave-scrim", point(px(5.), px(5.)), cx));
     s.settle();
     assert_eq!(s.told(), ["cancel"]);
+    assert!(s.is_back());
+}
+
+#[gpui_kit::test]
+fn what_it_is_about_can_be_any_element(cx: &mut TestAppContext) {
+    let mut s = setup(|page| page.lines = 3, cx);
+    let (dialog, lines, keep) = (s.at("leave"), s.at("changed"), s.at("leave-action"));
+    // As wide as the dialog leaves it, over the buttons.
+    assert!(near(
+        lines.left() - dialog.left(),
+        dialog.right() - lines.right()
+    ));
+    assert!(near(lines.right(), keep.right()));
+    assert!(lines.top() > dialog.top() && lines.bottom() < keep.top());
+    s.press("enter");
+    assert_eq!(s.told(), ["keep"]);
     assert!(s.is_back());
 }
 

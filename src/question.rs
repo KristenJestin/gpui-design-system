@@ -10,6 +10,8 @@
 //! the focus goes back where it was. Enter takes the main action, in the field of the name and on
 //! the dialog as it opens: never the danger, which is pressed, or reached with Tab.
 //!
+//! What is not a picture (the lines that changed) is given whole to [`Question::body`].
+//!
 //! The name is asked as [`AskedName`](crate::AskedName) asks it: the button says what the name will
 //! do, and what cannot be done is said, the field keeping what was typed. While the main action
 //! waits, a line above the buttons says why, in sight whatever the pictures have scrolled to. The
@@ -140,6 +142,7 @@ pub struct Question {
     question: SharedString,
     sentence: Option<SharedString>,
     pictures: Vec<QuestionPicture>,
+    body: Option<AnyElement>,
     main: Option<Main>,
     ways: Vec<Way>,
     open: bool,
@@ -154,6 +157,7 @@ impl Question {
             question: question.into(),
             sentence: None,
             pictures: Vec::new(),
+            body: None,
             main: None,
             ways: Vec::new(),
             open: true,
@@ -170,6 +174,14 @@ impl Question {
     /// What it is about.
     pub fn pictures(mut self, pictures: impl IntoIterator<Item = QuestionPicture>) -> Self {
         self.pictures = pictures.into_iter().collect();
+        self
+    }
+
+    /// What it is about when that is not a picture (the lines that changed, a list), at the width of
+    /// the dialog, under the sentence and the pictures. Give it on every frame, also while the
+    /// question fades away. The dialog scrolls when the window has no room for it.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_any_element());
         self
     }
 
@@ -597,6 +609,7 @@ impl RenderOnce for Question {
             let shown = pictures(&id, self.pictures, under, width, &scroll, window, cx);
             modal = modal.child(shown);
         }
+        modal = modal.children(self.body);
         modal = modal.children(below.map(|field| Field::new(part(&id, "name"), "Name", field)));
         if let Some(line) = line {
             modal = modal.kept(line);
