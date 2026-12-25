@@ -24,7 +24,8 @@
 //!
 //! What moves: the frame and the line of the caret fade with the focus and the frame with the
 //! hover, over [`HOVER`]; a mark fades in and out over [`HOVER`]; a line gone to out of sight is
-//! glided to over [`PANEL`], and a scroll of the person's stops it.
+//! glided to over [`PANEL`], and a scroll of the person's stops it. One gone to before the first
+//! image is in the middle from that image on.
 //!
 //! Its parts, for a test: the text `<id>-text`; in [`seen`](crate::seen), the frame `<id>-ring`
 //! and each mark `<id>-mark-<line>`.
@@ -39,10 +40,10 @@ use gpui_kit::base::input::{
 };
 use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, EntityInputHandler as _,
+    AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, EntityInputHandler as _,
     EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, ParentElement,
     Pixels, Point, Render, ShapedLine, SharedString, Styled, Subscription, TestSupportExt, TextRun,
-    TextStyle, Window, div, point, px,
+    TextStyle, Window, canvas, div, point, px,
 };
 
 use crate::a11y::text_input;
@@ -193,6 +194,8 @@ pub struct CodeEditor {
     /// The line of the caret last told, or gone to.
     line: usize,
     glide: Option<Glide>,
+    /// A line was gone to before the first image: that image has it in its middle.
+    starts_there: bool,
     /// The change being told is the application's own.
     outside: bool,
     /// What has the focus once `Escape` left the text.
@@ -255,6 +258,7 @@ impl CodeEditor {
             differs: false,
             line: 1,
             glide: None,
+            starts_there: false,
             outside: false,
             out: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -397,16 +401,18 @@ impl CodeEditor {
     }
 
     /// Puts the caret at the start of `line`, the last one when there are fewer, and brings it
-    /// into sight. The focus stays where it is; a text that has it goes on being typed there.
+    /// into sight, in the middle when it was not. The focus stays where it is; a text that has it
+    /// goes on being typed there.
     pub fn go_to_line(&mut self, line: usize, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
+        self.starts_there = self.state.read(cx).line_height().is_none();
         self.glide = self.state.update(cx, |state, cx| {
             let row = line.clamp(1, state.text().lines_len()) - 1;
             let start = state.text().line_start_offset(row);
             let from = state.scroll_offset();
             state.set_selected_range(start..start, cx);
-            // Before it is drawn, the engine shows the caret by itself.
+            // Before it is drawn, there is no place to come from.
             let height = state.line_height()?;
             let view = state.input_bounds().size.height;
             let top = height * row as f32;
@@ -415,7 +421,7 @@ impl CodeEditor {
             } else {
                 let content = px(state.content_height_f64() as f32);
                 let least = (view - content).min(px(0.));
-                point(px(0.), ((view - height) / 2. - top).clamp(least, px(0.)))
+                point(px(0.), middle(top, height, view).max(least))
             };
             // From where it was: the engine would jump to the caret.
             state.set_scroll_offset(from, cx);
@@ -519,6 +525,12 @@ impl CodeEditor {
             self.glide = None;
         }
     }
+}
+
+/// How far a text is scrolled for its line at `top` to be in the middle of the view, or as near as
+/// its first line allows.
+fn middle(top: Pixels, height: Pixels, view: Pixels) -> Pixels {
+    ((view - height) / 2. - top).min(px(0.))
 }
 
 fn line_of(state: &EditorState) -> usize {
@@ -768,6 +780,25 @@ impl Render for CodeEditor {
             ink: p.faint,
             here: mix(p.faint, p.text, lit),
         };
+        // Laid out before the text, as large as it: the engine would show the caret by itself, at
+        // the bottom.
+        let start = self.starts_there.then(|| {
+            let code = cx.weak_entity();
+            let start = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                let height = window.line_height();
+                code.update(cx, |code, cx| {
+                    code.starts_there = false;
+                    code.state.update(cx, |state, cx| {
+                        let top = height * (line_of(state) - 1) as f32;
+                        let y = middle(top, height, bounds.size.height);
+                        // The engine holds it to the end of the text.
+                        state.set_scroll_offset(point(px(0.), y), cx);
+                    });
+                })
+                .ok();
+            };
+            canvas(start, |_, _, _, _| {}).absolute().size_full()
+        });
         let text = text_input(
             div().id(part(&self.id, "text")),
             &self.state,
@@ -776,6 +807,7 @@ impl Render for CodeEditor {
             cx,
         )
         .size_full()
+        .children(start)
         .child(Editor::new(&self.state).with_line_number_renderer(numbers))
         .test_support();
         // After the text, so that Tab goes on from there and Shift+Tab comes back.
