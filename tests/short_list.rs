@@ -57,10 +57,10 @@ fn page(
         Root::new(page, window, cx)
     });
     cx.simulate_resize(size(px(700.), px(400.)));
-    cx.update(|window, cx| {
-        window.activate_window();
-        window.render_frame(cx);
-    });
+    cx.update(|window, _| window.activate_window());
+    // The window is told it is active later, which puts the pointer back at its corner.
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
     (built.unwrap(), cx)
 }
 
@@ -90,9 +90,6 @@ fn press(key: &str, page: &Entity<Page>, cx: &mut VisualTestContext) {
 fn hover(id: &str, cx: &mut VisualTestContext) {
     let id = id.to_owned();
     cx.update(|window, cx| window.hover(id, cx));
-    cx.run_until_parked();
-    // What the pointer changed is on its way from this frame on.
-    cx.update(|window, cx| window.render_frame(cx));
 }
 
 fn bounds(id: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
