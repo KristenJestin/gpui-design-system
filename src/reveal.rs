@@ -16,7 +16,9 @@ use gpui_kit::{
 };
 
 use crate::color::mix;
-use crate::motion::{ENTER, HOVER, MAX_STAGGER, Motion, PANEL, RISE, STAGGER, SWAP_FROM};
+use crate::motion::{
+    ENTER, HOVER, MAX_STAGGER, Motion, PANEL, RISE, STAGGER, SWAP_FROM, until_tick,
+};
 use crate::theme::palette;
 
 /// A level of the tree or a card's body that folds and unfolds over [`PANEL`].
@@ -625,7 +627,8 @@ pub struct PulsingLabel {
 
 /// One brightness pulse of the thinking label.
 pub const PULSE: Duration = Duration::from_millis(1800);
-const PULSE_FRAME: Duration = Duration::from_millis(66);
+/// It is drawn at every other tick.
+const EVERY: u32 = 2;
 
 impl PulsingLabel {
     pub fn new(text: impl Into<SharedString>, active: bool, cx: &mut Context<Self>) -> Self {
@@ -654,7 +657,8 @@ impl PulsingLabel {
         self.ticker = (active && !cx.reduce_motion()).then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(PULSE_FRAME).await;
+                    let executor = cx.background_executor().clone();
+                    executor.timer(until_tick(executor.now(), EVERY)).await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }

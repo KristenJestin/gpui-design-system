@@ -8,11 +8,11 @@ use std::time::Duration;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::skeleton::blocks_drawn;
-use gpui_design_system::{Skeleton, awaiting};
+use gpui_design_system::{PulsingLabel, Skeleton, awaiting};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, Styled,
-    TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels,
+    Render, Styled, TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
 };
 
 struct Bare;
@@ -72,6 +72,61 @@ fn a_skeleton_is_drawn_at_the_pace_of_a_slow_pulse_and_no_faster(cx: &mut TestAp
     assert!(
         (8..=11).contains(&drawn),
         "a pulse of nearly two seconds needs ten draws a second, not more: {drawn}"
+    );
+}
+
+/// Skeletons that come one after the other beside a thinking label.
+struct Several {
+    blocks: usize,
+    label: Entity<PulsingLabel>,
+}
+
+impl Render for Several {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let blocks = (0..self.blocks).map(|n| Skeleton::new(("block", n)).h(px(14.)));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(blocks)
+            .child(self.label.clone())
+    }
+}
+
+#[gpui_kit::test]
+fn what_pulses_is_drawn_in_the_same_frames_whenever_it_came(cx: &mut TestAppContext) {
+    init(cx);
+    let (view, cx) = cx.add_window_view(|_, cx| Several {
+        blocks: 0,
+        label: cx.new(|cx| PulsingLabel::new("Thinking", true, cx)),
+    });
+    let step = Duration::from_millis(4);
+    let drawn_in = |steps: usize, cx: &mut VisualTestContext| {
+        let mut frames = 0;
+        for _ in 0..steps {
+            cx.update(|window, _| window.reset_layout_stats());
+            cx.executor().advance_clock(step);
+            cx.run_until_parked();
+            frames += usize::from(cx.update(|window, _| window.layout_stats().frames) > 0);
+        }
+        frames
+    };
+    for blocks in 1..=6 {
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.blocks = blocks;
+                cx.notify();
+            })
+        });
+        // Each 28 ms after the last, off any tick.
+        drawn_in(7, cx);
+    }
+    let frames = drawn_in(500, cx);
+    // Two seconds: the label at every other tick and the blocks at every third, which meet at every
+    // sixth.
+    assert!(
+        (36..=42).contains(&frames),
+        "{frames} frames in two seconds"
     );
 }
 

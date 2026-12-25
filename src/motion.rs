@@ -4,6 +4,7 @@
 //! the executor's clock while rendering and asks for the next frame only while it runs, so
 //! nothing is redrawn once every motion has reached its target.
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// A block, row, card or item appears.
@@ -32,6 +33,28 @@ pub const RISE: f32 = 6.0;
 pub const SWAP_FROM: f32 = 0.4;
 /// The size of a button while it is pressed.
 pub const PRESSED: f32 = 0.96;
+
+/// The time between two ticks: thirty a second. What moves for long, slowly (the pulse of a
+/// skeleton, of a thinking label, a clock of the application's own) is drawn again on a tick, all
+/// that is due in its one frame: a frame costs about the same whatever moved in it.
+pub const TICK: Duration = Duration::from_nanos(33_333_334);
+
+/// The instant the ticks are counted from: the first one asked, whoever asks.
+pub fn epoch(now: Instant) -> Instant {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    // Never after `now`: a test's clock is its own.
+    (*EPOCH.get_or_init(|| now)).min(now)
+}
+
+/// How long from `now` to the next tick whose number is a multiple of `every`, never the one being
+/// drawn: a timer may fire a little early.
+pub fn until_tick(now: Instant, every: u32) -> Duration {
+    const SLACK: Duration = Duration::from_millis(1);
+    let since = now.saturating_duration_since(epoch(now));
+    let step = TICK.as_nanos() as u64 * u64::from(every.max(1));
+    let next = ((since + SLACK).as_nanos() as u64).div_ceil(step) * step;
+    Duration::from_nanos(next).saturating_sub(since)
+}
 
 pub fn ease_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -199,6 +222,23 @@ mod tests {
         assert!(m.is_running(now + STAGGER / 2));
         assert_eq!(m.value(now + STAGGER + ENTER), 1.0);
         assert!(!m.is_running(now + STAGGER + ENTER));
+    }
+
+    #[test]
+    fn what_ticks_at_different_paces_meets() {
+        let start = epoch(t0());
+        let at = |ticks: u32| start + TICK * ticks;
+        assert_eq!(until_tick(at(6), 3), TICK * 3, "drawn on its tick");
+        assert_eq!(until_tick(at(7), 3), TICK * 2);
+        assert_eq!(until_tick(at(7), 2), TICK);
+        let early = at(9) - Duration::from_micros(500);
+        assert_eq!(
+            early + until_tick(early, 3),
+            at(12),
+            "a timer a little early"
+        );
+        let late = at(9) + Duration::from_millis(5);
+        assert_eq!(late + until_tick(late, 3), at(12), "drawn a little late");
     }
 
     #[test]
