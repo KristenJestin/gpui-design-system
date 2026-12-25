@@ -98,12 +98,23 @@ impl Shown<'_> {
 
 fn show<'a>(text: &str, cx: &'a mut TestAppContext) -> Shown<'a> {
     init(cx);
+    show_at(None, text, cx)
+}
+
+/// The same, once the kit is initialised. A `line` is gone to before anything is drawn.
+fn show_at<'a>(line: Option<usize>, text: &str, cx: &'a mut TestAppContext) -> Shown<'a> {
     let mut built = None;
     let text = text.to_owned();
     let (_, cx) = cx.add_window_view(|window, cx| {
         let page = cx.new(|cx| Page {
             before: cx.focus_handle().tab_stop(true),
-            code: cx.new(|cx| CodeEditor::new("code", "Code", text, window, cx)),
+            code: cx.new(|cx| {
+                let mut code = CodeEditor::new("code", "Code", text, window, cx);
+                if let Some(line) = line {
+                    code.go_to_line(line, cx);
+                }
+                code
+            }),
             after: cx.focus_handle().tab_stop(true),
         });
         built = Some(page.clone());
@@ -312,6 +323,27 @@ fn going_to_a_line_does_not_take_the_focus(cx: &mut TestAppContext) {
     let stopped = shown.top();
     advance(shown.cx, PANEL * 2);
     assert_eq!(shown.top(), stopped);
+}
+
+#[gpui_kit::test]
+fn a_line_gone_to_before_the_first_image_is_in_the_middle(cx: &mut TestAppContext) {
+    init(cx);
+    // Near the start and the end, it is as near to the middle as the text allows.
+    for line in [500, 3, 1_000] {
+        let mut shown = show_at(Some(line), &lines(1_000), cx);
+        assert_eq!(shown.line(), line);
+        let first = shown.top();
+        advance(shown.cx, PANEL * 2);
+        assert_eq!(shown.top(), first, "{line}: nothing glides");
+
+        // Where a text that was drawn shows it, coming from out of sight.
+        let far = if line == 500 { 1 } else { 500 };
+        for line in [far, line] {
+            shown.update(|code, _, cx| code.go_to_line(line, cx));
+            advance(shown.cx, PANEL * 2);
+        }
+        assert_eq!(shown.top(), first, "{line}");
+    }
 }
 
 #[gpui_kit::test]
