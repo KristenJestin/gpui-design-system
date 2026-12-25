@@ -125,8 +125,10 @@ pub struct Button {
     /// How far the icon is turned, in radians.
     pub(crate) turned: Option<f32>,
     pub(crate) outlined: bool,
+    dashed: bool,
     icon_only: bool,
     no_stop: bool,
+    own_stop: bool,
     on_click: Option<OnClick>,
     on_hold: Option<OnHold>,
 }
@@ -151,8 +153,10 @@ impl Button {
             joined: None,
             turned: None,
             outlined: false,
+            dashed: false,
             icon_only: false,
             no_stop: false,
+            own_stop: false,
             on_click: None,
             on_hold: None,
         }
@@ -221,6 +225,14 @@ impl Button {
     pub(crate) fn outlined(mut self) -> Self {
         self.outlined = true;
         self
+    }
+
+    /// A [`secondary`](Self::secondary) in a dashed outline: what adds to the list it ends, its
+    /// [`leading`](Self::leading) icon a "+". It is a stop of the Tab key by itself, and a press
+    /// leaves the focus where it was.
+    pub fn dashed(mut self) -> Self {
+        self.dashed = true;
+        self.own_stop()
     }
 
     /// Draws only the icon (`.leading(..)`): a row that is short gives its optional chips up
@@ -298,6 +310,12 @@ impl Button {
         self
     }
 
+    /// A stop of the Tab key with a focus of its own, as a button of a dialog is, wherever it is.
+    pub(crate) fn own_stop(mut self) -> Self {
+        self.own_stop = true;
+        self
+    }
+
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
         self
@@ -335,7 +353,7 @@ impl RenderOnce for Button {
         let look = look();
         let sizes = look.sizes;
         let (state, now) = feel(&self.id, window, cx);
-        let stop = in_dialog() && !self.no_stop;
+        let stop = (in_dialog() || self.own_stop) && !self.no_stop;
         let part = |name: &str| ElementId::Name(format!("{}-{name}", self.id).into());
         let focus = match self.focus {
             None if stop => {
@@ -424,6 +442,11 @@ impl RenderOnce for Button {
         } else {
             Surface::new(radius::BUTTON)
         };
+        let outline = shape.fill(background).line_some(border);
+        let outline = match self.dashed {
+            true => outline.dashed(),
+            false => outline,
+        };
         // A joined part's surface goes on past the seam, where it is cut off: square there, and
         // without a border.
         let joined = self.joined;
@@ -457,7 +480,7 @@ impl RenderOnce for Button {
                 .left(inset + dx - before)
                 .right(inset - dx - after)
                 .when(self.kind == ButtonKind::Float, |d| d.float_shadow())
-                .surface(shape.fill(background).line_some(border))
+                .surface(outline)
                 .test_support()
                 .into_any_element(),
         );
@@ -611,7 +634,8 @@ impl RenderOnce for Button {
         }
         let down = tip.clone();
         button = button.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            // In a dialog, a press leaves the focus in the field that has it.
+            // In a dialog, a press leaves the focus in the field that has it; a stop of its own does
+            // the same.
             if stop {
                 window.prevent_default();
             }
