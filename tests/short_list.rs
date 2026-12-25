@@ -90,6 +90,9 @@ fn press(key: &str, page: &Entity<Page>, cx: &mut VisualTestContext) {
 fn hover(id: &str, cx: &mut VisualTestContext) {
     let id = id.to_owned();
     cx.update(|window, cx| window.hover(id, cx));
+    cx.run_until_parked();
+    // What the pointer changed is on its way from this frame on.
+    cx.update(|window, cx| window.render_frame(cx));
 }
 
 fn bounds(id: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
@@ -822,8 +825,8 @@ fn without_the_new_options_nothing_changes(cx: &mut TestAppContext) {
     advance(cx, PANEL * 2);
     assert_eq!(bounds("chip-body", cx).size.height, px(30.));
     assert!(!there("chip-open", cx) && !there("size-less", cx));
-    let words = bounds("chip-words", cx);
-    assert_eq!(words.left() - bounds("chip-body", cx).left(), px(10.));
+    let name = bounds("chip-label", cx);
+    assert_eq!(name.left() - bounds("chip-body", cx).left(), px(10.));
     let selected = cx.update(|window, _| window.find("chip").selected());
     assert_eq!(selected, None, "it says nothing of being under way");
     assert!(!there("strip-before", cx) && !there("strip-after", cx));
