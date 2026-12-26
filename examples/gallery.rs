@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::look::Role;
+use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
@@ -209,6 +210,8 @@ struct Gallery {
     messages: ScrollHandle,
     /// The width of the list beside a message, as the line between them leaves it.
     split: Pixels,
+    /// A text written where it is read.
+    note: Entity<MarkdownField>,
     /// Where the line across the two versions of the drawing is, as a share of its width.
     curtain: f32,
     /// The letters of the long list, the newest first, the one chosen and where it is scrolled.
@@ -394,6 +397,10 @@ impl Gallery {
                 "running",
             ),
         ];
+        let note = cx.new(|cx| {
+            let text = "## The harbor\n\nOpen **every day** from 9.\n\n- The pier\n- The lamp\n";
+            MarkdownField::new("g-note", "Note", text, cx)
+        });
         let thinking = cx.new(|cx| PulsingLabel::new("Thinking", true, cx));
         let steps = cx.new(|_| Steps);
         let open_fold = cx.new(|_| Fold::new("fold-open", steps.clone(), true));
@@ -584,6 +591,7 @@ impl Gallery {
             message: 1,
             messages: ScrollHandle::new(),
             split: px(150.),
+            note,
             curtain: 0.5,
             letters: 20_000,
             letter: 2,
@@ -2011,6 +2019,9 @@ impl Render for Gallery {
                 ),
             );
 
+        // A text that is written where it is read.
+        let note = panel("Text in place", cx).child(div().h(px(220.)).child(self.note.clone()));
+
         // A list of messages beside one of them: the line between them is dragged.
         let this = cx.entity().downgrade();
         let split = Split::new("g-split", "Width of the list", self.split)
@@ -2156,6 +2167,7 @@ impl Render for Gallery {
                             .child(diff)
                             .child(folds)
                             .child(split_line)
+                            .child(note)
                             .child(curtain),
                     )
                     .child(tabs_and_lists),
