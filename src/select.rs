@@ -58,6 +58,7 @@ use gpui_kit::{
 use crate::a11y::Says as _;
 use crate::button::FOCUS_GAP;
 use crate::color::mix;
+use crate::colour_picker::well;
 use crate::dropdown::{Align, Handler, Width, list_overlay};
 use crate::field::follow_theme;
 use crate::fuzzy;
@@ -82,6 +83,8 @@ const LIST_MAX: f32 = 8. * 30.;
 const LIST_FRAME: f32 = 24.;
 /// The space between the search field of a list and its options.
 const SEARCH_GAP: f32 = 4.;
+/// The round mark of an option that has a colour.
+const SWATCH: f32 = 12.;
 /// No option is the active one: a mixed choice, before an arrow is pressed.
 const NONE: usize = usize::MAX;
 /// The key context of a select whose list is open: Tab there is the select's before it moves on.
@@ -212,6 +215,7 @@ pub struct SelectOption {
     title: SharedString,
     leading: Option<Icon>,
     tint: Option<Hsla>,
+    swatch: Option<Hsla>,
     line: Option<SharedString>,
     group: Option<SharedString>,
     tone: Option<Tone>,
@@ -225,6 +229,7 @@ impl SelectOption {
             title: title.into(),
             leading: None,
             tint: None,
+            swatch: None,
             line: None,
             group: None,
             tone: None,
@@ -241,6 +246,15 @@ impl SelectOption {
     /// The leading icon in `tint` instead of the faint ink (a machine's colour).
     pub fn tint(mut self, tint: Hsla) -> Self {
         self.tint = Some(tint);
+        self
+    }
+
+    /// A round mark filled with `colour` before the title, in place of an icon, for an option that is
+    /// a colour or stands for one. A thin line around it keeps a colour near the background's in
+    /// sight. It has the ids of [`leading`](Self::leading). In a list where some options have one, the
+    /// titles of the others line up with theirs.
+    pub fn swatch(mut self, colour: Hsla) -> Self {
+        self.swatch = Some(colour);
         self
     }
 
@@ -265,6 +279,22 @@ impl SelectOption {
     pub fn group(mut self, group: impl Into<SharedString>) -> Self {
         self.group = Some(group.into());
         self
+    }
+
+    /// What is before the title: the round mark, else the icon.
+    fn before(&self, id: ElementId, p: &Palette) -> Option<AnyElement> {
+        if let Some(colour) = self.swatch {
+            let mark = well(id, px(SWATCH), px(SWATCH / 2.), colour, 1., p);
+            return Some(mark.into_any_element());
+        }
+        self.leading.map(|glyph| {
+            let ink = self.tint.unwrap_or(p.faint);
+            crate::seen::note_colour(&id, ink);
+            icon(glyph)
+                .size(px(14. * glyph.scale()))
+                .text_color(ink)
+                .into_any_element()
+        })
     }
 }
 
@@ -683,14 +713,12 @@ impl RenderOnce for Select {
         let leading = chosen.as_ref().and_then(|o| {
             let key = o.key.clone();
             let shown = changed(&leading_id, &key, window, cx);
-            o.leading.map(|glyph| {
-                let ink = o.tint.unwrap_or(p.faint);
-                crate::seen::note_colour(&leading_id, ink);
+            o.before(leading_id.clone(), &p).map(|before| {
                 crate::seen::note(&leading_id, shown);
                 div()
                     .flex_none()
                     .opacity(shown)
-                    .child(icon(glyph).size(px(14. * glyph.scale())).text_color(ink))
+                    .child(before)
                     .into_any_element()
             })
         });
@@ -894,6 +922,7 @@ impl RenderOnce for Select {
         }
         let on_choose = self.on_choose.clone();
         let mut groups = 0;
+        let has_swatches = self.options.iter().any(|option| option.swatch.is_some());
         // What does not match what is typed folds away; without a search nothing ever does.
         let folding = |name: String, shown: bool, row: AnyElement| match searchable {
             true => div()
@@ -968,6 +997,11 @@ impl RenderOnce for Select {
                             on_choose(index, window, cx);
                         }
                     });
+                let before = option.before(part(&self.id, &format!("{}-leading", option.key)), &p);
+                let before = before.or_else(|| {
+                    let room = div().flex_none().size(px(SWATCH));
+                    has_swatches.then(|| room.into_any_element())
+                });
                 // The words go in after the fill, which the hover paints.
                 let mut content: Vec<AnyElement> = vec![
                     div()
@@ -977,14 +1011,7 @@ impl RenderOnce for Select {
                         .text_lines(FontRole::Ui, 13., 18.)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
-                        .children(option.leading.map(|glyph| {
-                            let ink = option.tint.unwrap_or(p.faint);
-                            crate::seen::note_colour(
-                                &part(&self.id, &format!("{}-leading", option.key)),
-                                ink,
-                            );
-                            icon(glyph).size(px(14. * glyph.scale())).text_color(ink)
-                        }))
+                        .children(before)
                         .child(option.title.clone())
                         .into_any_element(),
                 ];
