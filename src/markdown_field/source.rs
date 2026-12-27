@@ -578,18 +578,7 @@ impl Lines<'_> {
             let holds = |before: &&str| before.chars().all(held);
             let own = there.strip_suffix(line).filter(holds);
             let own = own.map(|before| i + before.len());
-            // A tab what holds it took a part of: the blanks left of it, and where it is.
-            let same = (line.bytes().rev().zip(there.bytes().rev()))
-                .take_while(|(a, b)| a == b)
-                .count();
-            let (blanks, before) = (line.len() - same, there.len() - same);
-            let parted = own.is_none()
-                && line.bytes().take(blanks).all(|byte| byte == b' ')
-                && there.is_char_boundary(before)
-                && there[..before].ends_with('\t')
-                && there[..before].chars().all(held);
-            let tab = parted.then(|| i + before - 1);
-            if let Some(start) = own.or(tab) {
+            if let Some(start) = own {
                 match leaf.segs.last_mut() {
                     Some(parts) if n > 0 => {
                         parts.source.end = start;
@@ -599,34 +588,20 @@ impl Lines<'_> {
                 }
             }
             if !line.is_empty() {
-                let start = leaf.text.len();
-                let drawn = start..start + line.len();
+                let drawn = leaf.text.len()..leaf.text.len() + line.len();
                 leaf.text.push_str(line);
-                if let Some(tab) = tab {
-                    leaf.segs.push(Seg {
-                        drawn: start..start + blanks,
-                        source: tab..tab + 1,
-                        whole: true,
-                    });
-                    leaf.segs.extend((same > 0).then(|| Seg {
-                        drawn: start + blanks..drawn.end,
-                        source: tab + 1..tab + 1 + same,
+                leaf.segs.push(match own {
+                    Some(start) => Seg {
+                        drawn,
+                        source: start..start + line.len(),
                         whole: false,
-                    }));
-                } else {
-                    leaf.segs.push(match own {
-                        Some(start) => Seg {
-                            drawn,
-                            source: start..start + line.len(),
-                            whole: false,
-                        },
-                        None => Seg {
-                            drawn,
-                            source: i..i + there.len(),
-                            whole: true,
-                        },
-                    });
-                }
+                    },
+                    None => Seg {
+                        drawn,
+                        source: i..i + there.len(),
+                        whole: true,
+                    },
+                });
             }
             // The closing fence of a block with nothing in it is no line of it.
             i += if line.is_empty() && own.is_none() {
@@ -807,7 +782,13 @@ fn line_start(source: &str, at: usize) -> usize {
 /// the mark of an item.
 fn container(source: &str, line: &Line) -> String {
     let start = line_start(source, line.source.start);
-    let lead = source[start..line.source.start].chars();
+    let own = &source[line.source.clone()];
+    // The parser may leave the tab it is after in it.
+    let blank = match line.kind {
+        PassageKind::Code => 0,
+        _ => own.len() - own.trim_start_matches([' ', '\t']).len(),
+    };
+    let lead = source[start..line.source.start + blank].chars();
     lead.map(|c| if c == '>' || c == '\t' { c } else { ' ' })
         .collect()
 }
@@ -866,7 +847,19 @@ impl Read {
             quoted: false,
         };
         let mut tops = Vec::new();
-        if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
+        // The parser panics on some lists: such a text is shown as it is written.
+        let parse = || markdown::to_mdast(source, &markdown::ParseOptions::gfm()).ok();
+        let root = std::panic::catch_unwind(parse).ok().flatten();
+        if root.is_none() {
+            let leaf = lines.raw(0..source.len());
+            let line = lines.line(PassageKind::Raw, 0..source.len(), vec![leaf]);
+            lines.found.push(line);
+            tops.push(Top {
+                source: 0..source.len(),
+                lines: 1,
+            });
+        }
+        if let Some(root) = root {
             for node in root.children().into_iter().flatten() {
                 let before = lines.found.len();
                 lines.blocks(std::slice::from_ref(node));
@@ -999,9 +992,20 @@ pub(super) struct Text {
     pub empty: Option<usize>,
     /// How long what was typed last is, as it is written: it ends at the caret.
     pub landed: usize,
+    /// What was taken out last, to be put back to the byte.
+    taken: Option<Rc<Taken>>,
+    #[cfg(test)]
+    mended: Option<Mend>,
     /// The passages as they were drawn before an act, kept by the first drawing after it.
     was: Option<Was>,
     watched: bool,
+}
+
+/// What is selected as it is taken out: the text before and after it, with its caret.
+struct Taken {
+    copied: Copied,
+    before: (String, usize),
+    after: (String, usize),
 }
 
 /// Passages drawn, and the one that is the empty line.
@@ -1149,6 +1153,8 @@ enum Step {
     Unmarked,
     /// Blanks before what is typed: they go with it.
     Lead,
+    /// What was typed made passages of others: taken out, they are what they were.
+    Typed,
 }
 
 /// The most steps that can be taken back that way.
@@ -1189,6 +1195,9 @@ impl Text {
             lines: Vec::new(),
             empty: None,
             landed: 0,
+            taken: None,
+            #[cfg(test)]
+            mended: None,
             was: None,
             watched: false,
         };
@@ -1456,6 +1465,10 @@ impl Text {
         does: impl FnOnce(&mut Text),
     ) {
         let (before, anchor) = (self.before_it(), self.anchor);
+        #[cfg(test)]
+        {
+            self.mended = None;
+        }
         self.watched = true;
         does(self);
         let was = self.was.take();
@@ -1470,12 +1483,19 @@ impl Text {
             act,
         };
         if self.holds(&seen) {
+            if seen.act == Act::Puts && self.is_other(&seen) {
+                self.note(seen.before, Step::Typed);
+            }
             return;
         }
         for mend in MENDS {
             let mut text = self.clone();
             if text.mend(mend, &seen) && text.holds(&seen) {
                 *self = text;
+                #[cfg(test)]
+                {
+                    self.mended = Some(mend);
+                }
                 return;
             }
         }
@@ -1507,6 +1527,16 @@ impl Text {
         self.strays(seen) == (false, false) && self.own_holds(seen)
     }
 
+    /// Whether what was typed made other passages of those it is in, and was not noted yet.
+    fn is_other(&self, seen: &Seen) -> bool {
+        let noted = self.made.as_ref();
+        let noted = noted.is_some_and(|made| made.typed == (self.caret..self.caret));
+        let (own, now, first) = (seen.own(), self.real(), seen.first().len());
+        let new = &now[first..now.len() - seen.last().len()];
+        let same = |(old, new): (&&Line, &&Line)| old.kind == new.kind;
+        !noted && (own.len() != new.len() || !own.iter().zip(new).all(same))
+    }
+
     /// Whether a passage before what was edited reads otherwise, and one after it.
     fn strays(&self, seen: &Seen) -> (bool, bool) {
         let (first, last, now) = (seen.first(), seen.last(), self.real());
@@ -1519,10 +1549,18 @@ impl Text {
             true => &now[first.len()..now.len() - last.len()],
             false => &[],
         };
+        // What an item holds is in it or not as it has words of its own or none.
+        let bare = |line: Option<&&Line>| {
+            line.is_some_and(|line| {
+                let none = |leaf: &Leaf| leaf.text.trim().is_empty();
+                line.kind == PassageKind::Item && line.leaves.iter().all(none)
+            })
+        };
+        let free = bare(seen.own().first()) || bare(new.first());
         let words = !(seen.own().iter()).any(|line| defines(line, &seen.before.source))
             && !new.iter().any(|line| defines(line, &self.source));
         let before = (first.iter().zip(&now)).all(|(old, new)| old.reads_as(new, true, words));
-        let held = last.len() - seen.under();
+        let held = if free { 0 } else { last.len() - seen.under() };
         let after = (last.iter().rev().zip(now.iter().rev()).enumerate())
             .all(|(n, (old, new))| old.reads_as(new, n < held, words));
         match room {
@@ -1547,6 +1585,14 @@ impl Text {
         {
             let end = seen.now(old.source.end, self);
             return matches!(new, [new] if new.kind == old.kind && Some(new.source.end) == end);
+        }
+        let raw = |line: &&Line| matches!(line.kind, PassageKind::Raw | PassageKind::Code);
+        if seen.act == Act::Enters
+            && !own.iter().any(raw)
+            && !(self.is_in_one() || self.line_made().is_some())
+        {
+            // What it is before now starts with a mark.
+            return false;
         }
         let row = |line: &Line| matches!(line.kind, PassageKind::Row { .. });
         if !own.is_empty() && own.iter().all(|line| row(line)) {
@@ -1610,7 +1656,8 @@ impl Text {
         self.read = Read::of(&self.source, self.mono.as_ref());
         let step = match (seen.act, step) {
             (Act::Enters, Some(step)) if step != Step::Lead => step,
-            _ => Step::Parted,
+            (Act::Enters, _) => Step::Parted,
+            _ => Step::Typed,
         };
         match seen.act {
             Act::Takes => {
@@ -1836,10 +1883,13 @@ impl Text {
                 self.landed += usize::from(self.landed > 0 && caret - self.landed <= start + at);
             }
             _ => {
-                if !self.source[caret..].starts_with(|c: char| c.is_ascii_punctuation()) {
+                // Past the number of an item.
+                let rest = &self.source[caret..];
+                let sign = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+                if !sign.starts_with(|c: char| c.is_ascii_punctuation()) {
                     return false;
                 }
-                self.add(caret, "\\", false);
+                self.add(self.source.len() - sign.len(), "\\", false);
             }
         }
         true
@@ -2166,8 +2216,18 @@ impl Text {
             true => Levels::All,
             false => Levels::NotUnder,
         };
+        let copied = self.copied();
+        let before = (self.source.clone(), self.caret.max(self.anchor));
         self.keeping(from.line..=to.line, levels, Act::Takes, |text| {
             text.take_out(from, to)
+        });
+        let after = (self.source.clone(), self.caret);
+        self.taken = (self.source != before.0).then(|| {
+            Rc::new(Taken {
+                copied,
+                before,
+                after,
+            })
         });
         true
     }
@@ -2201,12 +2261,26 @@ impl Text {
         if !one && first.joins() && last.joins() {
             if from.at > 0 || to.at < b.text.len() {
                 let after = self.tail(first, &self.source[b.source.clone()]);
-                tail = Some((b.source.end, after)).filter(|(_, tail)| !tail.is_empty());
+                tail = Some((last.source.end.max(b.source.end), after))
+                    .filter(|(_, tail)| !tail.is_empty());
             }
             add(a.cut(from.at..a.text.len()));
             add(b.cut(0..to.at));
             let between = a.source.end..b.source.start;
-            add((std::iter::once(between).collect(), Vec::new()));
+            let blank = self.mark_blank(first);
+            let put = (!blank.is_empty()).then(|| (between.start, blank.to_owned()));
+            add((
+                std::iter::once(between).collect(),
+                put.into_iter().collect(),
+            ));
+            let under = b.source.end..last.source.end;
+            if first.kind != PassageKind::Paragraph
+                && matches!(last.kind, PassageKind::Title(_))
+                && under.start < under.end
+            {
+                // What it is joined to says what it is.
+                add((std::iter::once(under).collect(), Vec::new()));
+            }
         } else {
             // A table keeps its cells, a block of code its fence: their words alone go.
             for (spot, end) in self.in_leaves(from, to) {
@@ -2241,7 +2315,7 @@ impl Text {
         let at = self.caret;
         let there = &self.source[line_start(&self.source, at)..at];
         let empty = self.source[at..].is_empty() || self.source[at..].starts_with(['\n', '\r']);
-        if empty || !there.chars().all(held) {
+        if empty || !there.chars().all(held) || width(there) >= width(&start) {
             return;
         }
         if let Some(more) = start.get(there.len()..).filter(|more| !more.is_empty()) {
@@ -2258,7 +2332,7 @@ impl Text {
     pub fn insert(&mut self, words: &str) {
         self.delete();
         if self.has_selection() {
-            return;
+            return self.put_over(words);
         }
         let spot = self.spot(self.caret);
         if self.closes(spot, words) {
@@ -2266,6 +2340,22 @@ impl Text {
         }
         self.keeping(spot.line..=spot.line, Levels::All, Act::Puts, |text| {
             text.write(words)
+        });
+    }
+
+    /// Types in place of what cannot go with nothing in its place.
+    fn put_over(&mut self, words: &str) {
+        let (from, to) = self.ends();
+        let levels = match from.line == to.line {
+            true => Levels::All,
+            false => Levels::NotUnder,
+        };
+        let words = words.replace("\r\n", " ").replace(['\r', '\n'], " ");
+        self.keeping(from.line..=to.line, levels, Act::Puts, |text| {
+            text.take_out(from, to);
+            let at = text.caret;
+            text.replace(at..at, &words, at + words.len());
+            text.landed = words.len();
         });
     }
 
@@ -2323,6 +2413,16 @@ impl Text {
         let under = under.strip_prefix('\n').unwrap_or_default();
         let under = &under[..under.find('\n').unwrap_or(under.len())];
         !under.trim_matches(['>', ' ', '\t', '\r']).is_empty()
+    }
+
+    /// The blank an item with nothing in it yet has to have after its mark, when it has none.
+    fn mark_blank(&self, line: &Line) -> &'static str {
+        let leaf = line.leaves.first().filter(|leaf| leaf.text.is_empty());
+        let start = leaf.filter(|_| line.kind == PassageKind::Item);
+        match start.map(|leaf| &self.source[..leaf.source.start]) {
+            Some(before) if !before.ends_with([' ', '\t']) => " ",
+            _ => "",
+        }
     }
 
     fn write(&mut self, words: &str) {
@@ -2409,7 +2509,12 @@ impl Text {
             false => words.trim().is_empty() && goes_on,
         };
         let before = unseen.then(|| self.before_it());
-        self.replace(from..at, &words, from + words.len());
+        let blank = self.mark_blank(&self.lines[spot.line]);
+        self.replace(
+            from..at,
+            &format!("{blank}{words}"),
+            from + blank.len() + words.len(),
+        );
         self.landed = words.len();
         if let Some(before) = before {
             self.note(before, Step::Parted);
@@ -2417,8 +2522,7 @@ impl Text {
     }
 
     /// Types where there is no line for it yet: before what an item starts with, in a block of code
-    /// with nothing in it, before a tab that what holds the code took a part of. Whether it was
-    /// there.
+    /// with nothing in it. Whether it was there.
     fn write_first(&mut self, spot: Spot, words: &str) -> bool {
         let (line, caret) = (&self.lines[spot.line], self.caret);
         let Some(leaf) = self.leaf(spot) else {
@@ -2448,20 +2552,6 @@ impl Text {
                 }
                 (caret..caret, self.lead(line), "\n".to_owned())
             }
-            PassageKind::Code => {
-                let tab = |seg: &&Seg| {
-                    seg.whole
-                        && seg.source == (caret..caret + 1)
-                        && self.source[caret..].starts_with('\t')
-                };
-                let Some(tab) = leaf.segs.iter().find(tab) else {
-                    return false;
-                };
-                let there = caret - line_start(&self.source, caret);
-                let lead = self.container(line);
-                let more = lead.get(there..).unwrap_or_default().to_owned();
-                (caret..caret + 1, more, " ".repeat(tab.drawn.len()))
-            }
             _ => return false,
         };
         let was = self.before_it();
@@ -2482,6 +2572,9 @@ impl Text {
             return false;
         }
         let start = self.lead(line);
+        if width(there) >= width(&start) {
+            return false;
+        }
         let Some(more) = start.get(there.len()..).filter(|more| !more.is_empty()) else {
             return false;
         };
@@ -2567,9 +2660,11 @@ impl Text {
         let at = leaf.drawn(self.caret);
         let text = format!("{}{words}{}", leaf.text.get(..at)?, &leaf.text[at..]);
         let runs = text.lines().map(|line| {
-            let line = line.trim_start_matches(held);
+            let own = line.trim_start_matches(' ');
+            let near = line.len() - own.len() < 4;
+            let line = own;
             match run(line, mark) {
-                long if line[long..].trim().is_empty() => long,
+                long if near && line[long..].trim().is_empty() => long,
                 _ => 0,
             }
         });
@@ -2602,6 +2697,16 @@ impl Text {
         self.delete();
         if self.has_selection() {
             return;
+        }
+        if let Some(taken) = self.taken.clone()
+            && taken.copied == *copied
+            && (&taken.after.0, taken.after.1) == (&self.source, self.caret)
+        {
+            // Where it was.
+            let (source, caret) = taken.before.clone();
+            (self.source, self.caret, self.anchor) = (source, caret, caret);
+            self.made = None;
+            return self.reread();
         }
         let spot = self.spot(self.caret);
         let line = &self.lines[spot.line];
@@ -2797,6 +2902,13 @@ impl Text {
         }
         words.push_str(if alone { &kept } else { &lead });
         let end = leaf.source.end;
+        let beside = self.source[end..].split(['\r', '\n']).next();
+        if leaf.text.is_empty() && beside.is_some_and(|rest| !rest.trim().is_empty()) {
+            // What it starts with goes on a line of its own.
+            let under = format!("\n{held}\n{kept}");
+            self.source.insert_str(end, &under);
+            self.reads(end..end, under.len() as isize);
+        }
         let edits = (
             std::iter::once(start..leaf.source.start.max(start)).collect(),
             vec![(start, words)],
@@ -3243,6 +3355,13 @@ mod tests {
         let defined = own.iter().any(|line| defines(line, before))
             || new.iter().any(|(_, line)| defines(line, after));
         let highest = own.iter().map(|line| line.level).min();
+        let bare = |line: Option<&&Line>| {
+            line.is_some_and(|line| {
+                line.kind == PassageKind::Item && line.leaves[0].text.trim().is_empty()
+            })
+        };
+        // What an item holds is in it or not as it has words of its own or none.
+        let free = bare(own.first()) || bare(new.first().map(|(_, line)| line));
         let look = |old: &Line, new: &Line, level: bool| {
             let mut old = old.clone();
             // An item before it came or went.
@@ -3265,7 +3384,7 @@ mod tests {
             .take_while(|line| moved && highest.is_some_and(|highest| line.level > highest))
             .count();
         for (n, (old, (_, new))) in last.iter().zip(&now[now.len() - last.len()..]).enumerate() {
-            look(old, new, n >= under);
+            look(old, new, !free && n >= under);
         }
     }
 
@@ -3383,7 +3502,23 @@ mod tests {
     /// Nothing went but what `reach` says, to the byte.
     fn only_goes(before: &Text, after: &Text, reach: &Reach, what: &str) {
         let (was, now) = (&before.source, &after.source);
-        let said = format!("{what} at {} of {was:?} made {now:?}", before.caret);
+        let said = format!(
+            "{what} at {} of {was:?} made {now:?} ({:?})",
+            before.caret, after.mended
+        );
+        if after.mended.is_some() {
+            // Its blanks, the marks of its line, or a bar, were changed too.
+            let bare = |text: &str| solid(text).replace(['>', '|', '\\'], "");
+            let start = bare(&was[..reach.at.start]);
+            let end = bare(&was[reach.at.end..]);
+            let all = bare(now);
+            assert!(all.len() >= start.len() + end.len(), "{said}");
+            assert!(all.starts_with(&start) && all.ends_with(&end), "{said}");
+            let middle = &all[start.len()..all.len() - end.len()];
+            assert!(are_in(middle, &bare(&was[reach.at.clone()])), "{said}");
+            assert!(are_in(&bare(&reach.stays), middle), "{said}");
+            return;
+        }
         let (start, end) = (&was[..reach.at.start], &was[reach.at.end..]);
         assert!(now.starts_with(start), "before it, {said}");
         assert!(
@@ -3446,8 +3581,25 @@ mod tests {
             _ if marked => (from..=to, true),
             _ => (from.saturating_sub(1)..=to, true),
         };
-        others(&before, text, edited, moved, what);
+        others(&before, text, edited.clone(), moved, what);
         if back {
+            return left(text, what);
+        }
+        let tail = |line: &Line| {
+            matches!(line.kind, PassageKind::Title(_))
+                && line.leaves[0].source.end < line.source.end
+        };
+        let of = |line: usize| before.lines.get(line).is_some_and(tail);
+        if spots.0.line != spots.1.line && (of(from) || of(to))
+            || spots.0 == spots.1 && (of(*edited.start()) || of(*edited.end()))
+        {
+            // The line under a title goes with the title, or stays under it.
+            let title = |text: &str| solid(text).replace(['=', '-', '#', '>'], "");
+            let said = format!("{what} of {:?} made {:?}", before.source, text.source);
+            assert!(
+                are_in(&title(&text.source), &title(&before.source)),
+                "{said}"
+            );
             return left(text, what);
         }
         if spots.0 != spots.1 {
@@ -3482,10 +3634,12 @@ mod tests {
             let own = &before.source[leaf.source.clone()];
             let after = &before.source[at.end.max(leaf.source.end)..];
             let said = format!("{what} of {:?} made {:?}", before.source, text.source);
-            assert!(
-                text.source.starts_with(&before.source[..at.start]),
-                "{said}"
-            );
+            let start = &before.source[..at.start];
+            let starts = match text.mended {
+                Some(_) => solid(&text.source).starts_with(&solid(start)),
+                None => text.source.starts_with(start),
+            };
+            assert!(starts, "{said}");
             // What was under an item that is one no longer may be less indented.
             let ends = text.source.ends_with(after) || solid(&text.source).ends_with(&solid(after));
             assert!(ends, "{said}");
@@ -3527,6 +3681,31 @@ mod tests {
 
     /// Types something and looks at what it is put in.
     fn puts_in(text: &mut Text, typed: Typed) {
+        if text.has_selection() {
+            let mut gone = text.clone();
+            gone.delete();
+            if gone.has_selection() {
+                // It cannot go alone: the words take its place.
+                let (before, (from, to)) = (text.clone(), text.ends());
+                let words = if let Typed::Words(words) = typed {
+                    words
+                } else {
+                    return;
+                };
+                text.insert(words);
+                whole(text);
+                others(
+                    &before,
+                    text,
+                    from.line..=to.line,
+                    from.line != to.line,
+                    words,
+                );
+                assert!(text.source.contains(words.trim()), "{:?}", text.source);
+                return left(text, words);
+            }
+            *text = gone;
+        }
         let before = text.clone();
         let spot = text.spot(text.caret);
         let empty = text.leaf(spot).unwrap().text.is_empty();
@@ -3555,7 +3734,7 @@ mod tests {
             &format!("{typed:?}"),
         );
         if let Typed::Words("x" | "y" | "z") = typed {
-            let letters = |text: &str| solid(text).chars().count();
+            let letters = |text: &str| solid(text).replace(['>', '\\', '|'], "").chars().count();
             assert_eq!(
                 letters(&text.source),
                 letters(&before.source) + 1,
@@ -3575,8 +3754,11 @@ mod tests {
         // Enter where a line ends takes its place, with what holds the next.
         let broken = was[start..was.len().min(end + 1)].contains(&b'\n');
         let mark = |byte: &u8| mark(byte) || broken && b">\\".contains(byte);
+        let (old, new) = (solid(&before.source), solid(&text.source));
+        let kept = are_in(&old, &new) || moved && are_in(&new, &old);
         assert!(
-            (was[start..end].iter()).all(|byte| byte.is_ascii_whitespace() || mark(byte)),
+            kept && (moved || text.mended.is_some())
+                || (was[start..end].iter()).all(|byte| byte.is_ascii_whitespace() || mark(byte)),
             "{typed:?} at {} of {:?} made {:?}",
             before.caret,
             before.source,
@@ -3808,8 +3990,11 @@ mod tests {
                 key => text.insert(&key.to_string()),
             }
             whole(&text);
+            println!("{key:?}: {:?} {:?}", shown(&text), text.mended);
         }
-        shown(&text)
+        let said = shown(&text);
+        println!("{source:?} after {keys:?}: {said:?}");
+        said
     }
 
     #[test]
@@ -3824,9 +4009,11 @@ mod tests {
 
     #[test]
     fn code_with_a_tab_its_item_takes_a_part_of_loses_a_letter_at_a_time() {
-        assert_eq!(drawn("- ```\n\tone\n  ```\n")[1], "  one");
-        let made = keys("- ```\n\tone|\n  ```\n", "<");
-        assert_eq!(drawn(&made.replace('|', ""))[1], "  on", "{made:?}");
+        assert_eq!(keys("- ```\n\tone|\n  ```\n", "<"), "- ```\n\ton|\n  ```\n");
+        assert_eq!(
+            keys("- ```\n\t|one\n  ```\n", "x"),
+            "- ```\n\tx|one\n  ```\n"
+        );
     }
 
     #[test]
@@ -3855,6 +4042,17 @@ mod tests {
         assert_eq!(keys("Title\n=====\n\nT|\n", "<<"), "Title|\n=====\n");
         assert_eq!(keys("Title\n=====\n\n|T\n", "<"), "Title|T\n=====\n");
         assert_eq!(keys("### a ###\n\nT|\n", "<<"), "### a| ###\n");
+    }
+
+    #[test]
+    fn a_text_the_parser_cannot_read_is_shown_as_it_is() {
+        // Lists of both kinds, one in the other, which it panics on.
+        for source in TEXTS {
+            for list in ["1. a\n- b\n  1. c\n- d\n", "- a\n1. b\n"] {
+                let text = new(&format!("{source}{list}"));
+                assert!(!text.lines.is_empty());
+            }
+        }
     }
 
     #[test]
@@ -3992,20 +4190,17 @@ mod tests {
                     for typed in typed {
                         puts_in(&mut text, *typed);
                     }
-                    let blank = matches!(typed, [Typed::Words(" ")]);
-                    if blank && text.read.lines.len() != base.read.lines.len() {
-                        // A blank after a dash makes an item, whose mark goes at once.
-                        continue;
-                    }
+                    let mut mended = vec![text.mended];
                     let mut seen = vec![text.settled()];
                     for _ in 0..keys {
                         text.backspace(false);
                         whole(&text);
+                        mended.push(text.mended);
                         seen.push(text.settled());
                     }
                     assert!(
                         seen.contains(&base.settled()),
-                        "{typed:?} at {} of {:?}: {seen:?}",
+                        "{typed:?} at {} of {:?}: {seen:?} {mended:?}",
                         base.caret,
                         base.source
                     );
