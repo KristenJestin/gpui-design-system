@@ -24,6 +24,7 @@ pub struct Switch {
     id: ElementId,
     on: bool,
     label: SharedString,
+    is_labelled: bool,
     hint: Option<SharedString>,
     disabled: bool,
     on_click: Option<OnClick>,
@@ -37,10 +38,17 @@ impl Switch {
             id: id.into(),
             on,
             label: label.into(),
+            is_labelled: true,
             hint: None,
             disabled: false,
             on_click: None,
         }
+    }
+
+    /// Its label is said and not drawn, for a row that already writes the name of what it switches.
+    pub fn unlabelled(mut self) -> Self {
+        self.is_labelled = false;
+        self
     }
 
     /// One line under the label: what being on does.
@@ -139,11 +147,12 @@ impl RenderOnce for Switch {
         let lower = lowered(FontRole::Ui, 13., 20.);
         let track = track(&self.id, self.on, now.hover, lower, window, cx);
         let part = |name: &'static str| part_of(&self.id, name);
+        let has_words = self.is_labelled || self.hint.is_some();
         let words = div()
             .flex()
             .flex_col()
             .min_w_0()
-            .child(
+            .children(self.is_labelled.then(|| {
                 div()
                     .id(part("label"))
                     .says_again(self.label.clone())
@@ -151,8 +160,8 @@ impl RenderOnce for Switch {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .child(self.label.clone())
-                    .test_support(),
-            )
+                    .test_support()
+            }))
             .children(self.hint.map(|hint| {
                 div()
                     .id(part("hint"))
@@ -172,7 +181,7 @@ impl RenderOnce for Switch {
             .gap(px(10.))
             .py(px(6.))
             .child(track)
-            .child(words);
+            .children(has_words.then_some(words));
         // Enabled or not is a state: it fades over HOVER instead of switching.
         let enabled = fade(part("enabled"), !self.disabled, HOVER, window, cx);
         if enabled < 1.0 {

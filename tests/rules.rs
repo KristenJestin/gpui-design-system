@@ -471,6 +471,25 @@ fn a_switch_draws_its_label_beside_it_and_its_hint_under_the_label(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn an_unlabelled_switch_says_its_label_and_does_not_draw_it(cx: &mut TestAppContext) {
+    let label = "Keeps running, changes nothing for now";
+    let (_, cx) = host(cx, move |_, _| {
+        div()
+            .flex()
+            .w(px(60.))
+            .child(Switch::new("keeps", false, label).unlabelled())
+            .into_any_element()
+    });
+    assert!(!shown("keeps-label", cx), "the row writes it");
+    cx.update(|window, _| assert_eq!(window.find("keeps").label(), Some(label)));
+    assert_eq!(
+        bounds("keeps", cx).size.width,
+        bounds("keeps-track", cx).size.width,
+        "nothing beside the track"
+    );
+}
+
+#[gpui_kit::test]
 fn a_click_on_a_switch_s_label_toggles_it(cx: &mut TestAppContext) {
     let on = Rc::new(Cell::new(false));
     let seen = on.clone();
