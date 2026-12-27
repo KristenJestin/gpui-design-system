@@ -1098,6 +1098,8 @@ enum Mend {
     /// What was under it is less far in.
     Out,
     OutApart,
+    /// What comes under an item that has words again is as far in as they are.
+    In,
     /// It is in what holds the passage after it, or the one before.
     WithNext,
     WithLast,
@@ -1108,13 +1110,14 @@ enum Mend {
     NextLetter,
 }
 
-const MENDS: [Mend; 12] = [
+const MENDS: [Mend; 13] = [
     Mend::Closed,
     Mend::Longer,
     Mend::Bars,
     Mend::Apart,
     Mend::Out,
     Mend::OutApart,
+    Mend::In,
     Mend::WithNext,
     Mend::WithLast,
     Mend::UnderLast,
@@ -1641,6 +1644,7 @@ impl Text {
                     self.part(seen)
                 }
             }
+            Mend::In => seen.act == Act::Puts && self.bring_in(seen),
             Mend::WithNext | Mend::WithLast | Mend::UnderLast if seen.act != Act::Takes => {
                 let (first, last) = (seen.first(), seen.last());
                 let beside = match mend {
@@ -1875,6 +1879,35 @@ impl Text {
             return false;
         }
         self.source.replace_range(start..stop, &made);
+        true
+    }
+
+    fn bring_in(&mut self, seen: &Seen) -> bool {
+        let source = &seen.before.source;
+        let (own, last, (_, after)) = (seen.own(), seen.last(), self.strays(seen));
+        let (Some(item), Some(after)) = (own.first(), after) else {
+            return false;
+        };
+        let start = seen.now(line_start(source, last[0].source.start), self);
+        let end = seen.now(last[after].source.end, self);
+        let (Some(start), Some(end)) = (start, end) else {
+            return false;
+        };
+        let Some(written) = self.source.get(start..end) else {
+            return false;
+        };
+        if item.kind != PassageKind::Item || item.quoted || start <= self.caret {
+            return false;
+        }
+        let more = " ".repeat(inside(source, item));
+        let mut made = String::new();
+        for line in written.split_inclusive('\n') {
+            if !line.trim().is_empty() {
+                made.push_str(&more);
+            }
+            made.push_str(line);
+        }
+        self.source.replace_range(start..end, &made);
         true
     }
 
@@ -3573,7 +3606,8 @@ mod tests {
             before.caret, after.mended
         );
         let kind = before.lines[before.spot(before.caret).line].kind;
-        let raw = kind == PassageKind::Raw && was == now;
+        let other = before.lines[before.spot(before.anchor).line].kind;
+        let raw = [kind, other].contains(&PassageKind::Raw) && was == now;
         if raw {
             // The end of a comment holds all that is after it out of it.
             return;
