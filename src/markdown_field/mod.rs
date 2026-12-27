@@ -1585,7 +1585,7 @@ impl EntityInputHandler for MarkdownField {
             false => self.text.insert(words),
         }
         let end = self.text.caret;
-        let at = end.saturating_sub(words.len())..end;
+        let at = end.saturating_sub(self.text.landed)..end;
         match &mut self.composing {
             Some(composing) => composing.at = at,
             None => {
