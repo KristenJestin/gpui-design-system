@@ -387,6 +387,35 @@ fn a_composition_given_up_by_a_key_or_a_press_is_followed_by_the_text_that_waite
 }
 
 #[gpui_kit::test]
+fn a_composition_that_starts_with_a_blank_marks_what_is_written_of_it(cx: &mut TestAppContext) {
+    let (field, _, cx) = field("One\n\nTwo\n", cx);
+    click_after(1, cx);
+    press("home", cx);
+    field.update_in(cx, |field, window, cx| {
+        use gpui_kit::EntityInputHandler as _;
+        // The blank before the first word is not written.
+        field.replace_and_mark_text_in_range(None, " a", None, window, cx);
+        assert_eq!(field.marked_text_range(window, cx), Some(0..1));
+        field.replace_text_in_range(None, "b", window, cx);
+    });
+    frame(cx);
+    assert_eq!(text(&field, cx), "One\n\nbTwo\n");
+}
+
+#[gpui_kit::test]
+fn another_text_put_in_place_keeps_the_caret_on_its_empty_line(cx: &mut TestAppContext) {
+    let (field, _, cx) = field("One\n\nTwo\n", cx);
+    click_after(0, cx);
+    press("enter", cx);
+    let other = "Zero\n\nOne\n\nTwo\n";
+    field.update(cx, |field, cx| field.set_text(other, cx));
+    frame(cx);
+    assert_eq!(text(&field, cx), other);
+    typed("x", cx);
+    assert_eq!(text(&field, cx), "Zero\n\nOne\n\nx\n\nTwo\n");
+}
+
+#[gpui_kit::test]
 fn a_double_click_takes_the_word_under_it_whatever_the_caret_left(cx: &mut TestAppContext) {
     let (field, _, cx) = field("One\n\nTwo three\n\nFour\n", cx);
     click_after(0, cx);
