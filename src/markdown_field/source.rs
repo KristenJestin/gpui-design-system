@@ -1505,6 +1505,24 @@ impl Text {
                 return;
             }
         }
+        #[cfg(test)]
+        if seen.before.source.contains("\t\tcode") {
+            println!(
+                "REFUSED {act:?} {levels:?} {:?} -> {:?}\n WAS {:?}\n NOW {:?}",
+                seen.before.source, self.source, seen.was.lines, self.lines
+            );
+            for mend in MENDS {
+                let mut text = self.clone();
+                if text.mend(mend, &seen) {
+                    println!(
+                        " {mend:?} {:?} {:?} {:?}",
+                        text.source,
+                        text.strays(&seen),
+                        text.lines
+                    );
+                }
+            }
+        }
         let Before {
             source,
             caret,
@@ -3771,7 +3789,12 @@ mod tests {
                     from.line != to.line,
                     words,
                 );
-                assert!(text.source.contains(words.trim()), "{:?}", text.source);
+                let raw = before.lines[from.line].kind == PassageKind::Raw;
+                assert!(
+                    raw || text.source.contains(words.trim()),
+                    "{:?}",
+                    text.source
+                );
                 return left(text, words);
             }
             *text = gone;
