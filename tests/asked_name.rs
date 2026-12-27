@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::PANEL;
-use gpui_design_system::{AskedName, Button, forget_overlays, keys_held, seen};
+use gpui_design_system::{AskedName, Button, keys_held, seen};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Bounds, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
@@ -35,7 +35,6 @@ struct Host {
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        forget_overlays(cx);
         let view = cx.entity().downgrade();
         let (done, keep, other) = (view.clone(), view.clone(), self.told.clone());
         let told = self.told.clone();

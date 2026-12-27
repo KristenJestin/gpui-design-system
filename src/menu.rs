@@ -27,6 +27,11 @@ use crate::icons::Icon;
 use crate::interact::fade as fading;
 use crate::look::look;
 use crate::motion::{ENTER, HOVER, Motion};
+use crate::popover::{Shape, Toggle};
+use crate::split_button::SplitButton;
+
+/// Draws the button a split menu's arrow is beside.
+type First = Rc<dyn Fn(&mut Window, &mut App) -> Button>;
 
 struct Entry {
     id: ElementId,
@@ -53,6 +58,10 @@ pub struct Menu {
     focus: FocusHandle,
     /// A row's menu: no button of its own.
     context: bool,
+    /// The button the arrow that opens it is beside, the arrow's focus and their shape.
+    split: Option<First>,
+    arrow: FocusHandle,
+    shape: Shape,
     /// Where it was last opened: a point of the window, or below where it is placed.
     at: Option<Point<Pixels>>,
     /// A row's menu open: what held the focus before it took it (`None`: nothing did).
@@ -160,6 +169,9 @@ impl Menu {
             fade: Motion::settled(0.0),
             focus: cx.focus_handle(),
             context: false,
+            split: None,
+            arrow: cx.focus_handle(),
+            shape: Shape::default(),
             at: None,
             held: None,
             give_back: None,
@@ -316,6 +328,15 @@ impl Menu {
         self
     }
 
+    /// Opens from the arrow of `first` instead of a button of its own: the two are one
+    /// [`SplitButton`](crate::SplitButton), the arrow named as the menu is. `first` draws the
+    /// button that does the usual thing, on every frame. The list hangs from the whole shape and
+    /// is as wide as it at least; closed, the focus goes back to the arrow.
+    pub fn split(mut self, first: impl Fn(&mut Window, &mut App) -> Button + 'static) -> Self {
+        self.split = Some(Rc::new(first));
+        self
+    }
+
     /// Whether it draws a button of its own: a [`context`](Self::context) one does not.
     pub(crate) fn has_button(&self) -> bool {
         !self.context
@@ -343,6 +364,9 @@ impl Menu {
             // Given back on closing: to the row opened from the keyboard, to what held it
             // (a field, nothing) when a right click opened it.
             self.held = Some(window.focused(cx));
+            self.give_back = None;
+        } else if self.split.is_some() {
+            self.held = Some(Some(self.arrow.clone()));
             self.give_back = None;
         }
         self.open = true;
@@ -398,10 +422,25 @@ impl Render for Menu {
             self.fade.settle(now);
         }
         let t = self.fade.value(now);
-        let trigger = Button::icon(self.id.clone(), self.glyph, self.tooltip.clone())
-            .tooltip_hidden(self.open)
-            .expanded(self.open)
-            .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)));
+        let trigger = match &self.split {
+            Some(first) => {
+                let first = first(window, cx);
+                let menu = cx.entity().downgrade();
+                let toggle = Toggle::new(
+                    move |window, cx| {
+                        menu.update(cx, |menu, cx| menu.toggle(window, cx)).ok();
+                    },
+                    self.arrow.clone(),
+                )
+                .measuring(self.shape.clone());
+                SplitButton::new(first, self.tooltip.clone(), self.open, toggle).into_any_element()
+            }
+            None => Button::icon(self.id.clone(), self.glyph, self.tooltip.clone())
+                .tooltip_hidden(self.open)
+                .expanded(self.open)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)))
+                .into_any_element(),
+        };
         let root = div()
             .id(ElementId::NamedChild(
                 Arc::new(self.id.clone()),
@@ -514,10 +553,11 @@ impl Render for Menu {
                 &self.id,
                 match context {
                     true => 0.,
+                    false if self.split.is_some() => f32::from(self.shape.get().height),
                     false => f32::from(look().sizes.icon_button),
                 },
                 self.align,
-                Width::Fit(self.width),
+                Width::Fit(self.width.max(self.shape.get().width)),
                 items,
                 Some(Role::Menu),
                 dismiss,

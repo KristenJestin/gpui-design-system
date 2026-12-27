@@ -11,7 +11,7 @@ use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, MODAL, PANEL};
 use gpui_design_system::seen::colour;
 use gpui_design_system::theme::palette;
-use gpui_design_system::{Modal, Unfolding};
+use gpui_design_system::{Button, Group, Icon, Modal, Unfolding};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, ScrollDelta,
@@ -343,4 +343,46 @@ fn an_unfolding_row_jumps_with_reduced_motion(cx: &mut TestAppContext) {
     assert_eq!(value("row-chevron"), Some(0.0), "the chevron jumps");
     assert!(after(cx) > closed, "the content jumps open");
     assert_eq!(pending_frames(cx), 0);
+}
+
+/// Two rows of a group, each ending in a button, and a third ending in an icon button.
+struct Stacked;
+
+impl Render for Stacked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let row = |id: &'static str, trailing: Button| {
+            Unfolding::new(id, false).line(id).trailing(trailing)
+        };
+        div().size_full().child(
+            Group::new("group", "Judged", 3)
+                .child(row("first", Button::secondary("first-move", "Move")))
+                .child(row("second", Button::secondary("second-move", "Move")))
+                .child(row(
+                    "third",
+                    Button::icon("third-more", Icon::Close, "Remove"),
+                )),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn the_buttons_of_two_rows_of_a_group_do_not_touch(cx: &mut TestAppContext) {
+    init(cx);
+    let (_, cx) = cx.add_window_view(|_, _| Stacked);
+    cx.simulate_resize(size(px(600.), px(400.)));
+    advance(cx, PANEL * 2);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let (first, second) = (
+            window.find("first-move").bounds(),
+            window.find("second-move").bounds(),
+        );
+        assert!(
+            second.top() - first.bottom() >= px(2.),
+            "{first:?} then {second:?}"
+        );
+        // A control that leaves room around it in its line does not make it higher.
+        let line = window.find("third").bounds();
+        assert_eq!(line.size.height, px(30.), "{line:?}");
+    });
 }

@@ -5,6 +5,7 @@
 
 mod client;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use client::Client;
@@ -13,21 +14,21 @@ use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
     Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
-    FooterAction, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys, ListRow,
-    MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry, ModelPicker,
-    NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing, QrCode,
-    QuoteBlock, QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip,
-    SearchField, Section, Segmented, Select, SelectOption, SetHere, Slider, Split, SplitChange,
-    StripHandle, Subpage, Summary, Swatch, Swatches, Switch, Tabs, Toast, ToastStack, Token,
-    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Unfolding, follow_theme, palette,
-    text_input,
+    FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
+    ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
+    ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing,
+    QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
+    ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
+    SetHere, Slider, Split, SplitChange, Stepper, StripHandle, Subpage, Summary, Swatch, Swatches,
+    Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow,
+    Unfolding, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled, Toggled, Window, div, hsla, px,
+    AnyElement, AppContext as _, Context, Entity, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ParentElement, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled, Toggled, Window, div, hsla, px,
 };
 
 /// What the page was told, in order.
@@ -750,6 +751,57 @@ fn a_dialog_says_its_title_and_a_confirmation_that_it_is_an_alert() {
     assert_eq!(client.focused(), (Role::AlertDialog, "Remove it?".into()));
     client.click(Role::Button, "Remove");
     assert_eq!(told(&client, &view), ["close", "remove"]);
+}
+
+fn question(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    // One that never comes: the window of the client has nowhere to paint it.
+    let picture = || Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new()));
+    vec![
+        Question::new("leave", "Close the album?")
+            .open(page.at == 1)
+            .sentence("Two pictures are not kept.")
+            .pictures([
+                QuestionPicture::new("new", "Not named yet", picture()).asked(),
+                QuestionPicture::new("sea", "The sea at dusk", picture()),
+            ])
+            .named_action(
+                "",
+                |typed, _| {
+                    let why = typed.contains('/').then(|| "A name has no slash".into());
+                    ("Keep".into(), why)
+                },
+                |_, _, _| Ok(()),
+            )
+            .danger("Throw away", tell!(cx, |_page| "throw".into()))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn a_screen_reader_hears_the_question_and_what_it_is_about() {
+    let (client, view) = page(question);
+    show(&client, &view, 1);
+    let dialog = client.find(Role::AlertDialog, "Close the album?");
+    assert!(dialog.node.is_modal());
+    client.find(Role::Heading, "Close the album?");
+    client.find(Role::Label, "Two pictures are not kept.");
+    client.find(Role::Image, "Not named yet");
+    client.find(Role::Image, "The sea at dusk");
+    let twice = client.try_find(Role::Label, "The sea at dusk");
+    assert!(twice.is_none(), "the name under it is the picture's");
+    assert_eq!(client.focused(), (Role::TextInput, "Name".into()));
+    client.find(Role::Status, "“Keep” needs a name.");
+    assert!(client.find(Role::Button, "Keep").node.is_disabled());
+    client.ask(
+        &client.find(Role::TextInput, "Name"),
+        Asked::SetValue,
+        value("a/b"),
+    );
+    client.settle();
+    client.find(Role::Alert, "A name has no slash");
+    client.find(Role::Button, "Cancel");
+    client.click(Role::Button, "Throw away");
+    assert_eq!(told(&client, &view), ["throw"]);
 }
 
 #[test]
@@ -1697,6 +1749,79 @@ fn a_tree_says_the_level_the_place_and_the_state_of_its_rows_and_a_client_folds_
     assert_eq!(told(&client, &view), ["0 false", "0 true"]);
 }
 
+fn short_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let at = page.at as i64;
+    vec![
+        RemovableChip::new("dawn", "Dawn")
+            .at_rest()
+            .under_way(true)
+            .on_open(tell!(cx, |_page, _event| "open dawn".into()))
+            .on_remove(tell!(cx, |_page, _event| "remove dawn".into()))
+            .into_any_element(),
+        Stepper::new("copies", "Copies", at, 0..=1)
+            .on_change(tell!(cx, |page, to| {
+                page.at = to as usize;
+                format!("copies {to}")
+            }))
+            .into_any_element(),
+        Segmented::new("span", "Weeks", [("day", "A day"), ("weeks", "")], 0)
+            .number(
+                1,
+                4,
+                1..=4,
+                |weeks| format!("{weeks} weeks"),
+                tell!(cx, |_page, to| format!("weeks {to}")),
+            )
+            .into_any_element(),
+        GridCell::new("day", "14", page.on)
+            .says("Monday 14")
+            .on_click(tell!(cx, |page| {
+                page.on = !page.on;
+                "day".into()
+            }))
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn the_controls_of_a_short_list_say_what_they_are_and_a_client_uses_them() {
+    let (client, view) = page(short_list);
+    let dawn = client.find(Role::ListItem, "Dawn").node;
+    assert_eq!(dawn.is_selected(), Some(true), "it is under way");
+    client.click(Role::Button, "Dawn");
+    client.click(Role::Button, "Remove Dawn");
+    let copies = client.find(Role::SpinButton, "Copies");
+    assert_eq!(copies.node.numeric_value(), Some(0.));
+    assert_eq!(copies.node.max_numeric_value(), Some(1.));
+    assert!(!copies.node.supports_action(Asked::Decrement));
+    client.ask(&copies, Asked::Increment, None);
+    let more = client.find(Role::Button, "Increase Copies").node;
+    assert!(more.is_disabled(), "at its limit");
+    client.click(Role::Button, "Decrease Copies");
+    client.find(Role::RadioButton, "4 weeks");
+    client.click(Role::Button, "Decrease Weeks");
+    assert!(
+        client
+            .find(Role::Button, "Increase Weeks")
+            .node
+            .is_disabled()
+    );
+    client.click(Role::CheckBox, "Monday 14");
+    let day = client.find(Role::CheckBox, "Monday 14").node;
+    assert_eq!(day.toggled(), Some(Toggled::True));
+    assert_eq!(
+        told(&client, &view),
+        [
+            "open dawn",
+            "remove dawn",
+            "copies 1",
+            "copies 0",
+            "weeks 3",
+            "day"
+        ]
+    );
+}
+
 fn grouped_list(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     let list = KeyList::new("inbox", "Messages", &page.scroll, px(200.))
         .groups(palette(cx).bg, [2, 10], |n, _, _| {
@@ -1934,4 +2059,24 @@ fn a_slider_says_its_value_and_range_and_a_client_moves_it() {
     let mixed = client.find(Role::Slider, "Others");
     assert_eq!(mixed.node.numeric_value(), None);
     assert_eq!(mixed.node.value(), Some("Mixed"));
+}
+
+// ── A button with an arrow of its own ──────────────────────────────────────────────────────────
+
+fn split(_: &Page, window: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let menu = window.use_keyed_state("split-menu", cx, |_, cx| {
+        cx.new(|cx| {
+            Menu::new("split-list", "Other ways", cx)
+                .split(|_, _| Button::secondary("split", "Run"))
+        })
+    });
+    vec![menu.read(cx).clone().into_any_element()]
+}
+
+#[test]
+fn the_arrow_of_a_split_button_says_whether_what_it_opens_is_open() {
+    let (client, _) = page(split);
+    client.find(Role::Button, "Run");
+    let arrow = client.find(Role::Button, "Other ways").node;
+    assert_eq!(arrow.is_expanded(), Some(false));
 }

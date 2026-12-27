@@ -47,7 +47,7 @@ pub fn add_fonts(files: impl IntoIterator<Item = Cow<'static, [u8]>>, cx: &mut A
     }
 }
 
-fn tabular() -> FontFeatures {
+pub(crate) fn tabular() -> FontFeatures {
     FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)])
 }
 

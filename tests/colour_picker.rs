@@ -7,9 +7,9 @@ mod common;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::PANEL;
-use gpui_design_system::{ColourPicker, Field, Swatch, Swatches, seen};
+use gpui_design_system::{ColourChange, ColourPicker, Field, Swatch, Swatches, seen};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -589,4 +589,45 @@ fn a_picker_told_nothing_keeps_its_width_and_leaves_escape_to_its_popover(cx: &m
     assert!(bounds("colour-custom-pop-menu", cx).is_none(), "closed");
     assert_eq!(picked(&view, cx).len(), count);
     assert_eq!(view.read_with(cx, |host, _| host.custom), Some(kept));
+}
+
+/// The picker alone, its owner told of where a colour ends too.
+struct Ending {
+    told: Rc<RefCell<Vec<ColourChange>>>,
+}
+
+impl Render for Ending {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let told = self.told.clone();
+        div().size_full().p(px(20.)).child(
+            ColourPicker::new("tint", red())
+                .on_change(move |change, _, _| told.borrow_mut().push(change)),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn a_press_and_a_release_in_the_same_update_end_the_gesture(cx: &mut TestAppContext) {
+    init(cx);
+    let told: Rc<RefCell<Vec<ColourChange>>> = Rc::default();
+    let kept = told.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| Ending { told: kept });
+    cx.simulate_resize(size(px(800.), px(600.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    for id in ["tint-square", "tint-hue"] {
+        let at = bounds(id, cx).unwrap().center();
+        flick(at, at, cx);
+        let all = std::mem::take(&mut *told.borrow_mut());
+        assert!(
+            matches!(
+                all[..],
+                [ColourChange::Changing(a), ColourChange::Done(b)] if a == b
+            ),
+            "{id}: {all:?}"
+        );
+        cx.run_until_parked();
+        cx.update(|window, cx| window.render_frame(cx));
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        assert_eq!(told.borrow().len(), 0, "{id}: done once");
+    }
 }

@@ -222,6 +222,14 @@ impl State {
                 InputEvent::Focus | InputEvent::Change => {}
             },
         );
+        // The state goes with the slider: one no longer drawn ends what was going on.
+        cx.on_release_in(window, |state, window, cx| {
+            state.end(window, cx);
+            if let Some(value) = state.drag.take().flatten() {
+                state.tell(NumberChange::Done(value), window, cx);
+            }
+        })
+        .detach();
         Self {
             focus: cx.focus_handle(),
             input,
@@ -243,7 +251,7 @@ impl State {
         }
     }
 
-    fn tell(&self, change: NumberChange, window: &mut Window, cx: &mut Context<Self>) {
+    fn tell(&self, change: NumberChange, window: &mut Window, cx: &mut App) {
         if let Some(on_change) = self.on_change.clone() {
             on_change(change, window, cx);
         }
@@ -287,7 +295,7 @@ impl State {
     }
 
     /// The keys are let go.
-    fn end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn end(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(value) = self.going.take() {
             self.tell(NumberChange::Done(value), window, cx);
         }
@@ -537,6 +545,17 @@ impl RenderOnce for Slider {
             canvas(
                 move |bounds, _, _| seen.set(bounds),
                 move |_, _, window, _| {
+                    // The release is heard whatever was painted: a press and its release can
+                    // both come before the next paint.
+                    let upping = state.clone();
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                            upping.update(cx, |s, cx| {
+                                s.follow(event.position.x, window, cx);
+                                s.release(window, cx);
+                            });
+                        }
+                    });
                     if !dragging {
                         return;
                     }
@@ -553,15 +572,6 @@ impl RenderOnce for Slider {
                                 s.follow(event.position.x, window, cx);
                             }
                         });
-                    });
-                    let upping = state.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            upping.update(cx, |s, cx| {
-                                s.follow(event.position.x, window, cx);
-                                s.release(window, cx);
-                            });
-                        }
                     });
                 },
             )

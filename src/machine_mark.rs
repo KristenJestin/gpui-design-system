@@ -5,7 +5,8 @@
 //! - [`Online`](MachineState::Online): a filled dot;
 //! - [`Offline`](MachineState::Offline): a hollow ring, the icon greyed;
 //! - [`Update`](MachineState::Update): a dot with an up arrow;
-//! - [`Unknown`](MachineState::Unknown): a dashed ring, the icon a little faded.
+//! - [`Unknown`](MachineState::Unknown): a dashed ring, the icon a little faded but never under a
+//!   contrast of 3 to 1 with what is behind it.
 //!
 //! The badge hangs out of the icon's box (by 0.24 of its side, right and bottom): leave room for
 //! it. It sits on a cut-out of the surface colour behind it, so it reads on a hovered or chosen
@@ -20,6 +21,7 @@ use gpui_kit::{
 
 use crate::a11y::Says as _;
 use crate::button::tipped;
+use crate::color::{contrast, over, readable};
 use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::{fade, tint};
@@ -72,17 +74,29 @@ impl MachineState {
         }
     }
 
-    /// The colour of the icon: the machine's, greyed when it is off, a little faded when not known.
-    fn ink(self, machine: Hsla, p: &Palette) -> Hsla {
+    /// The colour of the icon: the machine's, greyed when it is off, a little faded when not
+    /// known, on `surface`.
+    fn ink(self, machine: Hsla, surface: Hsla, p: &Palette) -> Hsla {
         match self {
             Self::Offline => p.faint,
-            Self::Unknown => Hsla {
-                a: machine.a * UNKNOWN_SHARE,
-                ..machine
-            },
+            Self::Unknown => faded(machine, surface),
             Self::Here | Self::Online | Self::Update => machine,
         }
     }
+}
+
+/// `machine` faded on `surface`. When that would no longer be seen on it (a pale colour on a
+/// light page), the faded colour is moved away from the surface until it is.
+fn faded(machine: Hsla, surface: Hsla) -> Hsla {
+    let alpha = machine.a * UNKNOWN_SHARE;
+    let drawn = over(machine, alpha, surface);
+    if contrast(drawn, surface) >= UNKNOWN_CONTRAST {
+        return Hsla {
+            a: alpha,
+            ..machine
+        };
+    }
+    readable(drawn, surface, UNKNOWN_CONTRAST)
 }
 
 /// The three sizes of a mark, by the side of its icon.
@@ -108,6 +122,9 @@ impl MarkSize {
 
 /// How much of the machine's colour an icon of a machine not known keeps.
 const UNKNOWN_SHARE: f32 = 0.7;
+/// What the icon of a machine not known reaches against what is behind it, at least: WCAG's
+/// minimum for a graphic.
+const UNKNOWN_CONTRAST: f32 = 3.0;
 /// The badge's side, as a share of the icon's.
 const BADGE: f32 = 0.58;
 /// How far the badge hangs out of the icon's box, right and bottom, as a share of its side.
@@ -172,21 +189,16 @@ impl RenderOnce for MachineMark {
         let side = self.size.side();
         let badge = side * BADGE;
 
+        let surface = self.surface.unwrap_or(p.side);
         let ink = tint(
             part(&self.id, "icon"),
-            self.state.ink(self.colour, &p),
+            self.state.ink(self.colour, surface, &p),
             PANEL,
             window,
             cx,
         );
         crate::seen::note_colour(&part(&self.id, "icon"), ink);
-        let cutout = tint(
-            part(&self.id, "cutout"),
-            self.surface.unwrap_or(p.side),
-            HOVER,
-            window,
-            cx,
-        );
+        let cutout = tint(part(&self.id, "cutout"), surface, HOVER, window, cx);
         crate::seen::note_colour(&part(&self.id, "cutout"), cutout);
 
         let mut shapes = Vec::new();
@@ -332,8 +344,8 @@ fn paint_arrow(origin: Point<Pixels>, unit: f32, colour: Hsla, window: &mut Wind
     }
 }
 
-/// A ring of 3.5 units, stroked 1.5 units wide: whole, or as dashes of 1.5 units with gaps of
-/// 1.7. A polygon of many sides, since a path has no circle of its own; a ring is drawn here and
+/// A ring of 3.5 units: whole and stroked 1.5 units wide, or as six dashes of 2.4 units with gaps
+/// of 1.3, stroked 1.9 wide so that they hold on the smallest mark. A polygon of many sides, since a path has no circle of its own; a ring is drawn here and
 /// not as a bordered box so that it keeps its thickness in a look with a thicker border.
 fn paint_ring(origin: Point<Pixels>, unit: f32, colour: Hsla, dashed: bool, window: &mut Window) {
     const POINTS: usize = 48;
@@ -343,9 +355,10 @@ fn paint_ring(origin: Point<Pixels>, unit: f32, colour: Hsla, dashed: bool, wind
             at(origin, unit, 5.0 + 3.5 * turn.cos(), 5.0 + 3.5 * turn.sin())
         })
         .collect();
-    let mut ring_path = PathBuilder::stroke(px(1.5 * unit));
+    let width = if dashed { 1.9 } else { 1.5 };
+    let mut ring_path = PathBuilder::stroke(px(width * unit));
     if dashed {
-        ring_path = ring_path.dash_array(&[px(1.5 * unit), px(1.7 * unit)]);
+        ring_path = ring_path.dash_array(&[px(2.4 * unit), px(1.3 * unit)]);
     }
     ring_path.add_polygon(&ring, true);
     if let Ok(path) = ring_path.build() {

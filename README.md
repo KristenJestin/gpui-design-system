@@ -275,6 +275,14 @@ ink, a remove button (the kit's icon button, tooltip "Remove <label>") that call
 `.on_remove(..)`. It unfolds sideways and fades in when it is first drawn, folds away when
 `.present(false)` (build it on every frame while it folds), and fades its hover; `.at_rest()`
 draws it whole from its first frame. It is not `Chip` (a read-only fact under a title) nor `Tag`.
+In a chip too narrow for both, the detail is cut before the label, and a cut chip says both whole
+in a tooltip.
+
+In a list edited in place, `.on_open(f)` makes the words of a chip a button, `<id>-open`, with a
+chevron, and it and the cross stops of the Tab key; `.under_way(bool)` outlines the one being worked on
+in the accent, the outline fading over `PANEL`. The list ends with what adds to it,
+`Button::secondary(id, "Add a place").leading(Icon::Plus).dashed()`, a stop of the Tab key too, and
+stands in a `ScrollStrip` with `.arrows()` when it may be longer than its line.
 
 `ChipPicker::new(id, label, &input, options, chosen)` is a multi-select whose value is an ordered
 list of keys: the application keeps it and is told the new list by `.on_change(keys)`. `options`
@@ -339,6 +347,25 @@ clicks or F2 ask to rename (`KeyList::on_rename` for a list that has the focus),
 becomes a field at its place, selected, or up to a part (`.select_before(".jpg")`). Enter and
 leaving keep, Escape gives up, an `Err` of `on_keep` is said under the field, which stays.
 
+## A button with an arrow of its own
+
+`SplitButton::new(first, name, open, toggle)`: `first` is a `Button` of any kind, which does the
+usual thing, and the arrow at its end, named `name`, opens the list of the others. One shape, one
+line between the two parts; each is a stop of the Tab key, and the down arrow on the first opens
+too. `open` and `toggle` are what a `Popover` or a `PointedList` gives its trigger:
+
+```rust
+Popover::new("compare", |open, toggle, _, _| {
+    let before = Button::secondary("before", "Before").on_hold(|held, _, cx| { /* … */ });
+    SplitButton::new(before, "Compare with", open, toggle).into_any_element()
+}, content, cx)
+```
+
+A menu draws it itself: `Menu::new("kinds", "Other kinds", cx).split(|_, _| Button::primary("new",
+"New"))`. What opens hangs from the whole shape and is as wide as it at least. The first part may
+be held (`on_hold`) or chosen (`Button::chosen`, which fills the arrow too); disabled, it leaves
+the arrow.
+
 ## A name asked in the place of a button
 
 `AskedName::new(id, asking, on_done, says, on_name)` goes around the place a button needing a name
@@ -348,6 +375,35 @@ says (`Keep`, `Replace`) and why it cannot be done, if it cannot; `.proposed(nam
 selected. Enter does it; Escape, the cross and leaving the field untouched or empty give the button
 back; a typed name stays in the field when it is left. The field holds the keys while it has the
 focus, and gives the focus back.
+
+## A question with more than two ways out
+
+`Confirm` asks before one thing, which is a danger. `Question::new(id, question)` is for when there
+are several answers and none is the wrong one (keep it, throw it away, stay): `.action(label, f)` is
+the main one, `.other(key, label, f)` and `.danger(label, f)` the ones beside it, two at most, and
+`.on_cancel(f)` is Cancel, Escape and the scrim. The danger is alone at the left, outlined; only the
+main action is filled. Enter takes the main action, never the danger.
+
+```rust
+Question::new("leave", "Close the album?")
+    .open(self.leaving)
+    .pictures([
+        QuestionPicture::new("new", "Not named yet", picture).asked(),
+        QuestionPicture::new("sea", "The sea at dusk", other),
+    ])
+    .named_action("", says, on_name)
+    .danger("Throw away", throw)
+    .on_cancel(stay)
+```
+
+`.pictures(..)` shows what it is about, each whole whatever its ratio over its name, side by side in
+as many as fit; past `question::PICTURES_MAX`, or what the window leaves, they scroll and the buttons
+stay in sight. `.named_action(proposed, says, on_name)` in the place of `.action` needs a name first,
+with the `says` and `on_name` of an `AskedName`: the field is under the picture that is `.asked()`,
+or under them all, and has the focus. While the main action waits, a line above the buttons says why.
+`.body(element)` shows what it is about when that is not a picture, `DiffLines` or a list, at the
+width of the dialog. What is typed stays when it is refused or the field is left; Cancel gives it up. Each answer closes
+nothing by itself: the application says `.open(false)`, and the focus goes back where it was.
 
 ## A text with no room
 
@@ -534,6 +590,11 @@ screen reader; its tiles say theirs.
 even while it unfolds, or the one the keyboard is on. A scroll of the user's stops the glide. A test
 finds the strip as `<id>`, its row as `<id>-scroll` and the bar as `<id>-scrollbar`.
 
+`.arrows()` puts the tiles between two arrow buttons, `<id>-before` and `<id>-after`, while they do not
+all fit: they unfold and fold away over `PANEL`. A click glides the strip by most of what is in
+sight, clicks in a row add up, and each is off at its end. They are stops of the Tab key, and a stop
+in a tile out of sight is brought into sight as the keyboard reaches it.
+
 ## A block drawn from a text
 
 `DrawnBlock::new(id, title, source)` is a card for what an application draws from a text: a figure
@@ -594,8 +655,66 @@ state: keyword (magenta), string (lime), type (yellow), number and constant (pin
 (sky) are hues of their own, clear of every state's hue and of each other, lighter on a dark page
 as a chart's series are, and moved until they read on `card` and `card2`. A comment is `faint`,
 punctuation `text`, and a diff's lines `ok` and `fail`, as `add` and `del` are. Code cross-fades
-with the theme. The kit holds no highlighter: the application tells the kinds apart and draws
-each in its ink.
+with the theme. `Ink` names a kind and `Syntax::ink` gives its colour. The kit holds no
+highlighter: the application tells the kinds apart and draws each in its ink, or gives them to a
+`CodeEditor`.
+
+## An editor of code
+
+`CodeEditor` is a text of code that is edited, or only read: its lines are numbered, a long one
+scrolls sideways, and it is as large as what holds it. The editing is gpui-base's own engine, which
+the kit already stands on: no dependency comes with it, and no grammar.
+
+```rust
+use gpui_design_system::{CodeEditor, CodeEvent, Coloured, Icon, Ink, LineMark, Tone};
+
+let code = cx.new(|cx| {
+    let mut code = CodeEditor::new("code", "Source", text, window, cx);
+    code.set_colouring(
+        |line, _| Coloured {
+            inks: line.find("//").map(|at| (at..line.len(), Ink::Comment)).into_iter().collect(),
+            then: 0,
+        },
+        cx,
+    );
+    code
+});
+cx.subscribe(&code, |app, code, event: &CodeEvent, cx| match event {
+    CodeEvent::Changed => app.read_again(code.read(cx).text(cx)),
+    CodeEvent::CaretLine(line) => app.show_what_is_on(*line),
+    CodeEvent::Left => {}
+})
+.detach();
+```
+
+- `set_colouring(f, cx)`: `f` is given a line, without its end, and what the line above left, a
+  number whose meaning is its own (0 for the first line, 1 inside a comment that is still open). It
+  gives back the ranges of bytes that have an `Ink`, in their order, and what the line leaves to
+  the next. It is called again for a line that changed, then for those below while what they are
+  left changes, 32 KB at a time: the typing never waits for the end of a long text. A line over
+  10,000 bytes keeps the ink of the text.
+- `set_marks([LineMark::new(line, tone, sign)], cx)`: the marks from now on, one to a line, the
+  first line being 1. A mark washes its line and puts its sign beside the number; it follows its
+  line as the text changes above.
+- `line(cx)` is the line of the caret, `CaretLine` says it when it is another one.
+  `go_to_line(line, cx)` puts the caret on a line and brings it into sight, and never takes the
+  focus; it is not told back.
+- `text(cx)`, and `set_text(text, window, cx)` for a text that comes from outside: the caret and
+  the first line in sight stay on what they are on, and one undo takes it back. It is not told as
+  `Changed`; its undo is.
+- `set_saved(text, cx)` says what is saved (at first, the text it was made with), `differs()`
+  whether the text is another one.
+- `set_read_only(true, cx)`: the caret, the selection and the copy stay, and `set_text` still
+  works. What was typed before can no longer be undone.
+- `Tab` writes a tab, drawn over 4 columns. `Escape` leaves the text and says `Left`; from there
+  `Tab` goes on and `Shift+Tab` comes back, and the next `Escape` is what is around's. In a text
+  that is only read, `Tab` goes on.
+- It has no search, no folding and no list of completions. `Ctrl+F` is left to the application.
+
+The frame and the line of the caret fade with the focus and the frame with the hover, over `HOVER`;
+marks fade in and out over `HOVER`; a line out of sight is glided to over `PANEL`, which a scroll of
+the person's stops. A test finds `<id>-text`, and in `seen` `<id>-ring` and `<id>-mark-<line>`. A
+mark is not told to a screen reader: what it says is also said elsewhere (a message under the text).
 
 ## A QR code
 
@@ -627,7 +746,7 @@ the badge's **shape**, so it never relies on the machine's colour.
 | `Online` | a filled green dot | the machine's colour |
 | `Offline` | a hollow ring | greyed |
 | `Update` | an amber dot with an up arrow | the machine's colour |
-| `Unknown` | a dashed ring | the machine's colour, a little faded |
+| `Unknown` | a dashed ring | the machine's colour, a little faded; darkened or lightened when faded it would not reach 3:1 with what is behind it |
 
 - `.size(MarkSize::Large | Medium | Small)`: 16, 14 or 12 px (a heading, a row, a line of small
   text). The badge is 0.58 of the icon's side and hangs out of its box by 0.24 of it, right and
@@ -938,8 +1057,9 @@ Curtain::new("versions", "Place of the line", self.share)
 
 `EmptyState::new(id, Icon::File, "No document yet").line(..).action(button)` is an icon, a title,
 up to two lines and up to two buttons in the middle of the room it is given (give it a size). In a
-room too small it starts at the top and scrolls. `EmptyLine` stays for the one line of an empty
-list inside a page.
+room too small it starts at the top and scrolls. `.selectable()` lets its lines be selected and
+copied, for an error someone looks up (the window needs the `Root` of gpui-kit). `EmptyLine` stays
+for the one line of an empty list inside a page.
 
 ## A choice that may have none
 
@@ -951,8 +1071,28 @@ out when there is none and comes back where the next one is (`<id>-mark`). Witho
 its words it keeps to one line and scrolls sideways inside its frame (`<id>-scroll`), the chosen
 one brought into sight.
 
+`.unkept(index, words)`, on any `Segmented`, says that something behind a choice is not kept: a dot
+fades in at its corner (`<id>-<key>-dot`), chosen or not, and `words` tell it to a screen reader. The
+control keeps its width.
+
 Every `Segmented` is one stop of the Tab key: the arrows choose the one before or after, round the
 ends, Home and End the first and the last. A press leaves the focus where it was.
+
+### One that is a number
+
+`.number(index, value, limits, written, on_step)` makes the choice at `index` a number between a "-"
+and a "+" of its own (`<id>-less`, `<id>-more`), each off at its limit:
+
+```rust
+Segmented::new("span", "How long", [("once", "Once"), ("weeks", ""), ("always", "Always")], chosen)
+    .number(1, weeks, 1..=12, |weeks| format!("{weeks} weeks"), |weeks, _, _| {
+        /* keep it, and make it the choice: a step chooses the number too */
+    })
+    .on_choose(|index, _, _| { /* a click on the number chooses it as it is */ })
+```
+
+It keeps the width of its widest writing. While it is the chosen one, the up and down arrows step it;
+left and right go through the choices as ever.
 
 ## A number and its unit
 
@@ -966,6 +1106,23 @@ within the limits, rounded), and Escape gives back the value.
 The value is the application's: `.on_change(f)` is told `NumberChange::Changing(v)` while a button,
 an arrow or the wheel is at it, then one `NumberChange::Done(v)`, which is what to keep. A number
 typed is only `Done`.
+
+## A small number, stepped
+
+`Stepper::new(id, label, value, 1..=20)` is a whole number between a "-" and a "+" (`<id>-less`,
+`<id>-more`), never typed: each is off at its limit, and the number keeps the width of its widest
+writing, so that the "+" stays under the pointer. `.written(|n| format!("{n} %"))` says how it is
+written, `.step(5)` how far a step goes, and `.on_change(f)` is told the number asked for. One stop of
+the Tab key: the arrows step it, Home and End go to its limits. Put it in a `Field`, which draws its
+label. A number that is typed, held or has decimals is a `NumberField`.
+
+## A cell tied to the next one
+
+`GridCell::new(id, label, on)` is a cell of a grid that is in or not: days, seats. `.tied(true)` says
+the one on its right is in too: the gap between them, `CELL_GAP`, fills over `PANEL` and no cell moves.
+The application lays the grid out, never ties the last cell of a line, and turns a cell on
+`.on_click(f)`. `.says("Monday 14")` is its name to a screen reader, `.size(w, h)` its size. Each is a
+stop of the Tab key.
 
 ## A value on a line
 
@@ -1081,6 +1238,10 @@ keep_off(bar_height, column_width, cx);
 
 The same value said again costs nothing. In a window too small for both, the toast stays inside.
 
+A short message with one action is a `Toast::notice(words).action(label, f)`. When what it offers is
+nowhere else (put back what was just taken out), `.reachable()` makes its button and its cross stops
+of the Tab key, and it stays while the keyboard is on them.
+
 ## The Tab key
 
 A `Button` given `.track_focus(&handle)` (the handle a `tab_stop(true)`) and every `ChoiceRow` that
@@ -1089,7 +1250,7 @@ the focus ring, in the ink of the text: around a button, as the border of a row.
 `HOVER`, and a focus the pointer gave shows none. A press on a `ChoiceRow` picks it and leaves the
 focus where it was. A test reads the ring in `seen` under `<id>-focus-ring`, how far it is in and its colour.
 
-An open `Modal` or `Confirm` has the keys, as its scrim has the pointer. Tab and Shift+Tab go round its
+An open `Modal`, `Confirm` or `Question` has the keys, as its scrim has the pointer. Tab and Shift+Tab go round its
 stops, never to the page behind. The focus is in it from its first frame (where the owner gave it, on
 the dialog itself otherwise) and goes back where it was once it closes, unless the owner gave it to
 something else. A key pressed while the focus is behind brings it into the dialog, and Space or Enter
@@ -1119,9 +1280,11 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `TreeRow` | tree item | level (`.level(n)`: 1 for a `top` row, 2 otherwise), expanded, selected |
 | `ListCard`, `ListRow`, `FlatRow`, `RemovableChip` | list, list item | selected |
 | `ScrollStrip` given a `.role(role, name)`, `ScrollArea` given a `.role(role)` | that role | |
-| `TokenField`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
+| `TokenField`, `CodeEditor`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
+| `Stepper` | spin button, its two buttons | value, limits, step; a button off at its limit is disabled; it takes `Increment` and `Decrement` |
+| `GridCell` | check box | in or not |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
 | `KeyList` | list, the heading of a group a heading; with `.tree(..)`, a tree | with `uniform_rows`, how many rows; the `TreeRow`s of a tree say their level, their place among their siblings and how many those are |
@@ -1130,11 +1293,11 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `ColourRow` | button, and its value read | the colour or the word for several, expanded |
 | `Split` | splitter | value, limits, step; it takes `Increment`, `Decrement` and `SetValue` |
 | `Curtain` | slider | the place of the line, in percent; it takes `Increment`, `Decrement` and `SetValue` |
-| `EmptyState` | group, its lines read | |
+| `EmptyState` | group, its lines read; copied when `selectable` | |
 | `Select` | combo box, list box, option | expanded, disabled; an option: checked when chosen, selected too under the arrow keys |
 | `Dropdown`, `Menu` | button, menu, menu item (with a check or a switch: its own role) | expanded, checked, disabled and why |
 | `Disclosure`, `Group`, `Unfolding`, `Summary`, `QuoteChip`, a `Reorderable`'s heading | button | expanded |
-| `Modal`, `Confirm` | dialog, alert dialog | modal |
+| `Modal`, `Confirm`, `Question` | dialog, alert dialog | modal; a picture of a `Question` is an image with its name, and why its main action waits is read out |
 | `Popover` | dialog | |
 | `PointedList` | dialog, list box, option | an option: checked when it is the current one, selected too when it is pointed at, its second line as its description |
 | `Toast` | alert for a failure, status otherwise | read out as it comes |
@@ -1194,9 +1357,28 @@ cargo test --no-default-features
 cargo run --example gallery
 cargo run --example components
 cargo run --example list_parts
+cargo run --example code_editor
 ```
 
 The tests run on GPUI's test platform and open no window.
+
+## Pictures of the examples
+
+A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the four examples,
+in both themes: each page whole, and what only shows itself after a gesture drawn open. The `gallery`
+job of the run makes them in a compositor without a screen, and keeps them for 14 days:
+
+```
+gh run download <run> -n gallery-pictures -D <folder>
+```
+
+They are for a person to look at: nothing compares them, and no pixel refuses a pull request. The
+job is red when an example does not start, a gesture finds nothing, what was to open changed
+nothing, or a page is longer than its screen.
+
+`tools/gallery-pictures.sh` holds the list of the pictures, and runs on CI only. A new component is
+added to an example; one that opens by a gesture also gets its line in that list, naming the ids to
+click or to point at.
 
 ## Licence
 

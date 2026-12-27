@@ -13,6 +13,9 @@
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--light` draws the kit's own light palette.
 
+mod short_list;
+mod shot;
+
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -25,13 +28,13 @@ use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
     FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, Menu, NumberField, Piece, PointedList, PointedRow,
-    Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename,
-    ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere,
-    Shadow, Side, Sizes, Slider, Split, SplitPane, StripHandle, Swatch, Swatches, Tabs, Tag, Token,
-    TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset, carrying, enter,
-    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
-    tree_children, typography,
+    MachineMark, MachineState, MarkSize, Menu, MenuItem, NumberField, Piece, PointedList,
+    PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
+    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
+    SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
+    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset,
+    carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable,
+    text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -79,6 +82,7 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
+            shot::prepare(window, cx);
             cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
         })
         .detach_and_log_err(cx);
@@ -142,6 +146,7 @@ struct Member {
 }
 
 struct Gallery {
+    short_list: Entity<short_list::ShortList>,
     /// The albums a list adds to, the one chosen, and the row being renamed.
     albums: Vec<SharedString>,
     album: Option<usize>,
@@ -173,6 +178,9 @@ struct Gallery {
     /// Whether the button that is held shows what was before, and its focus.
     before: bool,
     before_focus: FocusHandle,
+    /// The split buttons: one whose arrow opens a popover, those whose arrow opens a menu.
+    compared: Entity<Popover>,
+    splits: Vec<Entity<Menu>>,
     picked: Vec<SharedString>,
     /// The swatch chosen, and the custom colour once one is picked (then the chosen one).
     swatch: usize,
@@ -491,7 +499,66 @@ impl Gallery {
             let focus = picker_input.focus_handle(cx);
             window.focus(&focus, cx);
         }
+        let gallery = cx.entity().downgrade();
+        let compared = cx.new(|cx| {
+            Popover::new(
+                "g-compare",
+                move |open, toggle, _, _| {
+                    let gallery = gallery.clone();
+                    let held = Button::secondary("g-split-before", "Before").on_hold(
+                        move |held: &bool, _, cx| {
+                            gallery
+                                .update(cx, |gallery, cx| {
+                                    gallery.before = *held;
+                                    cx.notify();
+                                })
+                                .ok();
+                        },
+                    );
+                    SplitButton::new(held, "Compare with", open, toggle).into_any_element()
+                },
+                |_, _| {
+                    div()
+                        .children(
+                            [
+                                ("g-compare-first", "The first version"),
+                                ("g-compare-last", "The last one kept"),
+                                ("g-compare-other", "Another one…"),
+                            ]
+                            .map(|(id, label)| MenuItem::new(id, label).on_click(|_, _| {})),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            )
+            .align(Align::Start)
+        });
+        // Each a button with an arrow of its own that opens a menu.
+        let splits = [
+            ("g-split-new", "New item", 0),
+            ("g-split-pinned", "Pinned", 1),
+            ("g-split-publish", "Publish", 2),
+            ("g-split-export", "Export", 3),
+            ("g-split-bell", "Notify", 4),
+        ]
+        .map(|(id, label, kind)| {
+            cx.new(|cx| {
+                Menu::new(format!("{id}-list"), "Other ways", cx)
+                    .split(move |_, _| match kind {
+                        0 => Button::primary(id, label).leading(Icon::Plus),
+                        1 => Button::secondary(id, label).chosen(true),
+                        2 => Button::secondary(id, label).disabled(true),
+                        3 => Button::quiet(id, label),
+                        _ => Button::icon(id, Icon::Bell, label),
+                    })
+                    .align(Align::Start)
+                    .entry(format!("{id}-first"), "From a model", None, |_, _| {})
+                    .entry(format!("{id}-second"), "From a copy", None, |_, _| {})
+            })
+        });
         Self {
+            compared,
+            splits: splits.into(),
             albums: vec!["Summer by the sea".into(), "Portraits".into()],
             album: None,
             album_focus: cx.focus_handle(),
@@ -539,6 +606,7 @@ impl Gallery {
             entry: 0,
             folded: (0..PARTS).map(|part| part * PART).skip(1).collect(),
             contents_at: ScrollHandle::new(),
+            short_list: cx.new(|cx| short_list::ShortList::new("g-short", cx)),
             carried_to: vec![
                 ("Beach".into(), 12),
                 ("Mountains".into(), 48),
@@ -680,9 +748,10 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(list)
+                    // The list comes last: open, it covers none of the picture it changes.
                     .child(img(self.landscapes[shown].clone()).w(px(96.)).h(px(72.)))
-                    .child(LANDSCAPES[shown]),
+                    .child(LANDSCAPES[shown])
+                    .child(list),
             )
             .into_any_element()
     }
@@ -1119,6 +1188,16 @@ impl Render for Gallery {
                     .child(Button::primary("b-once", "Allow once")),
             )
             .child(
+                // A button with an arrow of its own: every kind, chosen, its action disabled.
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(self.compared.clone())
+                    .children(self.splits.iter().cloned()),
+            )
+            .child(
                 // Held down, by the pointer or by Space or Enter on its focus.
                 div()
                     .flex()
@@ -1188,7 +1267,7 @@ impl Render for Gallery {
                     .child(self.popover.clone()),
             )
             .child(
-                div().flex().gap(px(10.)).children(
+                div().w(px(340.)).flex().flex_wrap().gap(px(10.)).children(
                     Icon::ALL
                         .iter()
                         .map(|&glyph| icon(glyph).size(px(16.)).text_color(p.mute)),
@@ -1272,6 +1351,7 @@ impl Render for Gallery {
             ],
             self.span,
         )
+        .unkept(1, "changes not kept")
         .on_choose(move |index, _, cx| {
             this.update(cx, |gallery, cx| {
                 gallery.span = Some(index);
@@ -1575,14 +1655,25 @@ impl Render for Gallery {
                     Field::new(
                         "g-name",
                         "Display name for the messages",
-                        text_input(
-                            div().id("g-name-text"),
-                            &self.name_input,
-                            "Display name for the messages",
-                            window,
-                            cx,
-                        )
-                        .child(Input::new(&self.name_input)),
+                        div()
+                            .h(px(34.))
+                            .px(px(10.))
+                            .rounded(px(8.))
+                            .bg(p.field)
+                            .border_1()
+                            .border_color(p.field_line)
+                            .flex()
+                            .items_center()
+                            .child(
+                                text_input(
+                                    div().id("g-name-text").flex_1(),
+                                    &self.name_input,
+                                    "Display name for the messages",
+                                    window,
+                                    cx,
+                                )
+                                .child(Input::new(&self.name_input)),
+                            ),
                     )
                     .trailing(
                         SetHere::new("g-here", div(), "", "Use the shared value")
@@ -1922,6 +2013,7 @@ impl Render for Gallery {
                     EmptyState::new("g-empty", Icon::File, "No document yet")
                         .line("Write one, or bring one from a folder.")
                         .line("What you write is saved as you go.")
+                        .selectable()
                         .action(Button::primary("g-empty-new", "New document"))
                         .action(Button::secondary("g-empty-open", "Open a folder")),
                 ),
@@ -1990,13 +2082,14 @@ impl Render for Gallery {
                     div()
                         .absolute()
                         .top(px(18.))
-                        .left(px(150.))
+                        .left(px(282.))
                         .size(px(36.))
                         .rounded_full()
                         .bg(sun),
                 )
                 .child(hill(-30., 190.))
                 .child(hill(120., 130.))
+                .child(hill(400., 170.))
         };
         let curtain = Curtain::new("g-curtain", "Place of the line", self.curtain)
             .before(drawing(p.card, p.wait, p.mute))
@@ -2047,7 +2140,8 @@ impl Render for Gallery {
                             .child(fields)
                             .child(colours)
                             .child(colour_rows)
-                            .child(machine_marks),
+                            .child(machine_marks)
+                            .child(self.short_list.clone()),
                     )
                     .child(
                         div()

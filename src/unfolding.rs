@@ -157,6 +157,9 @@ impl RenderOnce for Unfolding {
             .aria_expanded(open)
             .w_full()
             .min_h(px(30.))
+            // Two rows with a control as tall as a button keep them apart; a control of 28 px
+            // or less leaves the row its 30.
+            .py(px(1.))
             .px(space::SM)
             .flex()
             .items_center()

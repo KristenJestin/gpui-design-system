@@ -17,8 +17,8 @@ use std::sync::Arc;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, Role, SharedString, Styled, TestSupportExt, Window,
-    canvas, div, px,
+    IntoElement, ParentElement, Pixels, Render, Role, SharedString, Size, Styled, TestSupportExt,
+    Window, canvas, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -36,14 +36,30 @@ type Call = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Toggle {
     call: Call,
     focus: FocusHandle,
+    shape: Shape,
 }
+
+/// The size of a [`SplitButton`](crate::SplitButton) that is the trigger, which what opens is as
+/// wide as at least; zero for any other trigger.
+pub(crate) type Shape = Rc<Cell<Size<Pixels>>>;
 
 impl Toggle {
     pub(crate) fn new(call: impl Fn(&mut Window, &mut App) + 'static, focus: FocusHandle) -> Self {
         Self {
             call: Rc::new(call),
             focus,
+            shape: Rc::default(),
         }
+    }
+
+    /// Keeps the trigger's shape where its owner reads it on the next frame.
+    pub(crate) fn measuring(mut self, shape: Shape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    pub(crate) fn shape(&self) -> Shape {
+        self.shape.clone()
     }
 
     /// Opens the popover, or closes it if it is open.
@@ -71,6 +87,7 @@ pub struct Popover {
     trigger_focus: FocusHandle,
     /// Where the trigger was drawn, to open the panel below its bottom edge.
     at: Rc<Cell<Bounds<Pixels>>>,
+    shape: Shape,
     label: Option<SharedString>,
 }
 
@@ -99,6 +116,7 @@ impl Popover {
             focus: cx.focus_handle(),
             trigger_focus: cx.focus_handle(),
             at: Rc::default(),
+            shape: Rc::default(),
             label: None,
         }
     }
@@ -196,6 +214,7 @@ impl Render for Popover {
                 })
             },
             focus: self.trigger_focus.clone(),
+            shape: self.shape.clone(),
         };
         let at = self.at.clone();
         let measure = canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
@@ -254,7 +273,7 @@ impl Render for Popover {
             &self.id,
             height,
             self.align,
-            Width::Fit(px(0.)),
+            Width::Fit(self.shape.get().width),
             vec![panel],
             None,
             dismiss,

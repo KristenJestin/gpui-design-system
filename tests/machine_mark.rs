@@ -7,7 +7,7 @@ mod common;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::appearance::{self, Appearance, Source};
-use gpui_design_system::color::hex;
+use gpui_design_system::color::{contrast, hex, over};
 use gpui_design_system::motion::{COVER, HOVER, PANEL, TOOLTIP};
 use gpui_design_system::seen::{colour, seen};
 use gpui_design_system::theme::{Shade, palette};
@@ -364,4 +364,40 @@ fn both_themes_draw_the_badge_in_their_own_colours(cx: &mut TestAppContext) {
         seen_ok[0], seen_ok[1],
         "the two themes have their own green"
     );
+}
+
+#[gpui_kit::test]
+fn an_unknown_machine_is_still_readable_in_the_light_theme(cx: &mut TestAppContext) {
+    // What a graphical object must reach against what is behind it (WCAG 1.4.11).
+    const SEEN: f32 = 3.0;
+    let (view, cx) = marked(MachineState::Unknown, MarkSize::Large, true, cx);
+    for shade in [Shade::Light, Shade::Dark] {
+        cx.update(|_, cx| {
+            appearance::appear(
+                Appearance {
+                    source: Source::Theme("Kit".into()),
+                    shade,
+                },
+                cx,
+            )
+        });
+        advance(cx, COVER * 2);
+        for (size, side) in SIZES {
+            // A pale colour and a yellow, the hardest on a light page, and a navy on a dark one.
+            for machine in [teal(), hex(0xfacc15), hex(0x1e3a8a)] {
+                change(&view, cx, move |marked| {
+                    marked.size = size;
+                    marked.machine = machine;
+                });
+                advance(cx, PANEL * 2);
+                let p = cx.update(|_, cx| palette(cx));
+                let ink = colour("mark-icon").unwrap();
+                let drawn = over(ink, ink.a, p.side);
+                let ratio = contrast(drawn, p.side);
+                assert!(ratio >= SEEN, "{shade:?} at {side}: {ratio}");
+                assert_ne!(ink, machine, "not the ink of a machine that is known");
+                assert_ne!(ink, p.faint, "not the grey of one that is off");
+            }
+        }
+    }
 }

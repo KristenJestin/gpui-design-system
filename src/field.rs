@@ -21,6 +21,7 @@ use crate::follow::holds_stop;
 use crate::look::fit;
 use crate::reveal::presence_of;
 use crate::space;
+use crate::syntax::syntax;
 use crate::theme::{Colours, palette};
 
 /// The style of a text field in the palette of now: its ink and placeholder, its selection and
@@ -33,6 +34,21 @@ pub fn field_style(cx: &App) -> InputEditorStyle {
         selection: p.run.opacity(0.35),
         caret: p.acc,
         ..Default::default()
+    }
+}
+
+/// The style of a text of code in the palette of now, on a card: a field's, and the line of the
+/// caret, as far as `lit` (0 to 1) says the text has the focus.
+pub(crate) fn code_style(lit: f32, cx: &App) -> InputEditorStyle {
+    let p = palette(cx);
+    InputEditorStyle {
+        // Opaque: the numbers of the lines are drawn on it, over what scrolls sideways.
+        background: p.card,
+        border: p.line,
+        editor_active_line: Some(p.card2.opacity(lit)),
+        editor_gutter_background: Some(p.card),
+        highlight_styles: Arc::new(syntax(cx)),
+        ..field_style(cx)
     }
 }
 

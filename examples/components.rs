@@ -2,24 +2,32 @@
 //! window") on one page, still, so that it can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --drawer | --menu] [--light]
+//! cargo run -p gpui-design-system --example components [-- --dialog | --confirm | --question[=<pictures>] | --drawer | --menu] [--bar] [--light]
 //! ```
 //!
-//! `--dialog` opens a form dialog, `--confirm` a confirmation, `--drawer` a detail drawer,
-//! `--menu` a list row's "⋯" menu, `--light` draws the light palette. Two toasts are said when the window opens: a failure, which
-//! stays, and a success, which leaves after four seconds.
+//! `--dialog` opens a form dialog, `--confirm` a confirmation, `--question` a question with several
+//! ways out about none, 1, 2, 5 or 20 pictures, `--drawer` a detail drawer, `--menu` a list row's
+//! "⋯" menu, `--light` draws the light palette. `--bar` puts a bar of controls along the bottom and
+//! the right of the window, which the toasts keep off. Two toasts are said when the window opens, but
+//! over a question: a failure, which stays, and a success, which leaves after four seconds.
 
+mod shot;
+
+use std::sync::Arc;
+
+use gpui_design_system::toast::keep_off;
 use gpui_design_system::{
     Badge, Block, Button, Card, CheckState, Checkbox, Confirm, Drawer, EmptyLine, Field,
     FilterChip, FilterChips, FontRole, Icon, Icons, ListCard, ListRow, Menu, Modal, PageHeader,
-    RadioChoices, SearchField, Section, Segmented, Select, SelectOption, Subpage, Switch, Toast,
-    ToastStack, Tone, Type, follow_theme, icon, palette, space, text_input, toast,
+    Question, QuestionPicture, RadioChoices, SearchField, Section, Segmented, Select, SelectOption,
+    Subpage, Switch, Toast, ToastStack, Tone, Type, follow_theme, icon, palette, space, text_input,
+    toast,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, TaskExt as _, Window, WindowBounds,
-    WindowOptions, div, px, size,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FontWeight, Image, ImageFormat,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, TaskExt as _,
+    Window, WindowBounds, WindowOptions, div, px, size,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +35,7 @@ enum Shown {
     Page,
     Dialog,
     Confirm,
+    Question(usize),
     Drawer,
     Menu,
 }
@@ -34,14 +43,23 @@ enum Shown {
 fn main() {
     let mut shown = Shown::Page;
     let mut light = false;
+    let mut bar = false;
     for arg in std::env::args().skip(1) {
         shown = match arg.as_str() {
             "--light" => {
                 light = true;
                 shown
             }
+            "--bar" => {
+                bar = true;
+                shown
+            }
             "--dialog" => Shown::Dialog,
             "--confirm" => Shown::Confirm,
+            "--question" => Shown::Question(0),
+            asks if asks.starts_with("--question=") => {
+                Shown::Question(asks["--question=".len()..].parse().unwrap())
+            }
             "--drawer" => Shown::Drawer,
             "--menu" => Shown::Menu,
             other => panic!("unknown argument {other}"),
@@ -64,7 +82,8 @@ fn main() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| Components::new(shown, window, cx))
+            shot::prepare(window, cx);
+            cx.new(|cx| Components::new(shown, bar, window, cx))
         })
         .detach_and_log_err(cx);
     });
@@ -72,6 +91,8 @@ fn main() {
 
 struct Components {
     shown: Shown,
+    /// Whether bars of controls are along the bottom and the right.
+    bar: bool,
     toasts: Entity<ToastStack>,
     header_menu: Entity<Menu>,
     row_menus: Vec<Entity<Menu>>,
@@ -90,6 +111,64 @@ struct Components {
     drawer: Entity<Drawer>,
     feature: Option<SharedString>,
     feature_page: Option<Entity<FeaturePage>>,
+}
+
+/// A sun over a hill, in a hue and a ratio of its own.
+fn photograph(n: usize) -> Arc<Image> {
+    let hue = n * 47 % 360;
+    let (width, height) = [(640, 480), (300, 450), (800, 300)][n % 3];
+    let (x, y, hill) = (width / 3, height / 3, height * 2 / 3);
+    let drawing = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+<rect width="{width}" height="{height}" fill="hsl({hue}, 50%, 74%)"/>
+<circle cx="{x}" cy="{y}" r="44" fill="hsl({hue}, 80%, 92%)"/>
+<path d="M0 {hill} Q{x} {y} {width} {hill} V{height} H0 Z" fill="hsl({hue}, 40%, 40%)"/>
+</svg>"#
+    );
+    Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into_bytes()))
+}
+
+/// A question about `count` pictures: with none and with 5, another way out beside the danger; a
+/// name to give to one of 2 and of 5, which is refused, and to all 20 together.
+fn question(count: usize) -> Question {
+    const NAMES: [&str; 4] = [
+        "The sea at dusk",
+        "A very long name of a photograph taken by the sea_08",
+        "Hills",
+        "Harbour, before the rain",
+    ];
+    let asked = match count {
+        2 => Some(0),
+        5 => Some(2),
+        _ => None,
+    };
+    let question = Question::new("album-close", "Close the album Summer?")
+        .pictures((0..count).map(|n| {
+            let name = NAMES[n % NAMES.len()];
+            let picture = QuestionPicture::new(n.to_string(), name, photograph(n));
+            match asked == Some(n) {
+                true => picture.asked(),
+                false => picture,
+            }
+        }))
+        .danger("Throw away", |_, _| {})
+        .on_cancel(|_, _| {});
+    let question = match count {
+        0 | 5 => question.other("copy", "Keep as a new album", |_, _| {}),
+        _ => question,
+    };
+    let sentence = "Its last changes are not kept.";
+    match count {
+        0 | 1 => question.sentence(sentence).action("Keep", |_, _| {}),
+        _ => question.named_action(
+            if count == 5 { "Sea/dusk" } else { "" },
+            |typed, _| {
+                let why = typed.contains('/').then(|| "A name has no slash".into());
+                ("Keep".into(), why)
+            },
+            |_, _, _| Ok(()),
+        ),
+    }
 }
 
 /// The page of a feature of the Subpage tile.
@@ -183,7 +262,7 @@ impl Render for RunDetail {
 }
 
 impl Components {
-    fn new(shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(shown: Shown, bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let toasts = cx.new(ToastStack::new);
         let header_menu = cx.new(|cx| {
             Menu::new("page-more", "More", cx)
@@ -232,7 +311,11 @@ impl Components {
                 menu.update(cx, |m, cx| m.open(window, cx));
             });
         }
-        cx.defer_in(window, |_, _, cx| {
+        cx.defer_in(window, move |_, _, cx| {
+            // In a small window they would cover the question.
+            if matches!(shown, Shown::Question(_)) {
+                return;
+            }
             toast(
                 Toast::failure("The folder was not removed")
                     .detail("4 files are not committed in atlas."),
@@ -246,6 +329,7 @@ impl Components {
         });
         Self {
             shown,
+            bar,
             toasts,
             header_menu,
             row_menus,
@@ -857,11 +941,39 @@ impl Render for Components {
                     .on_cancel(|_, _| {})
                     .into_any_element(),
             ),
+            Shown::Question(count) => Some(question(count).into_any_element()),
             _ => None,
         };
         let controls = self.controls(cx);
         let review = self.review(cx);
         let subpage = self.subpage(cx);
+        let taken = px(56.);
+        if self.bar {
+            keep_off(taken, taken, cx);
+        }
+        let bars = self.bar.then(|| {
+            let bar = div().absolute().bg(p.side).border_color(p.line);
+            let bottom = bar
+                .left_0()
+                .right(taken)
+                .bottom_0()
+                .h(taken)
+                .border_t_1()
+                .flex()
+                .items_center()
+                .px(px(16.))
+                .child("A bar of controls");
+            let right = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(taken)
+                .bg(p.side)
+                .border_l_1()
+                .border_color(p.line);
+            [bottom, right]
+        });
         div()
             .size_full()
             .relative()
@@ -884,6 +996,7 @@ impl Render for Components {
                     .child(controls)
                     .child(review),
             )
+            .children(bars.into_iter().flatten())
             .child(self.drawer.clone())
             .children(overlay)
             .child(self.toasts.clone())

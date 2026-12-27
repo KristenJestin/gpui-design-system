@@ -21,6 +21,7 @@ use NumberChange::{Changing, Done};
 struct Host {
     value: f64,
     disabled: bool,
+    gone: bool,
     told: Vec<NumberChange>,
     scroll: ScrollHandle,
     other: FocusHandle,
@@ -52,7 +53,7 @@ impl Render for Host {
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .child(div().track_focus(&self.other).h(px(20.)))
-                .child(div().w(px(200.)).child(field))
+                .child(div().w(px(200.)).children((!self.gone).then_some(field)))
                 .child(div().h(px(600.)))
                 .test_support(),
         )
@@ -64,6 +65,7 @@ fn host(value: f64, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestCo
     let (view, cx) = cx.add_window_view(move |_, cx| Host {
         value,
         disabled: false,
+        gone: false,
         told: Vec::new(),
         scroll: ScrollHandle::new(),
         other: cx.focus_handle(),
@@ -181,6 +183,23 @@ fn a_held_button_repeats_and_is_done_on_release(cx: &mut TestAppContext) {
     forget(&view, cx);
     advance(cx, Duration::from_millis(600));
     assert_eq!(told(&view, cx), [], "nothing after the release");
+}
+
+#[gpui_kit::test]
+fn a_field_that_goes_while_held_says_where_it_ended(cx: &mut TestAppContext) {
+    let (view, cx) = host(50., cx);
+    let at = middle("delay-increase", cx);
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.update(|_, cx| {
+        view.update(cx, |host, cx| {
+            host.gone = true;
+            cx.notify();
+        })
+    });
+    frame(cx);
+    frame(cx);
+    assert_eq!(told(&view, cx), [Changing(55.), Done(55.)]);
 }
 
 #[gpui_kit::test]

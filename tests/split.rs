@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{Split, SplitChange, SplitPane, seen};
 use gpui_kit::base::Root;
@@ -23,6 +23,7 @@ struct Host {
     max: Pixels,
     usual: Option<Pixels>,
     sized: SplitPane,
+    gone: bool,
     told: Vec<SplitChange>,
     /// Each time the pointer came over what is in the other pane, or left it.
     hovered: Vec<bool>,
@@ -59,7 +60,7 @@ impl Render for Host {
         if let Some(usual) = self.usual {
             split = split.usual(usual);
         }
-        div().size_full().child(split)
+        div().size_full().children((!self.gone).then_some(split))
     }
 }
 
@@ -73,6 +74,7 @@ fn host_of(sized: SplitPane, cx: &mut TestAppContext) -> (Entity<Host>, &mut Vis
             max: px(500.),
             usual: Some(px(280.)),
             sized,
+            gone: false,
             told: Vec::new(),
             hovered: Vec::new(),
         });
@@ -168,6 +170,29 @@ fn a_drag_says_the_size_as_it_goes_and_once_when_released(cx: &mut TestAppContex
     up(at + by(-20.), cx);
     assert_eq!(told(&view, cx), [Changing(px(280.)), Done(px(280.))]);
     assert_eq!(width(cx), px(280.));
+}
+
+#[gpui_kit::test]
+fn a_press_and_a_release_in_the_same_update_end_the_gesture(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx);
+    let at = on_line(0., cx);
+    flick(at, at + by(40.), cx);
+    assert_eq!(told(&view, cx), [Changing(px(340.)), Done(px(340.))]);
+    frame(cx);
+    assert!(cx.update(|window, _| window.try_find("split-sheet").is_none()));
+    cx.simulate_mouse_move(at, None, Default::default());
+    assert_eq!(told(&view, cx), [], "done once");
+}
+
+#[gpui_kit::test]
+fn a_split_that_goes_while_held_says_where_it_ended(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx);
+    let at = on_line(0., cx);
+    down(at, cx);
+    drag_on(at + by(40.), cx);
+    set(&view, cx, |host| host.gone = true);
+    frame(cx);
+    assert_eq!(told(&view, cx), [Changing(px(340.)), Done(px(340.))]);
 }
 
 #[gpui_kit::test]

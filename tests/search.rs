@@ -8,7 +8,7 @@ mod common;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, MODAL};
-use gpui_design_system::{ListRow, Modal, forget_overlays, keys_held, pressable};
+use gpui_design_system::{ListRow, Modal, keys_held, pressable};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement, Render,
@@ -26,8 +26,6 @@ struct Search {
 
 impl Render for Search {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // As the window's root does: the overlays drawn open say so again in each frame.
-        forget_overlays(cx);
         let this = cx.entity().downgrade();
         let rows = (0..3).map(|at| {
             let (click, mark) = (this.clone(), this.clone());
