@@ -249,8 +249,8 @@ impl Leaf {
             }
         }
         // Marks that end, or start, together keep the same blank: it goes out of all of them.
-        let (mut first, mut last): (Option<(usize, String)>, Option<(usize, String)>) =
-            (None, None);
+        let mut first: Option<(usize, String)> = None;
+        let mut last: Option<(usize, String)> = None;
         for inline in &self.inlines {
             let drawn = &inline.drawn;
             if drawn.is_empty() {
