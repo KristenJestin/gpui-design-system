@@ -833,7 +833,7 @@ fn width(text: &str) -> usize {
 fn inside(source: &str, line: &Line) -> usize {
     let start = line_start(source, line.source.start);
     if line.kind != PassageKind::Item {
-        return width(&source[start..line.source.start]);
+        return width(&container(source, line));
     }
     let own = &source[line.source.start..];
     let mark = own.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -1503,24 +1503,6 @@ impl Text {
                     self.mended = Some(mend);
                 }
                 return;
-            }
-        }
-        #[cfg(test)]
-        if seen.before.source.contains("\t\tcode") {
-            println!(
-                "REFUSED {act:?} {levels:?} {:?} -> {:?}\n WAS {:?}\n NOW {:?}",
-                seen.before.source, self.source, seen.was.lines, self.lines
-            );
-            for mend in MENDS {
-                let mut text = self.clone();
-                if text.mend(mend, &seen) {
-                    println!(
-                        " {mend:?} {:?} {:?} {:?}",
-                        text.source,
-                        text.strays(&seen),
-                        text.lines
-                    );
-                }
             }
         }
         let Before {
@@ -2289,9 +2271,15 @@ impl Text {
             true => Levels::All,
             false => Levels::NotUnder,
         };
+        // One at whose edge the selection ends, and that is not joined, is not edited.
+        let (one, other) = (&self.lines[from.line], &self.lines[to.line]);
+        let last = match (to.leaf, to.at) {
+            (0, 0) if from.line < to.line && !(one.joins() && other.joins()) => to.line - 1,
+            _ => to.line,
+        };
         let copied = self.copied();
         let before = (self.source.clone(), self.caret.max(self.anchor));
-        self.keeping(from.line..=to.line, levels, Act::Takes, |text| {
+        self.keeping(from.line..=last, levels, Act::Takes, |text| {
             text.take_out(from, to)
         });
         let after = (self.source.clone(), self.caret);
