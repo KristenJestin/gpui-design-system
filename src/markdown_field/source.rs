@@ -318,6 +318,8 @@ struct Reader<'a> {
     leaf: Leaf,
     style: Style,
     mono: Option<&'a Mono>,
+    /// How many blanks its first letters start with, which are of what holds it.
+    skip: usize,
 }
 
 fn span(node: &Node) -> Range<usize> {
@@ -370,8 +372,9 @@ impl<'a> Reader<'a> {
     /// Letters the parser read from `at`: each beside what it was read from.
     fn text(&mut self, value: &str, at: Range<usize>) {
         let source = self.source;
-        let mut i = at.start;
-        let mut left = value;
+        let skip = std::mem::take(&mut self.skip);
+        let mut i = at.start + skip;
+        let mut left = &value[skip..];
         while let Some(letter) = left.chars().next() {
             let rest = &source[i.min(at.end)..at.end];
             let Some(written) = rest.chars().next() else {
@@ -504,11 +507,18 @@ struct Lines<'a> {
 
 impl Lines<'_> {
     fn leaf(&self, nodes: &[Node], start: usize) -> Leaf {
+        let blank = |text: &str| text.len() - text.trim_start_matches([' ', '\t']).len();
+        let skip = match nodes.first() {
+            Some(Node::Text(text)) => blank(&text.value).min(blank(&self.source[start..])),
+            _ => 0,
+        };
+        let start = start + skip;
         let mut reader = Reader {
             source: self.source,
             leaf: Leaf::empty(start),
             style: Style::default(),
             mono: self.mono,
+            skip,
         };
         reader.nodes(nodes);
         let end = nodes.last().map_or(start, |last| span(last).end);
@@ -1063,15 +1073,9 @@ impl Seen {
         self.real(self.edited.end() + 1..self.was.lines.len())
     }
 
-    /// How many of those after it are under what is edited.
-    fn under(&self) -> usize {
-        let highest = self.own().iter().map(|line| line.level).min();
-        let under = |line: &&&Line| match self.levels {
-            Levels::All => false,
-            Levels::NotUnder => highest.is_some_and(|highest| line.level > highest),
-            Levels::Before => true,
-        };
-        self.last().iter().take_while(under).count()
+    fn highest(&self) -> usize {
+        let levels = self.own().into_iter().map(|line| line.level);
+        levels.min().unwrap_or(usize::MAX)
     }
 
     /// The byte of `text` that the byte `at` of the text before is, when it is after the act.
@@ -1488,6 +1492,16 @@ impl Text {
             }
             return;
         }
+        #[cfg(test)]
+        if (seen.own().iter()).any(|line| matches!(line.kind, PassageKind::Row { .. })) {
+            let (strays, own) = (self.strays(&seen), self.own_holds(&seen));
+            println!(
+                "ROW {act:?} {:?} -> {:?}: {strays:?} {own} {:?}",
+                seen.before.source,
+                self.source,
+                self.real()
+            );
+        }
         for mend in MENDS {
             let mut text = self.clone();
             if text.mend(mend, &seen) && text.holds(&seen) {
@@ -1524,7 +1538,7 @@ impl Text {
     }
 
     fn holds(&self, seen: &Seen) -> bool {
-        self.strays(seen) == (false, false) && self.own_holds(seen)
+        self.strays(seen) == (false, None) && self.own_holds(seen)
     }
 
     /// Whether what was typed made other passages of those it is in, and was not noted yet.
@@ -1537,8 +1551,8 @@ impl Text {
         !noted && (own.len() != new.len() || !own.iter().zip(new).all(same))
     }
 
-    /// Whether a passage before what was edited reads otherwise, and one after it.
-    fn strays(&self, seen: &Seen) -> (bool, bool) {
+    /// Whether a passage before what was edited reads otherwise, and the last after it that does.
+    fn strays(&self, seen: &Seen) -> (bool, Option<usize>) {
         let (first, last, now) = (seen.first(), seen.last(), self.real());
         let room = now.len() >= first.len() + last.len();
         // What a definition says is said by the links of the others.
@@ -1560,12 +1574,20 @@ impl Text {
         let words = !(seen.own().iter()).any(|line| defines(line, &seen.before.source))
             && !new.iter().any(|line| defines(line, &self.source));
         let before = (first.iter().zip(&now)).all(|(old, new)| old.reads_as(new, true, words));
-        let held = if free { 0 } else { last.len() - seen.under() };
-        let after = (last.iter().rev().zip(now.iter().rev()).enumerate())
-            .all(|(n, (old, new))| old.reads_as(new, n < held, words));
+        let ends = now.iter().skip(now.len().saturating_sub(last.len()));
+        let highest = seen.highest();
+        let under = |(old, new): &(&&Line, &&Line)| match seen.levels {
+            Levels::All => free,
+            Levels::NotUnder => free || old.level.max(new.level) > highest,
+            Levels::Before => true,
+        };
+        let under = last.iter().zip(ends).take_while(under).count();
+        let mut pairs = (last.iter().enumerate().rev()).zip(now.iter().rev());
+        let after = pairs.find(|((n, old), new)| !old.reads_as(new, *n >= under, words));
+        let after = after.map(|((n, _), _)| n);
         match room {
-            false if before && after => (true, true),
-            _ => (!before, !after),
+            false if before && after.is_none() => (true, (!last.is_empty()).then_some(0)),
+            _ => (!before, after),
         }
     }
 
@@ -1581,10 +1603,11 @@ impl Text {
         let source = &seen.before.source;
         if let [old] = own.as_slice()
             && old.fenced(source)
-            && closing(source, old).is_some()
         {
             let end = seen.now(old.source.end, self);
-            return matches!(new, [new] if new.kind == old.kind && Some(new.source.end) == end);
+            let open = closing(source, old).is_none();
+            return matches!(new, [new] if new.kind == old.kind
+                && (open && closing(&self.source, new).is_none() || Some(new.source.end) == end));
         }
         let raw = |line: &&Line| matches!(line.kind, PassageKind::Raw | PassageKind::Code);
         if seen.act == Act::Enters
@@ -1691,11 +1714,13 @@ impl Text {
         let [line] = own.as_slice() else {
             return false;
         };
-        let Some(close) = closing(source, line).filter(|_| line.fenced(source)) else {
+        if !line.fenced(source) {
             return false;
-        };
+        }
+        let close = closing(source, line);
         let open = line.source.start;
-        let Some(end) = seen.now(close.start, self) else {
+        let end = close.as_ref().map_or(line.source.end, |close| close.start);
+        let Some(end) = seen.now(end, self) else {
             return false;
         };
         let Some(written) = self.source.get(open..end) else {
@@ -1705,11 +1730,14 @@ impl Text {
         let own = run(written, mark);
         let code = written.split_once('\n').map_or("", |(_, code)| code);
         let longest = code.lines().map(|line| line.matches(mark).count()).max();
-        let long = own.max(longest.unwrap_or(0) + 1).max(close.len());
+        let has = close.map_or(0, |close| close.len());
+        let long = own.max(longest.unwrap_or(0) + 1).max(has);
         let more = |has: usize| mark.to_string().repeat(long - has);
-        self.add(end, &more(close.len()), false);
+        if has > 0 {
+            self.add(end, &more(has), false);
+        }
         self.add(open, &more(own), true);
-        long > own.min(close.len())
+        long > own || has > 0 && long > has
     }
 
     /// Puts a bar at the ends of the rows that were edited, where they have none.
@@ -1737,6 +1765,11 @@ impl Text {
                 puts.push((at + there, " |", false));
             }
             start = end + 1;
+            if line.kind == (PassageKind::Row { head: true }) {
+                // Past the line under the head.
+                let rest = self.source.get(start..).unwrap_or_default();
+                start += rest.find('\n').map_or(rest.len(), |end| end + 1);
+            }
         }
         for (at, bar, push) in puts.iter().rev() {
             self.add(*at, bar, *push);
@@ -1752,7 +1785,7 @@ impl Text {
         let start = |line: &Line| line_start(source, line.source.start);
         let own = &seen.was.lines[*seen.edited.start()];
         let mut parted = false;
-        if after && let Some(next) = seen.last().first() {
+        if let Some(next) = after.and_then(|after| seen.last().get(after).copied()) {
             let at = seen.now(start(next), self).filter(|at| *at > start(own));
             if let Some(at) = at.filter(|at| self.source.is_char_boundary(*at)) {
                 self.add(at, &blank(next), false);
@@ -1774,11 +1807,21 @@ impl Text {
         let (Some(first), Some(item)) = (own.first(), own.last()) else {
             return false;
         };
-        let under = seen.under().min(last.len());
-        let Some(end) = last[..under].iter().map(|line| line.source.end).max() else {
+        // An item left with no word holds nothing after a blank line.
+        let spot = self.spot(self.caret);
+        let left = self.lines.get(spot.line).is_some_and(|line| {
+            line.kind == PassageKind::Item && line.leaves[0].text.trim().is_empty()
+        });
+        let left = left && item.kind == PassageKind::Item && seen.act == Act::Takes;
+        if seen.levels == Levels::All && !left {
+            return false;
+        }
+        let under = last.iter().take_while(|line| line.level > seen.highest());
+        let Some(end) = under.map(|line| line.source.end).max() else {
             return false;
         };
         let to = match own.len() {
+            _ if left => width(&container(source, first)),
             1 => width(&self.source[line_start(&self.source, self.caret)..self.caret]),
             _ => inside(source, first),
         };
@@ -1873,6 +1916,7 @@ impl Text {
                 self.source.replace_range(start..caret, &words);
                 (self.caret, self.landed) = (start + words.len(), words.len());
             }
+            Mend::LastLetter if act == Act::Takes => return false,
             Mend::LastLetter => {
                 let start = line_start(&self.source, caret);
                 let sign = |c: char| c.is_ascii_punctuation();
@@ -1906,7 +1950,9 @@ impl Text {
         let from = from.unwrap_or(0);
         for (line, held) in self.lines.iter().enumerate().skip(from) {
             for (n, leaf) in held.leaves.iter().enumerate() {
-                if at < leaf.source.start && near.is_some() {
+                // Before its first letter, in its mark or its fence, is in it.
+                let past = n > 0 || at < held.source.start;
+                if at < leaf.source.start && past && near.is_some() {
                     return near.unwrap_or_default();
                 }
                 let found = Spot {
@@ -2292,7 +2338,10 @@ impl Text {
             (self.caret, self.anchor) = (caret, caret);
             return self.draw();
         }
-        let start = self.code_lead(from.line);
+        let start = match a.text.is_empty() {
+            true => String::new(),
+            false => self.code_lead(from.line),
+        };
         if let Some((at, tail)) = tail {
             self.source.insert_str(at, &tail);
             self.became(at..at, tail.len() as isize);
@@ -2508,8 +2557,8 @@ impl Text {
             true => words.trim_matches(held) == "\n",
             false => words.trim().is_empty() && goes_on,
         };
-        let before = unseen.then(|| self.before_it());
         let blank = self.mark_blank(&self.lines[spot.line]);
+        let before = (unseen || !blank.is_empty()).then(|| self.before_it());
         self.replace(
             from..at,
             &format!("{blank}{words}"),
@@ -3056,7 +3105,7 @@ impl Text {
             at: 0,
         };
         self.take_out(from, to);
-        if self.empty.is_none() {
+        if self.empty.is_none() && at > 0 {
             (self.caret, self.anchor) = (end, end);
             self.draw();
         }
@@ -3379,9 +3428,11 @@ mod tests {
         for (old, (_, new)) in first.iter().zip(&now) {
             look(old, new, true);
         }
-        let under = last
-            .iter()
-            .take_while(|line| moved && highest.is_some_and(|highest| line.level > highest))
+        let ends = now[now.len() - last.len()..].iter().map(|(_, line)| line);
+        let under = (last.iter().zip(ends))
+            .take_while(|(old, new)| {
+                moved && highest.is_some_and(|highest| old.level.max(new.level) > highest)
+            })
             .count();
         for (n, (old, (_, new))) in last.iter().zip(&now[now.len() - last.len()..]).enumerate() {
             look(old, new, !free && n >= under);
@@ -3506,9 +3557,17 @@ mod tests {
             "{what} at {} of {was:?} made {now:?} ({:?})",
             before.caret, after.mended
         );
-        if after.mended.is_some() {
+        let kind = before.lines[before.spot(before.caret).line].kind;
+        let raw = kind == PassageKind::Raw && was == now;
+        if raw {
+            // The end of a comment holds all that is after it out of it.
+            return;
+        }
+        // A line of code left with no letter has no blank either.
+        let line = kind == PassageKind::Code && !now.starts_with(&was[..reach.at.start]);
+        if after.mended.is_some() || line {
             // Its blanks, the marks of its line, or a bar, were changed too.
-            let bare = |text: &str| solid(text).replace(['>', '|', '\\'], "");
+            let bare = |text: &str| solid(text).replace(['>', '|', '\\', '`', '~'], "");
             let start = bare(&was[..reach.at.start]);
             let end = bare(&was[reach.at.end..]);
             let all = bare(now);
@@ -3534,6 +3593,8 @@ mod tests {
                     let code = |text: &str| text.replace(held, "");
                     assert_eq!(code(middle), code(exactly), "{said}");
                 }
+                // One that had no blank after its mark has it now.
+                PassageKind::Item => assert_eq!(middle.trim(), exactly.trim(), "{said}"),
                 _ => assert_eq!(middle, exactly, "{said}"),
             }
         }
@@ -3716,6 +3777,7 @@ mod tests {
         whole(text);
         if text.source == before.source {
             let letter = matches!(typed, Typed::Words("x" | "y" | "z"));
+            let letter = letter && before.lines[spot.line].kind != PassageKind::Raw;
             assert!(
                 !letter,
                 "{typed:?} refused at {} of {:?}",
