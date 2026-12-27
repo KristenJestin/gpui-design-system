@@ -2217,7 +2217,111 @@ mod tests {
         "One\n\n> The end",
         "One\n\n---\n\nT",
         "One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\n- a\n- b\n\nSeven\n\nEight\n\nNine\n\nTen\n",
+        "```\r\nlet a = 1;\r\nlet b = 2;\r\n```\r\n\r\nAfter\r\n",
+        "- a\r\n- b\r\n  - c\r\n- d\r\n\r\nT\r\n=\r\n",
+        "- ```\n\tone\n\t  two\n  ```\n\nAfter\n",
+        "> ```\n>\tone\n> two\n> ```\n\nAfter\n",
+        "Intro:\n- a\n- b\n\nNext\n",
+        "Intro:\n1. a\n2. b\n",
+        "- Intro\n  - a\n  - b\n- c\n",
+        "> Intro\n> * a\n> * b\n",
+        "- ```\n  code\n  ```\n- # T\n- b\n",
+        "- a\n    - b\n    - c\n- d\n",
+        "- a\n\t- b\n\n\t  more\n",
+        "> a  \n> b\\\n> c\n> **d** e\n\nAfter\n",
+        "***a b*** and **_c d_** e\n",
+        "a[](u)b and [](u)\n\nAfter\n",
+        "a | b\n--|--\nc | d\ne | f\n\nAfter\n",
+        "---\ntitle: a\n---\n\nT\n\nNext\n",
+        "Title\n=====\n\nT\n\nNext\n",
+        "### a ###\n\nT\n",
+        "> a\n> \\> b\n",
+        "a&#10;b c\nd\n",
+        "```\na\n    ```  \n",
+        "One\n\n```\n``x`\nb\n```\n\nNext\n",
+        "One\n\n```\n```\n\n> ```\n> ```\n\nNext\n",
+        "<!-- one\n\ntwo -->\nNext\n",
     ];
+
+    /// What is typed that is Markdown, a letter after another.
+    const TYPED: &[&str] = &[
+        "```", "~~~sh", "- a", "# a", "> a", "**a**", "1. a", "<!-- a", "|a", "`a`", "=", "---",
+    ];
+
+    /// What comes from outside, at once.
+    const PASTED: &[&str] = &[
+        "```\ncode",
+        "```\ncode\n```",
+        "# a\n\n- b\n- c",
+        "a\n\nb",
+        "<!-- a",
+        "| a | b |\n|---|---|\n| c | d |",
+        "    a\n\tb",
+        "a\r\n\r\n> b",
+    ];
+
+    /// The passages that are, without the line made for the caret, and the place of each.
+    fn real(text: &Text) -> Vec<(usize, &Line)> {
+        let lines = text.lines.iter().enumerate();
+        lines.filter(|(at, _)| Some(*at) != text.empty).collect()
+    }
+
+    /// Every passage but the `edited` ones still reads as it did. What was under one that is
+    /// `moved` (its mark went, it was joined to another) may be under another; what a definition
+    /// says is said by its links.
+    fn others(
+        before: &Text,
+        after: &Text,
+        edited: std::ops::RangeInclusive<usize>,
+        moved: bool,
+        what: &str,
+    ) {
+        let (was, now) = (real(before), real(after));
+        let first: Vec<&Line> = (was.iter().filter(|(at, _)| at < edited.start()))
+            .map(|(_, line)| *line)
+            .collect();
+        let last: Vec<&Line> = (was.iter().filter(|(at, _)| at > edited.end()))
+            .map(|(_, line)| *line)
+            .collect();
+        let said = format!(
+            "{what} at {} of {:?} made {:?}",
+            before.caret, before.source, after.source
+        );
+        assert!(now.len() >= first.len() + last.len(), "one went, {said}");
+        let own = was.iter().filter(|(at, _)| edited.contains(at));
+        let own: Vec<&Line> = own.map(|(_, line)| *line).collect();
+        let new = &now[first.len()..now.len() - last.len()];
+        let defines = |line: &Line, text: &Text| {
+            line.kind == PassageKind::Raw && text.source[line.source.clone()].contains("]:")
+        };
+        let defined = own.iter().any(|line| defines(line, before))
+            || new.iter().any(|(_, line)| defines(line, after));
+        let highest = own.iter().map(|line| line.level).min();
+        let look = |old: &Line, new: &Line, level: bool| {
+            let mut old = old.clone();
+            // An item before it came or went.
+            if old.number.is_some() && new.number.is_some() {
+                old.number = new.number;
+            }
+            if !level {
+                old.level = new.level;
+            }
+            if defined {
+                old.leaves = new.leaves.clone();
+            }
+            assert!(old.looks_like(new), "{old:?} became {new:?}, {said}");
+        };
+        for (old, (_, new)) in first.iter().zip(&now) {
+            look(old, new, true);
+        }
+        let under = last
+            .iter()
+            .take_while(|line| moved && highest.is_some_and(|highest| line.level > highest))
+            .count();
+        for (n, (old, (_, new))) in last.iter().zip(&now[now.len() - last.len()..]).enumerate() {
+            look(old, new, n >= under);
+        }
+    }
 
     /// Every place a caret can be at.
     fn places(text: &Text) -> Vec<Spot> {
@@ -2378,11 +2482,28 @@ mod tests {
         } else if !text.has_selection() && spot.at > 0 {
             spots.0.at = leaf.before(spot.at, word);
         }
+        let back = !forth && !text.has_selection() && text.clone().step_back();
         match forth {
             true => text.forward(word),
             false => text.backspace(word),
         }
         whole(text);
+        let (from, to) = (spots.0.min(spots.1).line, spots.0.max(spots.1).line);
+        let own = &before.lines[from];
+        let marked = own.kind == PassageKind::Item
+            || matches!(own.kind, PassageKind::Title(_))
+                && before.source[own.source.start..].starts_with('#');
+        let (edited, moved) = match () {
+            _ if back => (from.saturating_sub(1)..=to, true),
+            _ if spots.0 != spots.1 => (from..=to, from != to),
+            _ if forth => (from..=to + 1, true),
+            _ if marked => (from..=to, true),
+            _ => (from.saturating_sub(1)..=to, true),
+        };
+        others(&before, text, edited, moved, what);
+        if back {
+            return left(text, what);
+        }
         if spots.0 != spots.1 {
             let reach = reach(&before, &before.in_leaves(spots.0, spots.1));
             only_goes(&before, text, &reach, what);
@@ -2419,10 +2540,16 @@ mod tests {
                 text.source.starts_with(&before.source[..at.start]),
                 "{said}"
             );
-            assert!(text.source.ends_with(after), "{said}");
+            // What was under an item that is one no longer may be less indented.
+            let ends = text.source.ends_with(after) || solid(&text.source).ends_with(&solid(after));
+            assert!(ends, "{said}");
             assert!(forth || text.source[at.start..].contains(own), "{said}");
             let (was, now) = (solid(&before.source), solid(&text.source));
-            assert!(are_in(&now, &was), "something new, {said}");
+            let mut letters: Vec<char> = was.chars().collect();
+            for c in now.chars() {
+                let at = letters.iter().position(|other| *other == c);
+                letters.remove(at.unwrap_or_else(|| panic!("something new, {said}")));
+            }
         }
         left(text, what);
     }
@@ -2461,6 +2588,36 @@ mod tests {
             Typed::Enter => text.enter(),
         }
         whole(text);
+        if text.source == before.source {
+            let letter = matches!(typed, Typed::Words("x" | "y" | "z"));
+            assert!(
+                !letter,
+                "{typed:?} refused at {} of {:?}",
+                before.caret, before.source
+            );
+            return left(text, "nothing typed");
+        }
+        let line = &before.lines[spot.line];
+        // Enter in an item with nothing in it takes its mark.
+        let moved = matches!(typed, Typed::Enter) && line.kind == PassageKind::Item && empty;
+        others(
+            &before,
+            text,
+            spot.line..=spot.line,
+            moved,
+            &format!("{typed:?}"),
+        );
+        if let Typed::Words("x" | "y" | "z") = typed {
+            let letters = |text: &str| solid(text).chars().count();
+            assert_eq!(
+                letters(&text.source),
+                letters(&before.source) + 1,
+                "{typed:?} at {} of {:?} made {:?}",
+                before.caret,
+                before.source,
+                text.source
+            );
+        }
         let (was, now) = (before.source.as_bytes(), text.source.as_bytes());
         let same = |(a, b): &(&u8, &u8)| a == b;
         let start = was.iter().zip(now).take_while(same).count();
@@ -2567,8 +2724,12 @@ mod tests {
             Back,
             Forth,
             Put(Typed),
+            /// Another text comes from outside.
+            Outside,
+            /// A letter composed of two.
+            Compose,
         }
-        use Key::{Back, Forth, Put};
+        use Key::{Back, Compose, Forth, Outside, Put};
         let (enter, x) = (Put(Typed::Enter), Put(Typed::Words("x")));
         let chains = [
             [Back, Back, Back],
@@ -2578,6 +2739,11 @@ mod tests {
             [Forth, enter, x],
             [Forth, Back, enter],
             [enter, enter, x],
+            [enter, Outside, x],
+            [Back, Outside, x],
+            [Compose, Outside, Back],
+            [enter, Compose, Back],
+            [Back, Back, Compose],
         ];
         on_each(|source| {
             let untouched = new(source);
@@ -2594,11 +2760,258 @@ mod tests {
                                 }
                                 puts_in(&mut text, *typed);
                             }
+                            Outside => {
+                                let other = format!("Zero\n\n{}", text.settled());
+                                text.set(&other);
+                                whole(&text);
+                                assert_eq!(text.settled(), other);
+                                left(&text, "another text");
+                            }
+                            Compose => {
+                                if text.has_selection() {
+                                    takes_out(&mut text, false, false);
+                                }
+                                for words in ["y", "z"] {
+                                    puts_in(&mut text, Typed::Words(words));
+                                    let caret = text.caret;
+                                    text.select(caret - 1, caret);
+                                }
+                                takes_out(&mut text, false, false);
+                                puts_in(&mut text, Typed::Words("x"));
+                            }
                         }
                     }
                 }
             }
         });
+    }
+
+    /// The start and the end of each leaf, and somewhere in it.
+    fn some_places(text: &Text) -> Vec<Spot> {
+        let some = |spot: &Spot| {
+            let long = text.leaf(*spot).unwrap().text.len();
+            spot.at == 0
+                || spot.at == long
+                || spot.at == text.leaf(*spot).unwrap().nearest(long / 2)
+        };
+        places(text).into_iter().filter(some).collect()
+    }
+
+    #[test]
+    fn whatever_is_typed_the_other_passages_read_as_they_did() {
+        on_each(|source| {
+            let untouched = new(source);
+            for spot in some_places(&untouched) {
+                for (words, first) in
+                    (TYPED.iter()).flat_map(|words| [(words, false), (words, true)])
+                {
+                    let mut text = selected(&untouched, (spot, spot));
+                    if first {
+                        // On a line of its own.
+                        puts_in(&mut text, Typed::Enter);
+                    }
+                    for letter in words.chars() {
+                        let before = text.clone();
+                        let line = text.spot(text.caret).line;
+                        text.insert(&letter.to_string());
+                        whole(&text);
+                        others(&before, &text, line..=line, false, words);
+                    }
+                    left(&text, words);
+                    text.enter();
+                    whole(&text);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn whatever_is_pasted_the_other_passages_read_as_they_did() {
+        on_each(|source| {
+            let untouched = new(source);
+            for spot in some_places(&untouched) {
+                for (words, first) in
+                    (PASTED.iter()).flat_map(|words| [(words, false), (words, true)])
+                {
+                    let mut text = selected(&untouched, (spot, spot));
+                    if first {
+                        puts_in(&mut text, Typed::Enter);
+                    }
+                    let before = text.clone();
+                    let line = text.spot(text.caret).line;
+                    text.paste(&Copied {
+                        words: (*words).to_owned(),
+                        ..Copied::default()
+                    });
+                    whole(&text);
+                    others(&before, &text, line..=line, false, words);
+                    left(&text, words);
+                }
+            }
+        });
+    }
+
+    /// The text after some keys: `<` is Backspace, `/` Enter.
+    fn keys(source: &str, keys: &str) -> String {
+        let mut text = text(source);
+        for key in keys.chars() {
+            match key {
+                '<' => text.backspace(false),
+                '/' => text.enter(),
+                key => text.insert(&key.to_string()),
+            }
+            whole(&text);
+        }
+        shown(&text)
+    }
+
+    #[test]
+    fn code_whose_lines_end_as_windows_ends_them_loses_a_letter_at_a_time() {
+        assert_eq!(
+            keys("```\r\nlet a = 1;|\r\nlet b = 2;\r\n```\r\n", "<"),
+            "```\r\nlet a = 1|\r\nlet b = 2;\r\n```\r\n"
+        );
+        assert_eq!(drawn("```\r\na\r\nb\r\n```\r\n"), ["a\nb"]);
+        assert_eq!(drawn("One\r\ntwo\r\n"), ["One two"]);
+    }
+
+    #[test]
+    fn code_with_a_tab_its_item_takes_a_part_of_loses_a_letter_at_a_time() {
+        assert_eq!(drawn("- ```\n\tone\n  ```\n")[1], "  one");
+        let made = keys("- ```\n\tone|\n  ```\n", "<");
+        assert_eq!(drawn(&made.replace('|', ""))[1], "  on", "{made:?}");
+    }
+
+    #[test]
+    fn the_first_item_of_a_list_right_under_its_text_leaves_it_as_it_is() {
+        for (source, over) in [
+            ("Intro:\n- a|\n- b\n", "Intro:"),
+            ("Intro:\n* a|\n* b\n", "Intro:"),
+            ("- Intro\n  - a|\n  - b\n", "Intro"),
+        ] {
+            for times in ["<", "<<", "<<<"] {
+                let made = keys(source, times).replace('|', "");
+                let lines = Read::of(&made, None).lines;
+                assert_eq!(lines[0].leaves[0].text, over, "{times} made {made:?}");
+                assert!(!matches!(lines[0].kind, PassageKind::Title(_)), "{made:?}");
+                assert_eq!(lines.last().unwrap().leaves[0].text, "b", "{made:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_joined_to_a_title_stays_over_its_line() {
+        assert_eq!(
+            keys("---\ntitle: a\n---\n\nT|\n\nNext\n", "<<"),
+            "---\ntitle: a|\n---\n\nNext\n"
+        );
+        assert_eq!(keys("Title\n=====\n\nT|\n", "<<"), "Title|\n=====\n");
+        assert_eq!(keys("Title\n=====\n\n|T\n", "<"), "Title|T\n=====\n");
+        assert_eq!(keys("### a ###\n\nT|\n", "<<"), "### a| ###\n");
+    }
+
+    #[test]
+    fn a_block_of_code_is_opened_and_closed_by_typing() {
+        let after = "\n\nNext\n\n```\nlet a;\n```\n";
+        let made = keys(&format!("One|{after}"), "/```sh/a/```x");
+        let made = made.replace('|', "");
+        assert_eq!(
+            drawn(&made),
+            ["One", "a", "x", "Next", "let a;"],
+            "{made:?}"
+        );
+        assert!(made.ends_with(after), "{made:?}");
+        // With nothing after it.
+        let made = keys("One|\n", "/```/a/```x").replace('|', "");
+        assert_eq!(drawn(&made), ["One", "a", "x"], "{made:?}");
+        // The fence goes as it came.
+        let made = keys("One|\n\nNext\n", "/```<<<").replace('|', "");
+        assert_eq!(drawn(&made), ["One", "Next"], "{made:?}");
+    }
+
+    #[test]
+    fn a_fence_too_far_in_to_close_is_a_line_as_another() {
+        for key in [" ", "/", "x"] {
+            let made = keys("```\na\n    ```  |", key).replace('|', "");
+            assert_eq!(drawn(&made).len(), 1, "{made:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_with_no_words_stays_beside_what_goes() {
+        assert_eq!(keys("a|[](u)b\n", "<"), "|[](u)b\n");
+        assert_eq!(
+            after_it("a|[](u)b\n", |text| text.forward(false)),
+            "a|[](u)\n"
+        );
+        assert_eq!(after_it("^a[](u)b|\n", |text| text.insert("x")), "x|\n");
+    }
+
+    #[test]
+    fn what_is_under_an_item_is_what_it_was_once_its_mark_went() {
+        for (source, left) in [
+            ("- |a\n    - b\n    - c\n", vec!["a", "b", "c"]),
+            ("- |a\n\t- b\n", vec!["a", "b"]),
+            ("- |a\r\n- b\r\n", vec!["a", "b"]),
+            ("- |a\n\n  b\n", vec!["a", "b"]),
+        ] {
+            let made = keys(source, "<").replace('|', "");
+            assert_eq!(drawn(&made), left, "{made:?}");
+            let lines = Read::of(&made, None).lines;
+            assert!(
+                lines.iter().all(|line| line.kind != PassageKind::Code),
+                "{made:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_letter_before_what_an_item_starts_with_leaves_it() {
+        for (source, kind) in [
+            ("- ```\n  code\n  ```\n", PassageKind::Code),
+            ("- # T\n", PassageKind::Title(1)),
+            ("-\t# T\n", PassageKind::Title(1)),
+            ("> - # T\n", PassageKind::Title(1)),
+        ] {
+            let mut text = new(source);
+            text.insert("x");
+            whole(&text);
+            assert_eq!(text.lines[0].leaves[0].text, "x", "{:?}", text.source);
+            assert_eq!(text.lines[1].kind, kind, "{:?}", text.source);
+            text.backspace(false);
+            assert_eq!(text.source, source);
+        }
+    }
+
+    #[test]
+    fn a_letter_at_the_start_of_a_line_of_a_quote_is_in_it() {
+        assert_eq!(keys("> a  \n> |b\n", "x"), "> a  \n> x|b\n");
+        assert_eq!(keys("> a\\\n> |b\n", "x"), "> a\\\n> x|b\n");
+        assert_eq!(drawn("> a\n> \\> b\n"), ["a > b"]);
+        let mut text = new("> a\n> \\> b\n");
+        text.select(6, 6);
+        text.forward(false);
+        assert_eq!(text.source, "> a\n>  b\n");
+    }
+
+    #[test]
+    fn another_text_leaves_the_caret_on_its_empty_line() {
+        let mut text = text("One|\n\nTwo\n");
+        text.enter();
+        text.set("Zero\n\nOne\n\nTwo\n");
+        whole(&text);
+        assert_eq!(text.settled(), "Zero\n\nOne\n\nTwo\n");
+        text.insert("x");
+        assert_eq!(text.source, "Zero\n\nOne\n\nx\n\nTwo\n");
+    }
+
+    #[test]
+    fn marks_that_end_together_keep_their_blank_out_of_them_once() {
+        assert_eq!(keys("***a b|***\n", "<"), "***a*** |\n");
+        assert_eq!(
+            after_it("a|&#10;b c\nd\n", |text| text.forward(false)),
+            "a|b c\nd\n"
+        );
     }
 
     #[test]
