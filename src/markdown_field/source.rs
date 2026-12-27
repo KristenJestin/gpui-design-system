@@ -1101,13 +1101,14 @@ enum Mend {
     /// It is in what holds the passage after it, or the one before.
     WithNext,
     WithLast,
+    UnderLast,
     /// What is typed is letters, no mark.
     Letters,
     LastLetter,
     NextLetter,
 }
 
-const MENDS: [Mend; 11] = [
+const MENDS: [Mend; 12] = [
     Mend::Closed,
     Mend::Longer,
     Mend::Bars,
@@ -1116,6 +1117,7 @@ const MENDS: [Mend; 11] = [
     Mend::OutApart,
     Mend::WithNext,
     Mend::WithLast,
+    Mend::UnderLast,
     Mend::Letters,
     Mend::LastLetter,
     Mend::NextLetter,
@@ -1492,16 +1494,6 @@ impl Text {
             }
             return;
         }
-        #[cfg(test)]
-        if (seen.own().iter()).any(|line| matches!(line.kind, PassageKind::Row { .. })) {
-            let (strays, own) = (self.strays(&seen), self.own_holds(&seen));
-            println!(
-                "ROW {act:?} {:?} -> {:?}: {strays:?} {own} {:?}",
-                seen.before.source,
-                self.source,
-                self.real()
-            );
-        }
         for mend in MENDS {
             let mut text = self.clone();
             if text.mend(mend, &seen) && text.holds(&seen) {
@@ -1620,7 +1612,7 @@ impl Text {
         let row = |line: &Line| matches!(line.kind, PassageKind::Row { .. });
         if !own.is_empty() && own.iter().all(|line| row(line)) {
             let same =
-                |(old, new): (&&Line, &&Line)| row(new) && old.leaves.len() == new.leaves.len();
+                |(old, new): (&&Line, &&Line)| row(new) && old.leaves.len() <= new.leaves.len();
             return own.len() == new.len() && own.iter().zip(new).all(same);
         }
         true
@@ -1649,25 +1641,38 @@ impl Text {
                     self.part(seen)
                 }
             }
-            Mend::WithNext | Mend::WithLast if seen.act != Act::Takes => {
+            Mend::WithNext | Mend::WithLast | Mend::UnderLast if seen.act != Act::Takes => {
                 let (first, last) = (seen.first(), seen.last());
                 let beside = match mend {
                     Mend::WithNext => last.first(),
                     _ => first.last(),
                 };
-                let item = (seen.own().first()).is_some_and(|line| line.kind == PassageKind::Item);
-                if item && seen.act == Act::Enters {
+                let item = (seen.own().first()).is_some_and(|line| line.kind == PassageKind::Item)
+                    && seen.act == Act::Enters;
+                if item {
                     step = Some(Step::Line);
                 }
                 beside.is_some_and(|line| {
-                    let lead = container(&seen.before.source, line);
-                    self.hold_as(&lead, item && seen.act == Act::Enters)
-                })
+                    let source = &seen.before.source;
+                    let mut lead = container(source, line);
+                    if mend == Mend::UnderLast {
+                        let more = inside(source, line).saturating_sub(width(&lead));
+                        lead.push_str(&" ".repeat(more));
+                    }
+                    self.hold_as(&lead, item)
+                }) && {
+                    self.reread();
+                    self.strays(seen) == (false, None) || self.part(seen)
+                }
             }
             Mend::Letters | Mend::LastLetter | Mend::NextLetter => {
                 let written =
                     |line: &&Line| matches!(line.kind, PassageKind::Code | PassageKind::Raw);
-                !seen.own().iter().any(written) && self.as_letters(mend, seen.act)
+                let own = seen.own();
+                // Never a mark that was there.
+                let leaf = own.first().and_then(|line| line.leaves.first());
+                let least = leaf.map_or(0, |leaf| leaf.source.start);
+                !own.iter().any(written) && self.as_letters(mend, seen.act, least)
             }
             _ => false,
         };
@@ -1808,11 +1813,13 @@ impl Text {
             return false;
         };
         // An item left with no word holds nothing after a blank line.
-        let spot = self.spot(self.caret);
-        let left = self.lines.get(spot.line).is_some_and(|line| {
-            line.kind == PassageKind::Item && line.leaves[0].text.trim().is_empty()
-        });
-        let left = left && item.kind == PassageKind::Item && seen.act == Act::Takes;
+        let start = line_start(source, first.source.start);
+        let leaf = first.leaves.first();
+        let mark = leaf.map_or("", |leaf| source[start..leaf.source.start].trim_end());
+        let line = self.source[start..].split(['\r', '\n']).next();
+        let left = first.kind == PassageKind::Item
+            && seen.act == Act::Takes
+            && line.is_some_and(|line| line.trim_end() == mark);
         if seen.levels == Levels::All && !left {
             return false;
         }
@@ -1897,7 +1904,7 @@ impl Text {
 
     /// Writes what would be a mark as letters: all that was typed, the last sign before the caret,
     /// or the one after it.
-    fn as_letters(&mut self, mend: Mend, act: Act) -> bool {
+    fn as_letters(&mut self, mend: Mend, act: Act, least: usize) -> bool {
         let caret = self.caret;
         match mend {
             Mend::Letters => {
@@ -1916,13 +1923,15 @@ impl Text {
                 self.source.replace_range(start..caret, &words);
                 (self.caret, self.landed) = (start + words.len(), words.len());
             }
-            Mend::LastLetter if act == Act::Takes => return false,
             Mend::LastLetter => {
                 let start = line_start(&self.source, caret);
                 let sign = |c: char| c.is_ascii_punctuation();
                 let Some(at) = self.source[start..caret].rfind(sign) else {
                     return false;
                 };
+                if start + at < least {
+                    return false;
+                }
                 self.add(start + at, "\\", true);
                 self.landed += usize::from(self.landed > 0 && caret - self.landed <= start + at);
             }
@@ -4260,8 +4269,13 @@ mod tests {
                         mended.push(text.mended);
                         seen.push(text.settled());
                     }
+                    // What was mended may have a longer fence, or a blank line more.
+                    let as_it_was = mended.iter().any(Option::is_some)
+                        && seen
+                            .iter()
+                            .any(|seen| drawn(seen) == drawn(&base.settled()));
                     assert!(
-                        seen.contains(&base.settled()),
+                        as_it_was || seen.contains(&base.settled()),
                         "{typed:?} at {} of {:?}: {seen:?} {mended:?}",
                         base.caret,
                         base.source
