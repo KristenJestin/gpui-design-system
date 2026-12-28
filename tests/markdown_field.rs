@@ -223,6 +223,8 @@ fn what_is_selected_is_said_with_where_it_stands(cx: &mut TestAppContext) {
     frame(cx);
     assert_eq!(said(cx), (None, None));
     assert_eq!(text(&field, cx), NOTE);
+    // The fill under the pointer faded.
+    advance(cx, Duration::from_millis(400));
     assert_eq!(pending_frames(cx), 0);
 }
 
