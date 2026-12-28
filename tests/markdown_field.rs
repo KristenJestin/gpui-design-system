@@ -179,6 +179,71 @@ fn what_is_selected_is_copied_cut_and_replaced(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_is_selected_is_said_with_where_it_stands(cx: &mut TestAppContext) {
+    let (field, _, cx) = field(NOTE, cx);
+    let said = |cx: &mut VisualTestContext| {
+        field.read_with(cx, |field, _| (field.selected(), field.selection_bounds()))
+    };
+    click_after(1, cx);
+    assert_eq!(said(cx), (None, None));
+
+    // Pressed in one passage and let go in another: where it stands is said once it is let go.
+    let (first, last) = (bounds("page-1", cx).unwrap(), bounds("page-3", cx).unwrap());
+    let start = point(first.left() + px(1.), first.center().y);
+    let end = point(last.right() - px(2.), last.center().y);
+    let button = gpui_kit::MouseButton::Left;
+    cx.simulate_mouse_down(start, button, Modifiers::default());
+    cx.simulate_mouse_move(end, button, Modifiers::default());
+    frame(cx);
+    let (words, place) = said(cx);
+    assert!(words.is_some());
+    assert_eq!(place, None, "the pointer still selects");
+    cx.simulate_mouse_up(end, button, Modifiers::default());
+    frame(cx);
+    let (words, place) = said(cx);
+    assert_eq!(
+        words.as_deref(),
+        Some("Two **incidents** closed.\n\n- Sign in\n- Export")
+    );
+    let place = place.unwrap();
+    assert!(place.top() >= first.top() - px(1.) && place.top() < first.bottom());
+    assert!(place.bottom() > last.top() && place.bottom() <= last.bottom() + px(1.));
+
+    // From an item, its mark comes with it.
+    press("ctrl-home", cx);
+    for _ in 0..2 {
+        press("down", cx);
+    }
+    press("home", cx);
+    press("shift-down", cx);
+    press("shift-end", cx);
+    assert_eq!(said(cx).0.as_deref(), Some("- Sign in\n- Export"));
+
+    field.update(cx, |field, cx| field.clear_selection(cx));
+    frame(cx);
+    assert_eq!(said(cx), (None, None));
+    assert_eq!(text(&field, cx), NOTE);
+    // The fill under the pointer faded.
+    advance(cx, Duration::from_millis(400));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn what_is_selected_out_of_sight_stands_nowhere(cx: &mut TestAppContext) {
+    let long: String = (0..200).map(|n| format!("Line {n}.\n\n")).collect();
+    let (field, _, cx) = field(&long, cx);
+    click_after(0, cx);
+    press("shift-home", cx);
+    let place = |cx: &mut VisualTestContext| field.read_with(cx, |f, _| f.selection_bounds());
+    assert!(place(cx).is_some());
+    field.update(cx, |field, cx| field.go_to(150, cx));
+    advance(cx, Duration::from_millis(400));
+    assert_eq!(place(cx), None);
+    let words = field.read_with(cx, |field, _| field.selected());
+    assert_eq!(words.as_deref(), Some("Line 0."));
+}
+
+#[gpui_kit::test]
 fn one_that_is_only_read_takes_nothing(cx: &mut TestAppContext) {
     let (field, told, cx) = field(NOTE, cx);
     field.update(cx, |field, cx| field.set_editable(false, cx));

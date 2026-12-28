@@ -13,6 +13,10 @@
 //! ([`set_lit`](MarkdownField::set_lit)), an element of the application under one
 //! ([`set_under`](MarkdownField::set_under)).
 //!
+//! What the user selected is its own to act on: [`selected`](MarkdownField::selected) gives its
+//! Markdown and [`selection_bounds`](MarkdownField::selection_bounds) where it stands, by which a
+//! [`FloatingAction`](crate::FloatingAction) is placed.
+//!
 //! The caret does not blink: a text at rest asks for no frame.
 
 mod source;
@@ -445,6 +449,58 @@ impl MarkdownField {
     pub fn first_in_sight(&self) -> usize {
         let row = self.list.logical_scroll_top().item_ix;
         self.passage_of(row).unwrap_or(row)
+    }
+
+    /// What is selected, as it is written: its Markdown, or its words where a part of a table or of
+    /// a block of code has none of its own. None when only blanks are, or nothing.
+    pub fn selected(&self) -> Option<String> {
+        if !self.text.has_selection() {
+            return None;
+        }
+        let copied = self.text.copied();
+        let said = match copied.markdown {
+            Some(markdown) => format!("{}{markdown}", copied.mark),
+            None => copied.words,
+        };
+        (!said.trim().is_empty()).then_some(said)
+    }
+
+    /// Where what is selected stands in the window, as far as it is in sight, as the field was
+    /// drawn last. None while the pointer still selects: it is not all of it yet.
+    pub fn selection_bounds(&self) -> Option<Bounds<Pixels>> {
+        if self.selecting || !self.text.has_selection() {
+            return None;
+        }
+        let (from, to) = self.text.ends();
+        let mut found: Option<Bounds<Pixels>> = None;
+        for (spot, end) in self.text.in_leaves(from, to) {
+            let Some(place) = self.place_of(spot) else {
+                continue;
+            };
+            let (start, end) = (place.position(spot.at), place.position(end));
+            // Past its first line, a passage is selected from side to side.
+            let (left, right) = match end.y > start.y {
+                true => (place.bounds().left(), place.bounds().right()),
+                false => (start.x, end.x),
+            };
+            let bounds = Bounds::from_corners(
+                point(left, start.y),
+                point(right, end.y + place.line_height()),
+            );
+            found = Some(found.map_or(bounds, |found| found.union(&bounds)));
+        }
+        let view = self.list.viewport_bounds();
+        let found = found?.intersect(&view);
+        (found.size.height > px(0.)).then_some(found)
+    }
+
+    /// Nothing is selected any more: the caret stays where it is.
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.text.has_selection() {
+            let caret = self.text.caret;
+            self.select(caret, caret, cx);
+            self.reveal = false;
+        }
     }
 
     /// The rows follow the passages after a change: those that look the same stay the ones they
@@ -1455,7 +1511,14 @@ impl Element for Page {
         });
         let field = self.field.downgrade();
         window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
-            field.update(cx, |field, _| field.selecting = false).ok();
+            field
+                .update(cx, |field, cx| {
+                    // What was selected is all of it now.
+                    if std::mem::take(&mut field.selecting) && field.text.has_selection() {
+                        cx.notify();
+                    }
+                })
+                .ok();
         });
         self.list.paint(window, cx);
         let field = self.field.read(cx);
