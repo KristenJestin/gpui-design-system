@@ -729,7 +729,11 @@ impl RenderOnce for Slider {
         .track_focus((!disabled).then_some(focus));
 
         // As wide as the longest thing it is known to say, so that the line does not move.
+        // Next to its ends it has all its decimals, which the ends may be written without.
+        let finest = 10f64.powi(-(scale.decimals as i32));
+        let near = [min + finest, max - finest].map(|value| format(scale.fit(value)));
         let mut texts = vec![format(min), format(max), written];
+        texts.extend(near);
         if let Some(mark) = mark {
             texts.push(format(mark));
         }

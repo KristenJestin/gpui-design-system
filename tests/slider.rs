@@ -22,12 +22,14 @@ use NumberChange::{Changing, Done};
 
 struct Host {
     value: f64,
+    max: f64,
     step: f64,
     mark: Option<f64>,
     mixed: bool,
     disabled: bool,
     gone: bool,
     percent: bool,
+    metres: bool,
     width: f32,
     told: Vec<NumberChange>,
     scroll: ScrollHandle,
@@ -37,7 +39,7 @@ struct Host {
 impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
-        let mut slider = Slider::new("s", "Amount", self.value, 0.0..=100.)
+        let mut slider = Slider::new("s", "Amount", self.value, 0.0..=self.max)
             .step(self.step)
             .disabled(self.disabled)
             .on_change(move |change, _, cx| {
@@ -59,6 +61,16 @@ impl Render for Host {
             slider = slider.written(
                 |value| format!("{value:.0} %"),
                 |text| text.trim_end_matches('%').trim().parse().ok(),
+            );
+        }
+        if self.metres {
+            // Whole centimetres are written without their millimetres.
+            slider = slider.written(
+                |value| match format!("{value:.3}").strip_suffix('0') {
+                    Some(short) => format!("{short} m"),
+                    None => format!("{value:.3} m"),
+                },
+                |text| text.trim_end_matches('m').trim().parse().ok(),
             );
         }
         // A page that scrolls, the slider near its top.
@@ -90,12 +102,14 @@ fn window(value: f64, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTest
     let (_, cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|cx| Host {
             value,
+            max: 100.,
             step: 1.,
             mark: None,
             mixed: false,
             disabled: false,
             gone: false,
             percent: false,
+            metres: false,
             width: 300.,
             told: Vec::new(),
             scroll: ScrollHandle::new(),
@@ -528,6 +542,24 @@ fn with_no_width_it_asks_for_no_frame(cx: &mut TestAppContext) {
     advance(cx, PANEL * 2);
     assert!(bounds("s-track", cx).size.width > px(30.));
     assert!(bounds("s-value", cx).right() <= bounds("s", cx).right());
+}
+
+#[gpui_kit::test]
+fn the_line_keeps_its_length_whatever_the_decimals_written(cx: &mut TestAppContext) {
+    let (view, cx) = host(24., cx);
+    set(&view, cx, |host| {
+        host.max = 24.;
+        host.step = 0.001;
+        host.metres = true;
+    });
+    let line = bounds("s-track", cx);
+    let end = bounds("s-value", cx).right();
+    for value in [23.141, 24., 9.999, 10., 9.999, 0., 0.001, 23.999, 12.5] {
+        set(&view, cx, |host| host.value = value);
+        advance(cx, PANEL * 2);
+        assert_eq!(bounds("s-track", cx), line, "at {value}");
+        assert_eq!(bounds("s-value", cx).right(), end, "at {value}");
+    }
 }
 
 /// An application with one theme, the kit's own colours, in both shades.
