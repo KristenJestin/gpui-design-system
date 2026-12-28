@@ -996,7 +996,9 @@ the Markdown, `set_text(..)` puts another in place with the caret in its passage
 keeps what can be undone, another has nothing to undo), `set_editable(false)`
 leaves it to be read and copied. Around its passages (`.passages()`): `set_marked(..)` draws a line in
 the margin, `set_lit(..)` a fill that fades, `set_under(..)` an element of the application under one,
-which unfolds and folds away; `go_to(passage)` scrolls there. `.mono_links(f)` draws the links whose words `f` takes whole, in
+which unfolds and folds away; `go_to(passage)` scrolls there. What the user selected is said by
+`.selected()`, as its Markdown, and where it stands by `.selection_bounds()`, by which a
+`FloatingAction` is placed; `clear_selection(..)` lets it go. `.mono_links(f)` draws the links whose words `f` takes whole, in
 the fixed-width face. A link opens on a click where it is only read or drawn whole, on Ctrl (Cmd) and
 a click where it is written. A long text builds what is in sight, and
 the caret does not blink: at rest it asks for no frame.
