@@ -538,7 +538,7 @@ fn the_knob_is_where_a_value_that_goes_by_itself_is(cx: &mut TestAppContext) {
     for value in [10., 20., 30.] {
         set(&view, cx, |host| {
             host.driven = true;
-            host.value = value;
+            host.value = f64::from(value);
         });
         let to = at(value, cx).x;
         assert!((knob(cx) - to).abs() <= px(1.), "it lags at {value}");
