@@ -20,8 +20,9 @@
 //! the slider was given.
 //!
 //! A value the hand did not drag (a key, typing, the application's own change) is reached over
-//! [`PANEL`], or at once with reduced motion; a drag is followed at once. Put it in a
-//! [`Field`](crate::Field) for a label that is read on screen.
+//! [`PANEL`], or at once with reduced motion; a drag is followed at once, and so is a value that
+//! goes by itself, which is [`driven`](Slider::driven). Put it in a [`Field`](crate::Field) for a
+//! label that is read on screen.
 
 use std::cell::Cell;
 use std::ops::RangeInclusive;
@@ -83,6 +84,7 @@ pub struct Slider {
     written: Option<(Format, Read)>,
     mixed: Option<SharedString>,
     disabled: bool,
+    driven: bool,
     on_change: Option<OnChange>,
 }
 
@@ -106,6 +108,7 @@ impl Slider {
             written: None,
             mixed: None,
             disabled: false,
+            driven: false,
             on_change: None,
         }
     }
@@ -146,6 +149,13 @@ impl Slider {
     /// Faded, and nothing changes it.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// The value goes by itself, given anew at each frame, as the time of what is played: the knob
+    /// is where the value is, and glides to none of them.
+    pub fn driven(mut self, driven: bool) -> Self {
+        self.driven = driven;
         self
     }
 
@@ -470,6 +480,7 @@ impl RenderOnce for Slider {
         let value = self.value;
         let mark = self.mark;
         let disabled = self.disabled;
+        let driven = self.driven;
         let word = self.mixed;
         let mixed = word.is_some();
         let on_change = self.on_change;
@@ -493,9 +504,9 @@ impl RenderOnce for Slider {
                 s.editing = false;
             }
             let to = share(&scale, value);
-            if moved && s.drag.is_none() && !mixed && !was_mixed {
+            if moved && s.drag.is_none() && !mixed && !was_mixed && !driven {
                 s.at.animate(to, PANEL, now, reduce);
-            } else if s.at.target() != to || reduce || s.drag.is_some() {
+            } else if s.at.target() != to || reduce || s.drag.is_some() || driven {
                 s.at = Motion::settled(to);
             }
             // A gesture that can no longer end by itself: the line was disabled under it, or the

@@ -27,6 +27,7 @@ struct Host {
     mark: Option<f64>,
     mixed: bool,
     disabled: bool,
+    driven: bool,
     gone: bool,
     percent: bool,
     metres: bool,
@@ -42,6 +43,7 @@ impl Render for Host {
         let mut slider = Slider::new("s", "Amount", self.value, 0.0..=self.max)
             .step(self.step)
             .disabled(self.disabled)
+            .driven(self.driven)
             .on_change(move |change, _, cx| {
                 this.update(cx, |host, cx| {
                     host.value = change.value();
@@ -107,6 +109,7 @@ fn window(value: f64, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTest
             mark: None,
             mixed: false,
             disabled: false,
+            driven: false,
             gone: false,
             percent: false,
             metres: false,
@@ -522,6 +525,33 @@ fn the_knob_glides_to_a_key_and_follows_a_drag_at_once(cx: &mut TestAppContext) 
     cx.update(|_, cx| cx.set_reduce_motion(true));
     set(&view, cx, |host| host.value = 100.);
     assert!((knob(cx) - end).abs() <= px(1.), "it jumps");
+}
+
+#[gpui_kit::test]
+fn the_knob_is_where_a_value_that_goes_by_itself_is(cx: &mut TestAppContext) {
+    let (view, cx) = host(0., cx);
+    advance(cx, PANEL);
+    let knob = |cx: &mut VisualTestContext| bounds("s-knob", cx).center().x;
+    // A glide that was going on ends there too.
+    set(&view, cx, |host| host.value = 90.);
+    advance(cx, PANEL / 3);
+    for value in [10., 20., 30.] {
+        set(&view, cx, |host| {
+            host.driven = true;
+            host.value = f64::from(value);
+        });
+        let to = at(value, cx).x;
+        assert!((knob(cx) - to).abs() <= px(1.), "it lags at {value}");
+    }
+    advance(cx, PANEL / 3);
+    assert_eq!(pending_frames(cx), 0, "it asks for no frame of its own");
+
+    // The value goes no more: a change glides again.
+    set(&view, cx, |host| host.driven = false);
+    set(&view, cx, |host| host.value = 100.);
+    advance(cx, PANEL / 3);
+    let end = at(100., cx).x;
+    assert!(at(30., cx).x < knob(cx) && knob(cx) < end, "on its way");
 }
 
 #[gpui_kit::test]
