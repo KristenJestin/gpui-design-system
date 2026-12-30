@@ -12,16 +12,18 @@ use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, PANEL};
 use gpui_design_system::seen::seen;
 use gpui_design_system::{
-    Align, Button, FieldList, FieldListEvent, FolderEvent, FolderPicker, FolderPlace, ListPicker,
-    Popover, Reorderable, Select, SelectOption, SettingRow, TextField, ToggleChips, follow_theme,
+    Align, Button, FieldList, FieldListEvent, FolderEvent, FolderPicker, FolderPlace, FollowFocus,
+    ListPicker, Modal, Popover, Reorderable, Select, SelectOption, SettingRow, TextField,
+    ToggleChips, follow_theme,
 };
 use gpui_kit::base::Root;
 use gpui_kit::base::input::TextareaState;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    IntoElement, ParentElement, Pixels, Render, SharedString, Styled, TestAppContext,
-    VisualTestContext, Window, div, point, px, size,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
 
 /// A long name of invented words, longer than any column of these tests.
@@ -608,7 +610,7 @@ fn a_folder_is_typed_and_what_is_written_is_left_alone(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn a_folder_is_made_where_one_is(cx: &mut TestAppContext) {
-    let (_, asked, cx) = folder(cx);
+    let (picker, asked, cx) = folder(cx);
     let folded = height("f", cx);
     click("f-make", cx);
     advance(cx, PANEL / 3);
@@ -618,6 +620,7 @@ fn a_folder_is_made_where_one_is(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.input("  winter ", cx));
     press("enter", cx);
     assert_eq!(asked.take(), [FolderEvent::Make("winter".into())]);
+    show(&picker, home(), cx);
     advance(cx, PANEL * 2);
     assert_eq!(height("f", cx), folded);
     assert!(!there("f-name", cx));
@@ -749,4 +752,370 @@ fn a_long_name_wraps_beside_its_control_and_over_it_when_there_is_no_room(cx: &m
     let (row, name, control) = find(cx);
     assert!(control.top() >= name.bottom(), "under the words");
     assert!(name.right() <= row.right() && control.right() <= row.right());
+}
+
+// ── What the first reading of these parts found ────────────────────────────────────────────────
+
+#[gpui_kit::test]
+fn a_folder_that_never_answers_does_not_stop_the_picker(cx: &mut TestAppContext) {
+    let (picker, asked, cx) = folder(cx);
+    click("f-folder-0", cx);
+    click("f-folder-1", cx);
+    let last = asked.take().pop();
+    assert_eq!(
+        last,
+        Some(FolderEvent::Open("k-long".into())),
+        "another one can be asked for meanwhile"
+    );
+    press("shift-tab", cx);
+    cx.update(|window, cx| window.input("/m", cx));
+    frame(cx);
+    advance(cx, HOVER * 2);
+    assert_eq!(seen("f-waiting"), Some(0.), "what is written asks anew");
+    asked.take();
+    click("f-folder-0", cx);
+    assert_eq!(asked.take(), [FolderEvent::Open("k-music".into())]);
+    show(&picker, music(), cx);
+    assert_eq!(path(&picker, cx), "~/music");
+}
+
+#[gpui_kit::test]
+fn a_field_that_has_the_caret_and_nothing_written_says_the_folder_shown(cx: &mut TestAppContext) {
+    let (picker, _, cx) = folder(cx);
+    press("tab", cx);
+    show(&picker, music(), cx);
+    assert_eq!(path(&picker, cx), "~/music");
+}
+
+#[gpui_kit::test]
+fn a_new_folder_that_is_refused_keeps_its_name_and_says_why_there(cx: &mut TestAppContext) {
+    let (picker, asked, cx) = folder(cx);
+    click("f-make", cx);
+    cx.update(|window, cx| window.input("winter", cx));
+    press("enter", cx);
+    asked.take();
+    cx.update(|_, cx| picker.update(cx, |picker, cx| picker.refuse("It is there already.", cx)));
+    frame(cx);
+    advance(cx, PANEL * 2);
+    assert!(there("f-name", cx), "it stays open");
+    assert_eq!(label("f-name-field-error", cx), "It is there already.");
+    assert!(!there("f-where-error", cx));
+    cx.update(|window, cx| window.input("2", cx));
+    frame(cx);
+    advance(cx, PANEL * 2);
+    assert!(!there("f-name-field-error", cx), "until it is written in");
+    press("enter", cx);
+    assert_eq!(asked.take(), [FolderEvent::Make("winter2".into())]);
+    show(&picker, music(), cx);
+    advance(cx, PANEL * 2);
+    assert!(!there("f-name", cx), "made, its field folds away");
+}
+
+#[gpui_kit::test]
+fn a_bubble_follows_its_button(cx: &mut TestAppContext) {
+    let over = Rc::new(std::cell::Cell::new(px(0.)));
+    let above = over.clone();
+    let (_, cx) = page(cx, |_, cx| {
+        let help = bubble(cx);
+        Box::new(move |window, _| {
+            div()
+                .w(window.viewport_size().width - px(60.))
+                .pt(above.get())
+                .flex()
+                .justify_end()
+                .child(help.clone())
+                .into_any_element()
+        })
+    });
+    click("ask", cx);
+    advance(cx, PANEL * 2);
+    let held = |cx: &mut VisualTestContext| {
+        let (button, panel) = (bounds("ask", cx).unwrap(), bounds("help-menu", cx).unwrap());
+        let tail = px(seen("help-tail").unwrap());
+        assert!(
+            (tail - button.center().x).abs() < px(1.),
+            "{tail:?} {button:?}"
+        );
+        let gap = match panel.top() > button.top() {
+            true => panel.top() - button.bottom(),
+            false => button.top() - panel.bottom(),
+        };
+        assert!(
+            px(6.) < gap && gap < px(16.),
+            "{gap:?} {button:?} {panel:?}"
+        );
+        panel.top() > button.top()
+    };
+    assert!(held(cx));
+    over.set(px(90.));
+    frame(cx);
+    advance(cx, PANEL);
+    assert!(held(cx), "the page moved it");
+    cx.simulate_resize(size(px(520.), px(800.)));
+    advance(cx, PANEL);
+    assert!(held(cx), "the window did");
+    over.set(px(700.));
+    frame(cx);
+    advance(cx, PANEL);
+    assert!(!held(cx), "with no room below it is above");
+    assert_eq!(pending_frames(cx), 0);
+}
+
+fn bubble(cx: &mut App) -> Entity<Popover> {
+    cx.new(|cx| {
+        Popover::new(
+            "help",
+            |open, toggle, _, _| {
+                Button::secondary("ask", "Help me")
+                    .expanded(open)
+                    .track_focus(toggle.focus())
+                    .on_click(move |_, window, cx| toggle.call(window, cx))
+                    .into_any_element()
+            },
+            |_, _| {
+                div()
+                    .w(px(200.))
+                    .h(px(80.))
+                    .child("In a few words")
+                    .into_any_element()
+            },
+            cx,
+        )
+        .held()
+    })
+}
+
+#[gpui_kit::test]
+fn the_last_option_added_leaves_the_keyboard_in_the_list(cx: &mut TestAppContext) {
+    let (guests, cx) = guests(cx);
+    *guests.borrow_mut() = vec!["ada".into(), "noor".into()];
+    frame(cx);
+    advance(cx, PANEL * 2);
+    for _ in 0..3 {
+        press("tab", cx);
+    }
+    press("enter", cx);
+    advance(cx, ENTER * 2);
+    press("down", cx);
+    press("enter", cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(guests.borrow().len(), 3);
+    assert!(!there("guests-add", cx), "nothing is left to add");
+    press("enter", cx);
+    assert_eq!(*guests.borrow(), ["ada", "noor"], "its cross has the keys");
+}
+
+/// A select of several made by `make`, drawn in a row of its own.
+fn several<'a>(
+    cx: &'a mut TestAppContext,
+    make: fn(Select) -> Select,
+    chosen: &'static [usize],
+) -> (Kept<Vec<usize>>, &'a mut VisualTestContext) {
+    let kept = Rc::new(RefCell::new(chosen.to_vec()));
+    let now = kept.clone();
+    let (_, cx) = page(cx, |_, _| {
+        Box::new(move |_, _| {
+            let told = now.clone();
+            let options = [
+                ("all", "Harbour"),
+                ("add", "Garden"),
+                ("menu", "Portraits of those who came to the lake"),
+            ]
+            .map(|(key, name)| SelectOption::new(key, name));
+            let select = Select::several("s", "Every album", options, now.borrow().clone());
+            let select = make(select).on_change(move |next, window, _| {
+                *told.borrow_mut() = next;
+                window.refresh();
+            });
+            div().flex().child(select).into_any_element()
+        })
+    });
+    (kept, cx)
+}
+
+#[gpui_kit::test]
+fn several_in_a_pill_shows_its_words(cx: &mut TestAppContext) {
+    let (_, cx) = several(cx, Select::compact, &[0, 1]);
+    let pill = bounds("s", cx).unwrap().size;
+    assert!(pill.width > px(100.) && pill.height < px(30.), "{pill:?}");
+}
+
+#[gpui_kit::test]
+fn several_that_fits_is_as_wide_as_its_words(cx: &mut TestAppContext) {
+    let (_, cx) = several(cx, Select::fit, &[1, 2]);
+    let two = bounds("s", cx).unwrap().size;
+    assert!(two.width > px(260.) && two.height < px(50.), "{two:?}");
+}
+
+#[gpui_kit::test]
+fn an_index_the_list_no_longer_has_is_neither_shown_nor_given_back(cx: &mut TestAppContext) {
+    let (chosen, cx) = several(cx, |select| select, &[9]);
+    assert_eq!(label("s", cx), "Every album");
+    click("s", cx);
+    advance(cx, ENTER * 2);
+    let ticked = |id: &str, cx: &mut VisualTestContext| {
+        let id = SharedString::from(id.to_owned());
+        cx.update(|window, _| window.find(id).checked())
+    };
+    assert_eq!(ticked("s-all", cx), Some(true));
+    click("s-option-add", cx);
+    assert_eq!(*chosen.borrow(), [1]);
+    assert_eq!(ticked("s-option-all", cx), Some(false), "a key is no part");
+}
+
+#[gpui_kit::test]
+fn several_with_its_search_field(cx: &mut TestAppContext) {
+    let (chosen, cx) = several(cx, |select| select.searchable("Find an album"), &[]);
+    click("s", cx);
+    advance(cx, ENTER * 2);
+    cx.update(|window, cx| window.input("gar", cx));
+    frame(cx);
+    advance(cx, PANEL * 2);
+    assert!(there("s-option-add", cx) && !there("s-option-menu", cx));
+    press("enter", cx);
+    assert_eq!(*chosen.borrow(), [1], "the first that matches");
+    click("s-option-add", cx);
+    assert!(chosen.borrow().is_empty());
+    cx.update(|window, cx| window.input("zz", cx));
+    frame(cx);
+    advance(cx, PANEL * 2);
+    assert!(
+        !there("s-option-add", cx) && there("s-no-match", cx),
+        "the caret stays in the field while one ticks"
+    );
+}
+
+#[gpui_kit::test]
+fn escape_in_the_name_of_a_new_folder_closes_that_field_alone(cx: &mut TestAppContext) {
+    let open = Rc::new(std::cell::Cell::new(true));
+    let kept = open.clone();
+    let (_, cx) = page(cx, |window, cx| {
+        let picker = cx.new(|cx| FolderPicker::new("f", home(), window, cx));
+        Box::new(move |_, _| {
+            let closed = kept.clone();
+            Modal::new("form", "A form")
+                .open(kept.get())
+                .child(picker.clone())
+                .on_close(move |window, _| {
+                    closed.set(false);
+                    window.refresh();
+                })
+                .into_any_element()
+        })
+    });
+    advance(cx, PANEL * 2);
+    click("f-make", cx);
+    advance(cx, PANEL * 2);
+    press("escape", cx);
+    advance(cx, PANEL * 2);
+    assert!(open.get(), "the dialog stays");
+    assert!(!there("f-name", cx));
+    press("escape", cx);
+    assert!(!open.get(), "the next one is the dialog's");
+}
+
+#[gpui_kit::test]
+fn a_step_moved_out_of_sight_is_followed(cx: &mut TestAppContext) {
+    let steps = Rc::new(RefCell::new((0..12).collect::<Vec<usize>>()));
+    let kept = steps.clone();
+    let (_, cx) = page(cx, |_, _| {
+        let scroll = ScrollHandle::new();
+        Box::new(move |_, _| {
+            let told = kept.clone();
+            let list = kept.borrow().iter().fold(Reorderable::new("l"), |list, n| {
+                let name = format!("s{n}");
+                list.row(name.clone(), SettingRow::new(name.clone(), name))
+            });
+            let list =
+                list.numbered(|place| format!("Step {place}"))
+                    .on_move_row(move |mv, window, _| {
+                        let mut steps = told.borrow_mut();
+                        let at = steps
+                            .iter()
+                            .position(|n| mv.row == format!("s{n}"))
+                            .unwrap();
+                        let step = steps.remove(at);
+                        steps.insert(mv.index, step);
+                        window.refresh();
+                    });
+            let column = div()
+                .id("column")
+                .h(px(200.))
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .child(list);
+            FollowFocus::new("follow", &scroll, column).into_any_element()
+        })
+    });
+    press("tab", cx);
+    for _ in 0..7 {
+        press("down", cx);
+        advance(cx, PANEL * 3);
+    }
+    assert_eq!(steps.borrow()[7], 0);
+    let row = bounds("l-row-s0", cx).unwrap();
+    assert!(
+        row.top() >= px(30.) && row.bottom() <= px(230.),
+        "in sight: {row:?}"
+    );
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_each_part_is_there_at_once(cx: &mut TestAppContext) {
+    let (list, _, cx) = addresses(&["The quay"], cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let alone = height("to", cx);
+    click("to-add", cx);
+    frame(cx);
+    let two = height("to", cx);
+    assert!(two > alone + px(30.));
+    advance(cx, PANEL * 2);
+    assert_eq!(height("to", cx), two);
+    click("to-0-remove", cx);
+    frame(cx);
+    assert_eq!(height("to", cx), alone);
+    assert_eq!(values(&list, cx), Vec::<String>::new());
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_folder_and_its_new_one_are_there_at_once(cx: &mut TestAppContext) {
+    let (_, _, cx) = folder(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    click("f-folder-0", cx);
+    assert_eq!(seen("f-waiting"), Some(1.));
+    let folded = height("f", cx);
+    click("f-make", cx);
+    frame(cx);
+    let open = height("f", cx);
+    assert!(open > folded + px(30.));
+    advance(cx, PANEL * 2);
+    assert_eq!(height("f", cx), open);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_line_picked_is_there_at_once(cx: &mut TestAppContext) {
+    let (_, cx) = guests(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    click("guests-add", cx);
+    click("guests-add-option-noor", cx);
+    frame(cx);
+    frame(cx);
+    let one = height("guests", cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(height("guests", cx), one);
+    assert!(!there("guests-none", cx));
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_bubble_is_there_at_once(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx, |_, cx| {
+        let help = bubble(cx);
+        Box::new(move |_, _| help.clone().into_any_element())
+    });
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    click("ask", cx);
+    assert_eq!(seen("help-veil"), Some(1.));
+    press("escape", cx);
+    assert!(!there("help-menu", cx));
 }
