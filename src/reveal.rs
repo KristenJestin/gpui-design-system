@@ -381,6 +381,46 @@ impl RenderOnce for Presence {
     }
 }
 
+/// `content` on a line, unfolding to its own measured width over [`PANEL`] and fading in when
+/// `present` turns true, folding away when it turns false; none once it is gone. Build it on every
+/// frame. What is before and after it slides instead of jumping.
+pub(crate) fn sideways(
+    id: ElementId,
+    present: bool,
+    content: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let key = ElementId::NamedChild(Arc::new(id), "presence".into());
+    let state = window.use_keyed_state(key, cx, move |_, _| {
+        Shown::new(Motion::settled(if present { 1.0 } else { 0.0 }))
+    });
+    let at = drive(&state, present, window, cx);
+    if !present && !at.running {
+        return None;
+    }
+    // Measured whole: that is what it unfolds from.
+    let measured = at.width.clone();
+    let measure = canvas(
+        move |bounds: Bounds<Pixels>, _, _| measured.set(bounds.size.width),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    let whole = div().relative().flex_none().child(content).child(measure);
+    // A flex box, so what it holds keeps its own width inside the clamped one: a block would hand
+    // it the clamped width, and it would measure (and unfold to) a few pixels.
+    let outer = div().flex().flex_none();
+    let outer = match present && !at.running {
+        true => outer,
+        false => outer
+            .w(at.width.get() * at.t)
+            .overflow_hidden()
+            .opacity(at.t),
+    };
+    Some(outer.child(whole).into_any_element())
+}
+
 /// Like [`presence`] for a block made of a line that goes away with it (a message, an error):
 /// while it folds away it still shows the last line. `build` draws a line.
 pub fn presence_of(
