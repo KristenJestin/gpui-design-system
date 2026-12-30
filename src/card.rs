@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::look::{Shaped as _, Surface, look};
 use crate::reveal::presence;
 use crate::theme::{palette, radius};
-use crate::tokens::Round;
+use crate::tokens::{Round, card_line};
 use crate::typography::{FontRole, Type};
 
 /// A part of a [`Card`], drawn with a line above it when something comes before it, and not at
@@ -268,7 +268,7 @@ impl RenderOnce for Card {
                     .line(match (self.alarm, self.attention) {
                         (true, _) => p.fail,
                         (false, true) => p.wait_line,
-                        (false, false) => p.line,
+                        (false, false) => card_line(&p),
                     }),
             )
             .text_color(p.text)

@@ -33,7 +33,7 @@ use crate::reveal::{Shown, changed, drive};
 use crate::select::{Select, SelectOption};
 use crate::space;
 use crate::theme::{Palette, palette};
-use crate::tokens::Round;
+use crate::tokens::{Round, hover_over};
 use crate::typography::{FontRole, Type as _, room, widened};
 
 /// The width of the model's select on a line of a card.
@@ -714,7 +714,7 @@ fn entry(
     selectable(item, chosen, move |d, hover, on| {
         crate::seen::note(&hover_id, hover);
         crate::seen::note(&mark_id, on);
-        d.surface(Surface::new(Round::Control.or(px(6.))).fill(p.hover.opacity(hover)))
+        d.surface(Surface::new(Round::Control.or(px(6.))).fill(hover_over(&p).opacity(hover)))
             .child(
                 div()
                     .min_w_0()

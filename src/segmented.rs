@@ -46,7 +46,7 @@ use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
 use crate::stepper::{StepFace, step_button, stepped, widest};
 use crate::theme::{Palette, palette};
-use crate::tokens::Round;
+use crate::tokens::{Round, hover_over, paint};
 use crate::typography::{FontRole, Type as _, control_font, drawn};
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -89,15 +89,19 @@ pub struct Segmented {
 }
 
 /// The highlight's fill and ink with the slide `at` (the index it is on, fractional while it
-/// moves): the accent's, fading to the alarm colour's as it nears the `alarm` choice.
+/// moves): the accent's, or those the application gives ([`Paints::segment`]), fading to the alarm
+/// colour's as it nears the `alarm` choice.
+///
+/// [`Paints::segment`]: crate::Paints::segment
 pub fn highlight(p: &Palette, alarm: Option<usize>, at: f32) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
     let on_alarm = alarm.map_or(0.0, |alarm| {
         (1.0 - (at - alarm as f32).abs()).clamp(0.0, 1.0)
     });
-    (
-        mix(p.acc, p.fail, on_alarm),
-        mix(p.on_acc, p.on_fail, on_alarm),
-    )
+    let (fill, ink) = match paint(p, |paints| paints.segment) {
+        Some(fill) => (fill, p.text),
+        None => (p.acc, p.on_acc),
+    };
+    (mix(fill, p.fail, on_alarm), mix(ink, p.on_fail, on_alarm))
 }
 
 /// What the control remembers: where its highlight is and how far it is in, which choice it last
@@ -319,6 +323,7 @@ impl RenderOnce for Segmented {
         let highlight_left = lerp(lefts[low], lefts[high]);
         let highlight_width = lerp(widths[low], widths[high]);
         let (fill, ink) = highlight(&p, self.alarm, at);
+        crate::seen::note_colour(&part(&self.id, "mark"), fill);
         let on_choose: Option<Arc<OnChoose>> = self.on_choose.map(Arc::new);
         let disabled = self.disabled;
         let unavailable = self.unavailable;
@@ -440,7 +445,7 @@ impl RenderOnce for Segmented {
                     side: step_side,
                     rest: mix(p.mute, ink, near),
                     lit: mix(p.text, ink, near),
-                    fill: mix(p.hover, ink.opacity(0.16), near),
+                    fill: mix(hover_over(&p), ink.opacity(0.16), near),
                 };
                 let mut button = |what: &str, glyph: Icon, does: &str, steps: i64| {
                     let name = format!("{does} {}", self.label).into();

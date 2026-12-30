@@ -30,7 +30,7 @@ use crate::key_list::ListKeys;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
-use crate::tokens::Round;
+use crate::tokens::{Round, icon_side};
 use crate::typography::{FontRole, Type as _};
 
 /// The width of the clear button once it has unfolded: the icon button's.
@@ -169,7 +169,7 @@ impl RenderOnce for SearchField {
         // The parts go in after the surface, whose border the hover paints.
         let content: Vec<AnyElement> = [
             icon(Icon::Search)
-                .size(px(13.))
+                .size(px(icon_side(13.)))
                 .mr(px(8.))
                 .text_color(p.faint)
                 .into_any_element(),

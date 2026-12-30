@@ -32,7 +32,7 @@ use crate::rename::{Rename, Renaming, renaming};
 use crate::reveal::{Shown, changed, drive};
 use crate::tag::Tag;
 use crate::theme::{palette, radius};
-use crate::tokens::{Round, tokens};
+use crate::tokens::{Round, card_line, hover_over, tokens};
 use crate::typography::{FontRole, Type, room};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -1072,7 +1072,13 @@ impl RenderOnce for ListRow {
             cx,
         );
         let chosen = choose(&state, self.selected, window, cx).max(marked);
-        let background = mix(p.hover.opacity(now.hover), p.card2, chosen);
+        let hover = if self.in_card {
+            hover_over(&p)
+        } else {
+            p.hover
+        };
+        let background = mix(hover.opacity(now.hover), p.card2, chosen);
+        crate::seen::note_colour(&part(&self.id, "fill"), background);
         let menu_open = self
             .more
             .as_ref()
@@ -1347,13 +1353,15 @@ impl RenderOnce for ListCard {
                 None => content.into_any_element(),
             });
         }
+        let edge = card_line(&p);
+        crate::seen::note_colour(&part(&self.id, "line"), edge);
         let frame = div()
             .id(self.id.clone())
             .role(Role::List)
             .surface(
                 Surface::new(Round::Card.or(radius::CARD))
                     .fill(p.card)
-                    .line(p.line),
+                    .line(edge),
             )
             .overflow_hidden();
         match self.scrolling {

@@ -133,8 +133,8 @@ pub struct Shadow {
     pub color: Role,
 }
 
-/// A role of the palette a hard shadow is drawn in: its colour comes from the theme shown, a
-/// desktop's included.
+/// A role of the palette, for what an application says is drawn in one (a hard shadow, the
+/// [`Paints`](crate::Paints)): its colour comes from the theme shown, a desktop's included.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Role {
     /// [`Palette::shadow`], at full strength: the overlays' own shadow colour.
@@ -150,6 +150,18 @@ pub enum Role {
     Faint,
     /// [`Palette::acc`]: the primary.
     Accent,
+    /// [`Palette::bg`]: the page.
+    Bg,
+    /// [`Palette::card`].
+    Card,
+    /// [`Palette::card2`]: what is raised over a card.
+    Card2,
+    /// [`Palette::hover`]: what is under the pointer.
+    Hover,
+    /// [`Palette::sel`]: what is chosen.
+    Sel,
+    /// [`Palette::mute`]: the second ink.
+    Mute,
 }
 
 impl Role {
@@ -162,6 +174,12 @@ impl Role {
             Self::Text => palette.text,
             Self::Faint => palette.faint,
             Self::Accent => palette.acc,
+            Self::Bg => palette.bg,
+            Self::Card => palette.card,
+            Self::Card2 => palette.card2,
+            Self::Hover => palette.hover,
+            Self::Sel => palette.sel,
+            Self::Mute => palette.mute,
         }
     }
 }
@@ -1011,13 +1029,19 @@ mod tests {
     #[test]
     fn a_hard_shadow_with_a_chosen_role_draws_in_that_role_s_colour() {
         type Of = fn(&Palette) -> Hsla;
-        let roles: [(Role, Of); 6] = [
+        let roles: [(Role, Of); 12] = [
             (Role::Shadow, |p: &Palette| p.shadow),
             (Role::Line, |p: &Palette| p.line),
             (Role::Line2, |p: &Palette| p.line2),
             (Role::Text, |p: &Palette| p.text),
             (Role::Faint, |p: &Palette| p.faint),
             (Role::Accent, |p: &Palette| p.acc),
+            (Role::Bg, |p: &Palette| p.bg),
+            (Role::Card, |p: &Palette| p.card),
+            (Role::Card2, |p: &Palette| p.card2),
+            (Role::Hover, |p: &Palette| p.hover),
+            (Role::Sel, |p: &Palette| p.sel),
+            (Role::Mute, |p: &Palette| p.mute),
         ];
         for (role, of) in roles {
             install(&Look {

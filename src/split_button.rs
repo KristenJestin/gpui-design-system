@@ -33,6 +33,7 @@ use crate::motion::PANEL;
 use crate::popover::Toggle;
 use crate::rows::turning;
 use crate::theme::palette;
+use crate::tokens::paint;
 
 /// How much of the accent's ink the line has on a filled shape: seen, without cutting it in two.
 const ON_FILL: f32 = 0.3;
@@ -103,6 +104,10 @@ impl RenderOnce for SplitButton {
         let filled = match first.kind {
             ButtonKind::Primary | ButtonKind::Round => Some((p.acc, p.on_acc)),
             ButtonKind::Danger if !first.outlined => Some((p.fail, p.on_fail)),
+            // Filled by the application, it has no border for the line to go on.
+            ButtonKind::Secondary => {
+                paint(&p, |paints| paints.secondary).map(|fill| (fill, p.text))
+            }
             _ => None,
         };
         let rest = filled.map_or(p.line2, |(fill, ink)| mix(fill, ink, ON_FILL));

@@ -29,7 +29,7 @@ use crate::look::{Shaped as _, Surface, look};
 use crate::motion::HOVER;
 use crate::reveal::changed;
 use crate::theme::{palette, radius};
-use crate::tokens::{Round, label_weight};
+use crate::tokens::{Round, hover_over, label_weight};
 use crate::typography::{FontRole, Type as _, control_font, drawn, tabular};
 
 type OnChange = Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>;
@@ -220,7 +220,7 @@ impl RenderOnce for Stepper {
             side,
             rest: p.mute,
             lit: p.text,
-            fill: p.hover,
+            fill: hover_over(&p),
         };
         let less = step_button(
             part(&self.id, "less"),

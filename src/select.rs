@@ -70,7 +70,7 @@ use crate::reveal::{changed, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::tokens::{Round, lasting, tokens};
+use crate::tokens::{Round, hover_over, lasting, paint, tokens};
 use crate::typography::{FontRole, Type as _, lowered, room};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
@@ -804,18 +804,22 @@ impl RenderOnce for Select {
         if compact {
             crate::seen::note_colour(&part(&self.id, "pill"), pill.fill);
         }
+        // Under the pointer or open, its fill moves, or its border.
+        let field_over = paint(&p, |paints| paints.field_over).filter(|_| !compact);
+        let fill_id = part(&self.id, "fill");
         let ring_id = part(&self.id, "ring");
         let field = hoverable(field, move |d, hover| {
             let on = if open { 1.0 } else { hover * enabled };
             if compact {
                 crate::seen::note(&ring_id, on);
             }
-            d.surface(
-                Surface::new(radius)
-                    .fill(fill)
-                    .line(mix(line, p.focus_line, on)),
-            )
-            .children(content)
+            let (fill, line) = match field_over {
+                Some(over) => (mix(fill, over, on), line),
+                None => (fill, mix(line, p.focus_line, on)),
+            };
+            crate::seen::note_colour(&fill_id, fill);
+            d.surface(Surface::new(radius).fill(fill).line(line))
+                .children(content)
         });
         let close = set_open.clone();
         let root_id = part(&self.id, "root");
@@ -926,6 +930,8 @@ impl RenderOnce for Select {
             return root.test_support();
         }
         let on_choose = self.on_choose.clone();
+        let over = hover_over(&p);
+        let least = tokens().height().row.unwrap_or(px(30.));
         let mut groups = 0;
         let has_swatches = self.options.iter().any(|option| option.swatch.is_some());
         // What does not match what is typed folds away; without a search nothing ever does.
@@ -988,7 +994,7 @@ impl RenderOnce for Select {
                     .toggled(is_chosen)
                     .relative()
                     .flex_none()
-                    .min_h(px(30.))
+                    .min_h(least)
                     .py(px(6.))
                     .pl(px(30.))
                     .pr(px(10.))
@@ -1035,7 +1041,7 @@ impl RenderOnce for Select {
                 let item = selectable(item, is_chosen, move |d, hover, on| {
                     d.surface(
                         Surface::new(Round::Control.or(px(6.)))
-                            .fill(p.hover.opacity(hover.max(active))),
+                            .fill(over.opacity(hover.max(active))),
                     )
                     .children(content)
                     .child(
@@ -1085,7 +1091,7 @@ impl RenderOnce for Select {
                 .named(Role::ListBoxOption, label.clone())
                 .aria_selected(open && marked == self.options.len())
                 .flex_none()
-                .min_h(px(30.))
+                .min_h(least)
                 .py(px(6.))
                 .pl(px(30.))
                 .pr(px(10.))
@@ -1099,8 +1105,7 @@ impl RenderOnce for Select {
                 });
             let line = hoverable(line, move |d, hover| {
                 d.surface(
-                    Surface::new(Round::Control.or(px(6.)))
-                        .fill(p.hover.opacity(hover.max(active))),
+                    Surface::new(Round::Control.or(px(6.))).fill(over.opacity(hover.max(active))),
                 )
                 .child(
                     div()

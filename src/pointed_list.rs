@@ -61,7 +61,7 @@ use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::seen;
 use crate::theme::palette;
-use crate::tokens::Round;
+use crate::tokens::{Round, hover_over};
 use crate::typography::{FontRole, Type as _};
 
 /// A list of more rows than this has a search.
@@ -933,7 +933,7 @@ fn draw_row(
         .flex()
         .items_center()
         .gap(px(10.))
-        .surface(Surface::new(Round::Control.or(px(6.))).fill(p.hover.opacity(lit)));
+        .surface(Surface::new(Round::Control.or(px(6.))).fill(hover_over(&p).opacity(lit)));
     if let Some(index) = now.index.filter(|index| hand.found[*index]) {
         let (enter, choose) = (hand.clone(), hand.clone());
         element = element

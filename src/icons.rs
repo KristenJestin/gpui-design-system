@@ -136,6 +136,9 @@ pub enum Icon {
     Copy,
     /// Waiting for its time.
     Clock,
+    /// Waiting for someone else: three dots. A mark of a state, never a button's (that is
+    /// [`More`](Self::More), of the same shape).
+    Someone,
     /// A command that was stopped, a stop mark.
     Stopped,
     /// A command that was interrupted before its end.
@@ -175,7 +178,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::Folder,
         Self::Branch,
         Self::Repository,
@@ -202,6 +205,7 @@ impl Icon {
         Self::Grip,
         Self::Copy,
         Self::Clock,
+        Self::Someone,
         Self::Stopped,
         Self::Interrupted,
         Self::Running,
@@ -256,6 +260,7 @@ impl Icon {
             Self::Grip => IconName::GripVertical,
             Self::Copy => IconName::Copy,
             Self::Clock => IconName::Clock,
+            Self::Someone => IconName::Ellipsis,
             Self::Stopped => IconName::Square,
             Self::Interrupted => IconName::Minus,
             Self::Running => IconName::CircleDot,

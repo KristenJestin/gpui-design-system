@@ -22,7 +22,7 @@ use crate::interact::{hoverable, selectable};
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::theme::palette;
-use crate::tokens::Round;
+use crate::tokens::{Round, hover_over};
 use crate::typography::{BODY, FontRole, Type, drawn_line, room, widened};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -509,7 +509,7 @@ impl RenderOnce for FlatRow {
         });
         hoverable(row, move |d, t| {
             let shown = if menu_open { 1.0 } else { t };
-            d.bg(p.hover.opacity(t))
+            d.bg(hover_over(&p).opacity(t))
                 .children(actions.map(|actions| actions.opacity(shown)))
         })
     }
@@ -573,7 +573,8 @@ impl RenderOnce for FooterAction {
         }
         hoverable(row, move |d, t| {
             let t = if enabled { t } else { 0.0 };
-            d.bg(p.hover.opacity(t)).text_color(mix(p.faint, p.text, t))
+            d.bg(hover_over(&p).opacity(t))
+                .text_color(mix(p.faint, p.text, t))
         })
     }
 }
