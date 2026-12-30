@@ -13,9 +13,9 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
-    Transformation, Window, div, px, radians,
+    AnyElement, App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window,
+    div, px, radians,
 };
 
 use crate::a11y::Says as _;
@@ -30,6 +30,7 @@ use crate::rows::turning;
 use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -160,10 +161,10 @@ impl RenderOnce for Unfolding {
             // Two rows with a control as tall as a button keep them apart; a control of 28 px
             // or less leaves the row its 30.
             .py(px(1.))
-            .px(space::SM)
+            .px(space::step(space::SM))
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .text_in(FontRole::Ui, 12.5);
         // The children go in after the surface, which the hover paints.
         let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
@@ -190,7 +191,7 @@ impl RenderOnce for Unfolding {
         let line_id = self.id.clone();
         let line = hoverable(line, move |d, t| {
             seen::note(&line_id, t);
-            d.surface(Surface::new(radius::LIST_ROW).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Control.or(radius::LIST_ROW)).fill(p.hover.opacity(t)))
                 .child(chevron.ink(mix(p.faint, p.text, t)))
                 .children(content)
         });
@@ -203,7 +204,11 @@ impl RenderOnce for Unfolding {
             .child(presence(
                 part(&self.id, "body"),
                 open,
-                div().pl(px(26.)).pt(px(2.)).pb(space::XS).child(self.body),
+                div()
+                    .pl(px(26.))
+                    .pt(px(2.))
+                    .pb(space::step(space::XS))
+                    .child(self.body),
             ))
     }
 }
@@ -284,11 +289,11 @@ impl RenderOnce for Summary {
             .id(self.id.clone())
             .named(Role::Button, self.title.clone())
             .w_full()
-            .px(space::MD)
-            .py(space::SM)
+            .px(space::step(space::MD))
+            .py(space::step(space::SM))
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .text_in(FontRole::Ui, 12.);
         // The children go in after the surface, which the hover paints.
         let mut content = vec![
@@ -296,7 +301,7 @@ impl RenderOnce for Summary {
                 .id(part(&self.id, "title"))
                 .says_again(self.title.clone())
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
+                .medium()
                 .child(self.title)
                 .test_support()
                 .into_any_element(),
@@ -331,7 +336,7 @@ impl RenderOnce for Summary {
             seen::note(&line_id, t);
             d.text_color(mix(p.mute, p.text, t))
                 .surface(
-                    Surface::new(radius::LIST_ROW)
+                    Surface::new(Round::Control.or(radius::LIST_ROW))
                         .fill(p.hover.opacity(t))
                         .line(p.line2)
                         .dashed(),
@@ -348,7 +353,11 @@ impl RenderOnce for Summary {
             .child(presence(
                 part(&self.id, "body"),
                 open,
-                div().flex().flex_col().pt(space::SM).children(self.body),
+                div()
+                    .flex()
+                    .flex_col()
+                    .pt(space::step(space::SM))
+                    .children(self.body),
             ))
     }
 }

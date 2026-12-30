@@ -94,7 +94,7 @@ impl Syntax {
         Self {
             keyword: ink(KEYWORD),
             string: ink(STRING),
-            comment: p.faint,
+            comment: p.faint_over(1.),
             type_: ink(TYPE),
             number: ink(NUMBER),
             function: ink(FUNCTION),

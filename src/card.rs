@@ -17,6 +17,7 @@ use gpui_kit::{
 use crate::look::{Shaped as _, Surface, look};
 use crate::reveal::presence;
 use crate::theme::{palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type};
 
 /// A part of a [`Card`], drawn with a line above it when something comes before it, and not at
@@ -165,7 +166,7 @@ impl RenderOnce for Card {
                     .px(px(14.))
                     .py(px(10.))
                     .text_in(FontRole::Ui, 13.)
-                    .font_weight(FontWeight::MEDIUM)
+                    .medium()
                     // The title gives way to the meta: it is cut with an ellipsis, never the
                     // meta pushed out of the card.
                     .child(
@@ -262,7 +263,7 @@ impl RenderOnce for Card {
             .flex_col()
             .when(self.fill, |d| d.h_full())
             .surface(
-                Surface::new(radius::CARD)
+                Surface::new(Round::Card.or(radius::CARD))
                     .fill(if self.alarm { p.fail_bg } else { p.card })
                     .line(match (self.alarm, self.attention) {
                         (true, _) => p.fail,

@@ -30,6 +30,7 @@ use crate::key_list::ListKeys;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 /// The width of the clear button once it has unfolded: the icon button's.
@@ -231,7 +232,7 @@ impl RenderOnce for SearchField {
             let on = hover.max(ring);
             crate::seen::note(&ring_id, on);
             d.surface(
-                Surface::new(px(8.))
+                Surface::new(Round::Control.or(px(8.)))
                     .fill(p.field)
                     .line(mix(p.field_line, p.focus_line, on)),
             )

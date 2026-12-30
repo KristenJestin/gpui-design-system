@@ -27,8 +27,9 @@ use gpui_kit::{
 
 use crate::a11y::Says as _;
 use crate::look::{Shaped as _, Side, Surface};
-use crate::motion::{COVER, HOVER, ease_out_cubic};
+use crate::motion::{COVER, HOVER};
 use crate::theme::{Palette, palette, radius};
+use crate::tokens::{Round, curve, lasting, rounded};
 use crate::typography::{FontRole, Type as _};
 
 /// The height of the drawing.
@@ -123,12 +124,14 @@ impl ChartData {
 
 /// Gives the plots of gpui-base the kit's motion: without it, they move in no time at all.
 pub(crate) fn install(cx: &mut App) {
+    let curve = curve(false);
+    let ease = move |t: f32| curve.at(t);
     let motion = PlotMotion::default()
         // Sub-pixel, so the pointer's spring rests once nothing visible moves.
-        .with_pointer(Spring::new(HOVER).with_epsilon(0.1))
-        .with_enter(Transition::new(HOVER).ease(ease_out_cubic))
-        .with_exit(Transition::new(HOVER).ease(ease_out_cubic))
-        .with_appear(Transition::new(COVER).ease(ease_out_cubic));
+        .with_pointer(Spring::new(lasting(HOVER)).with_epsilon(0.1))
+        .with_enter(Transition::new(lasting(HOVER)).ease(ease))
+        .with_exit(Transition::new(lasting(HOVER)).ease(ease))
+        .with_appear(Transition::new(lasting(COVER)).ease(ease));
     Base::global_mut(cx).plot = PlotTheme::new().with_motion(motion);
 }
 
@@ -218,7 +221,7 @@ fn keep_to(p: &Palette, cx: &mut App) {
         theme.foreground = p.text;
         theme.background = p.card;
         theme.border = p.line2;
-        theme.radius = radius::PILL;
+        theme.radius = rounded(Round::Small, radius::PILL);
     }
 }
 
@@ -278,7 +281,7 @@ impl RenderOnce for Chart {
                     .value(move |at: &usize| values.value(0, *at))
                     .fill(move |_, _, _, _| fill)
                     .value_axis(true)
-                    .corner_radii(radius::PILL)
+                    .corner_radii(rounded(Round::Small, radius::PILL))
                     .name(data.series[0].name.clone())
                     .tooltip_value(move |_, value| told.with_unit(value))
                     .into_any_element()
@@ -319,12 +322,9 @@ impl RenderOnce for Chart {
                     .gap(px(6.))
                     .text_in(FontRole::Ui, 12.)
                     .text_color(p.mute)
-                    .child(
-                        div()
-                            .size(px(8.))
-                            .flex_none()
-                            .surface(Surface::new(radius::PILL).fill(colour(&p, series))),
-                    )
+                    .child(div().size(px(8.)).flex_none().surface(
+                        Surface::new(Round::Small.or(radius::PILL)).fill(colour(&p, series)),
+                    ))
                     .child(name)
                     .test_support()
             }));

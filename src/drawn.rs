@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement,
     PathBuilder, Pixels, RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas,
     div, point, px,
 };
@@ -35,6 +35,7 @@ use crate::motion::{Motion, PANEL};
 use crate::reveal::{growing, presence_of};
 use crate::segmented::Segmented;
 use crate::theme::{Palette, palette, radius};
+use crate::tokens::Round;
 use crate::typography::{BODY, FontRole, Type, lowered, room};
 
 type Callback = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -301,7 +302,7 @@ impl RenderOnce for DrawnBlock {
                     .named(Role::Heading, self.title.clone())
                     .flex_none()
                     .text_in(FontRole::Ui, 12.5)
-                    .font_weight(FontWeight::MEDIUM)
+                    .medium()
                     .text_color(p.text)
                     .child(self.title.clone())
                     .test_support(),
@@ -441,7 +442,7 @@ impl RenderOnce for DrawnBlock {
                     icon(Icon::Warning)
                         .size(px(13.))
                         .mt(px(2. + lowered(FontRole::Ui, BODY, BODY * 1.5)))
-                        .text_color(p.wait),
+                        .text_color(p.wait_ink()),
                 )
                 .child(div().min_w_0().child(reason))
                 .test_support()
@@ -454,7 +455,11 @@ impl RenderOnce for DrawnBlock {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .surface(Surface::new(radius::CARD).fill(p.bg).line(p.line))
+            .surface(
+                Surface::new(Round::Card.or(radius::CARD))
+                    .fill(p.bg)
+                    .line(p.line),
+            )
             .child(header)
             .child(growing(part(&id, "body"), body))
             .child(arriving_line)

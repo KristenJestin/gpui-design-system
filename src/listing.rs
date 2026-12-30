@@ -14,6 +14,7 @@ use gpui_kit::{AnyElement, App, ElementId, IntoElement, Pixels, RenderOnce, Wind
 
 use crate::motion::{MAX_STAGGER, Motion, PANEL, STAGGER};
 use crate::reveal::{Around, Shown, drive, shown_frame};
+use crate::tokens::lasting;
 
 /// Where a row is in its coming and going: what [`Item`] needs to animate it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +113,7 @@ impl<T> Listing<T> {
         let mut old = std::mem::take(&mut self.slots);
         old.retain(|slot| {
             slot.gone
-                .is_none_or(|at| !reduce && now.saturating_duration_since(at) < PANEL)
+                .is_none_or(|at| !reduce && now.saturating_duration_since(at) < lasting(PANEL))
         });
         let items: Vec<(String, T)> = items.into_iter().collect();
         // A row moved when its place among the rows that stay changed: a row above it that came

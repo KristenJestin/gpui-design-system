@@ -33,10 +33,11 @@ use crate::color::mix;
 use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::line::{Given, Limits, Line, OnAsk, followed, sheet, wired};
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::HOVER;
 use crate::split::SplitPane;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 /// The knob, in the middle of the line's height; the band that takes the pointer is as wide.
@@ -230,7 +231,7 @@ impl RenderOnce for Curtain {
                         .text_in(FontRole::Ui, 12.5)
                         .text_color(p.text)
                         .bg(p.card)
-                        .surface(Surface::new(px(7.)).line(p.line))
+                        .surface(Surface::new(Round::Control.or(px(7.))).line(p.line))
                         .child(measure)
                         .child(text)
                         .test_support();
@@ -302,14 +303,14 @@ impl RenderOnce for Curtain {
                 .items_center()
                 .justify_center()
                 .bg(mix(white, black, 0.14 * on))
-                .surface(Surface::new(px(KNOB / 2.)).line(black.opacity(0.5)))
+                .surface(Surface::new(Radius::Px(px(KNOB / 2.))).line(black.opacity(0.5)))
                 .child(
                     div()
                         .absolute()
                         .top(px(2.))
                         .left(px(2.))
                         .size(px(KNOB - 6.))
-                        .surface(Surface::new(px(KNOB / 2.)).line(black.opacity(ring))),
+                        .surface(Surface::new(Radius::Px(px(KNOB / 2.))).line(black.opacity(ring))),
                 )
                 .child(div().flex().gap(px(BAR.2)).child(bar()).child(bar()));
             d.child(line.test_support()).child(knob)

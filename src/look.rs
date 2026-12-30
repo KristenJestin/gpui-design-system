@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use crate::theme::Palette;
+use crate::tokens::{self, Afloat, Round};
 use crate::typography::{self, FontRole, UI};
 
 /// What an application restyles of the kit. `Look::default()` is the kit's own design.
@@ -378,10 +379,44 @@ pub(crate) fn on_font_grid(role: FontRole, size: f32) -> Option<f32> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Radius {
     Px(Pixels),
+    /// The radius of a name: the application's when it gives one, `own` otherwise, and `grown` px
+    /// more for what is drawn around or inside the surface.
+    Named {
+        round: Round,
+        own: Pixels,
+        grown: Pixels,
+    },
     /// As round as the element is: a pill, a circle.
     Full,
 }
 
+impl Radius {
+    /// The radius of what is drawn `by` px around this surface, or inside it when negative.
+    pub(crate) fn grown(self, by: f32) -> Self {
+        match self {
+            Self::Named { round, own, grown } => Self::Named {
+                round,
+                own,
+                grown: grown + px(by),
+            },
+            other => other,
+        }
+    }
+
+    /// In pixels; none for what is as round as it can be.
+    fn px(self) -> Option<Pixels> {
+        match self {
+            Self::Px(radius) => Some(radius),
+            Self::Named { round, own, grown } => {
+                Some((tokens::rounded(round, own) + grown).max(px(0.)))
+            }
+            Self::Full => None,
+        }
+    }
+}
+
+// A component names its radius ([`Round`]): one given in pixels would miss an application's own.
+#[cfg(test)]
 impl From<Pixels> for Radius {
     fn from(radius: Pixels) -> Self {
         Self::Px(radius)
@@ -415,6 +450,8 @@ pub(crate) struct Surface {
     fill: Option<Hsla>,
     line: Option<Hsla>,
     dashed: bool,
+    /// The width of the line, when it is not the look's border.
+    width: Option<Pixels>,
 }
 
 impl Surface {
@@ -425,6 +462,7 @@ impl Surface {
             fill: None,
             line: None,
             dashed: false,
+            width: None,
         }
     }
 
@@ -457,6 +495,12 @@ impl Surface {
         self
     }
 
+    /// The focus ring in `ink`, as wide as the application says it is.
+    pub(crate) fn ring(mut self, ink: Hsla) -> Self {
+        self.width = tokens::ring_width();
+        self.line(ink)
+    }
+
     pub(crate) fn dashed(mut self) -> Self {
         self.dashed = true;
         self
@@ -473,10 +517,10 @@ pub(crate) trait Shaped: Styled + ParentElement + Sized {
     }
 
     fn corners_at(mut self, radius: impl Into<Radius>, which: Which) -> Self {
-        let r = match (look().corners, radius.into()) {
-            (Corners::Rounded, Radius::Px(r)) => r,
-            (Corners::Rounded, Radius::Full) if which == Which::All => return self.rounded_full(),
-            (Corners::Rounded, Radius::Full) => px(9999.),
+        let r = match (look().corners, radius.into().px()) {
+            (Corners::Rounded, Some(r)) => r,
+            (Corners::Rounded, None) if which == Which::All => return self.rounded_full(),
+            (Corners::Rounded, None) => px(9999.),
             _ => px(0.),
         };
         if which == Which::All {
@@ -516,6 +560,7 @@ pub(crate) trait Shaped: Styled + ParentElement + Sized {
     /// notched look, the surface is drawn by layers under them.
     fn surface(self, surface: Surface) -> Self {
         let look = look();
+        let width = surface.width.unwrap_or(look.border);
         let Corners::Notch { step, steps } = look.corners else {
             let shaped = self.corners_at(surface.radius, surface.which);
             let shaped = match surface.fill {
@@ -523,11 +568,10 @@ pub(crate) trait Shaped: Styled + ParentElement + Sized {
                 None => shaped,
             };
             return match surface.line {
-                Some(line) if surface.dashed => shaped
-                    .border(look.border)
-                    .border_color(line)
-                    .border_dashed(),
-                Some(line) => shaped.border(look.border).border_color(line),
+                Some(line) if surface.dashed => {
+                    shaped.border(width).border_color(line).border_dashed()
+                }
+                Some(line) => shaped.border(width).border_color(line),
                 None => shaped,
             };
         };
@@ -537,36 +581,46 @@ pub(crate) trait Shaped: Styled + ParentElement + Sized {
             Which::Bottom => (0, steps),
             Which::BottomLeft => (0, 0),
         };
-        let border = surface.line.map_or(0., |_| f32::from(look.border));
+        let border = surface.line.map_or(0., |_| f32::from(width));
         let notch = Notch {
-            step: f32::from(step),
+            step: f32::from(step).max(border),
             top,
             bottom,
             border,
         };
         // The border keeps its room, unpainted: the layers draw it along the notch.
         let shaped = match surface.line {
-            Some(_) => self.border(look.border).border_color(transparent_black()),
+            Some(_) => self.border(width).border_color(transparent_black()),
             None => self,
         };
         shaped.children(notch.layers(surface.fill, surface.line, surface.dashed))
     }
 
-    /// GPUI's small soft shadow, under a floating button; none in a look with a hard shadow, which
-    /// the button draws itself.
-    fn float_shadow(self) -> Self {
-        match look().shadow {
-            Some(_) => self,
-            None => self.shadow_sm(),
+    /// The shadow of a floating button: the one the application gives such a button, else GPUI's
+    /// small one; none in a look with a hard shadow, which the button draws itself.
+    fn float_shadow(self, palette: &Palette) -> Self {
+        match (look().shadow, tokens::given_shadow(Afloat::Action, palette)) {
+            (Some(_), _) => self,
+            (None, Some(soft)) => self.shadow(vec![soft]),
+            (None, None) => self.shadow_sm(),
         }
     }
 
-    /// A shadow: the look's hard one, in its role of `palette`, when it has one; `soft`
-    /// otherwise.
-    fn drop_shadow(self, soft: Vec<BoxShadow>, palette: &Palette) -> Self {
-        match look().shadow {
-            Some(shadow) => self.shadow(vec![hard_shadow(shadow, palette)]),
-            None => self.shadow(soft),
+    /// The shadow of what floats, `shown` (0 to 1) of the way: the look's hard one, in its role of
+    /// `palette`, when it has one; the soft one of its kind otherwise.
+    fn afloat(self, afloat: Afloat, shown: f32, palette: &Palette) -> Self {
+        self.cast(
+            look().shadow,
+            tokens::afloat(afloat, shown, palette),
+            palette,
+        )
+    }
+
+    fn cast(self, hard: Option<Shadow>, soft: Option<BoxShadow>, palette: &Palette) -> Self {
+        match (hard, soft) {
+            (_, None) => self,
+            (Some(hard), _) => self.shadow(vec![hard_shadow(hard, palette)]),
+            (None, Some(soft)) => self.shadow(vec![soft]),
         }
     }
 }
@@ -804,6 +858,68 @@ mod tests {
         super::install(look, &Typeset::default());
     }
 
+    #[test]
+    fn a_surface_takes_the_radius_and_the_shadow_given_under_its_name() {
+        use crate::tokens::{Radii, SoftShadow, Tokens};
+        let look = Look::default();
+        let given = Tokens::new()
+            .radii(Radii {
+                small: px(4.),
+                control: px(12.),
+                card: px(20.),
+                dialog: px(24.),
+            })
+            .shadow(Afloat::Tooltip, SoftShadow::new(px(3.), px(10.)))
+            .ring(px(3.));
+        tokens::install(&given, &look);
+        install(&look);
+        let line = hsla(0.4, 0.5, 0.6, 0.7);
+        for (round, radius) in [
+            (Round::Small, 4.),
+            (Round::Control, 12.),
+            (Round::Card, 20.),
+            (Round::Dialog, 24.),
+        ] {
+            assert_eq!(
+                style(div().surface(Surface::new(round.or(px(7.))))),
+                style(div().rounded(px(radius))),
+                "{round:?}"
+            );
+        }
+        assert_eq!(
+            style(div().surface(Surface::new(Round::Control.or(px(7.)).grown(3.)).ring(line))),
+            style(div().rounded(px(15.)).border(px(3.)).border_color(line)),
+            "a ring around it"
+        );
+        assert_eq!(
+            style(div().surface(Surface::full())),
+            style(div().rounded_full()),
+            "a pill stays one"
+        );
+        let p = Palette::light();
+        assert_eq!(
+            style(div().afloat(Afloat::Tooltip, 1., &p)),
+            style(div().shadow(vec![BoxShadow {
+                color: p.shadow,
+                offset: point(px(0.), px(3.)),
+                blur_radius: px(10.),
+                spread_radius: px(0.),
+                inset: false,
+            }]))
+        );
+        install(&Look {
+            corners: Corners::Square,
+            ..look.clone()
+        });
+        assert_eq!(
+            style(div().corners(Round::Card.or(px(12.)))),
+            style(div().rounded(px(0.))),
+            "a square look has no radius"
+        );
+        tokens::install(&Tokens::default(), &look);
+        install(&look);
+    }
+
     fn style(mut element: gpui_kit::Div) -> gpui_kit::StyleRefinement {
         element.style().clone()
     }
@@ -855,18 +971,38 @@ mod tests {
             div().border_l_1().border_color(line),
             "a guide",
         );
-        same(div().float_shadow(), div().shadow_sm(), "a floating button");
-        let soft = vec![BoxShadow {
-            color: line,
-            offset: point(px(0.), px(8.)),
-            blur_radius: px(24.),
-            spread_radius: px(0.),
-            inset: false,
-        }];
         same(
-            div().drop_shadow(soft.clone(), &Palette::base()),
-            div().shadow(soft),
-            "an overlay's shadow",
+            div().float_shadow(&Palette::base()),
+            div().shadow_sm(),
+            "a floating button",
+        );
+        let p = Palette::base();
+        let soft = |x: f32, y: f32, blur: f32, spread: f32, share: f32| {
+            div().shadow(vec![BoxShadow {
+                color: p.shadow.opacity(share),
+                offset: point(px(x), px(y)),
+                blur_radius: px(blur),
+                spread_radius: px(spread),
+                inset: false,
+            }])
+        };
+        for (afloat, before) in [
+            (Afloat::Tooltip, div()),
+            (Afloat::Menu, soft(0., 12., 32., 0., 0.5)),
+            (Afloat::Action, soft(0., 8., 24., 0., 0.5)),
+            (Afloat::Toast, soft(0., 14., 36., 0., 0.55)),
+            (Afloat::Dialog, soft(0., 24., 60., 0., 0.6)),
+            (Afloat::Drawer, soft(20., 0., 40., -20., 0.8)),
+            (Afloat::DrawerRight, soft(-20., 0., 40., -20., 0.8)),
+            (Afloat::Detail, soft(-24., 0., 60., 0., 0.5)),
+            (Afloat::Held, soft(0., 6., 16., 0., 0.5)),
+        ] {
+            same(div().afloat(afloat, 1., &p), before, "what floats");
+        }
+        same(
+            div().surface(Surface::new(Round::Control.or(px(7.)).grown(3.)).ring(line)),
+            div().rounded(px(10.)).border_1().border_color(line),
+            "a focus ring",
         );
         assert_eq!(Role::default(), Role::Shadow);
         assert_eq!(Role::Shadow.of(&Palette::base()), Palette::base().shadow);
@@ -901,7 +1037,7 @@ mod tests {
                     inset: false,
                 }];
                 assert_eq!(
-                    style(div().drop_shadow(Vec::new(), &p)),
+                    style(div().afloat(Afloat::Menu, 1., &p)),
                     style(div().shadow(hard)),
                     "{role:?}"
                 );
@@ -929,7 +1065,7 @@ mod tests {
             style(div().rounded(px(0.)).border(px(2.)).border_color(line))
         );
         assert_eq!(
-            style(div().drop_shadow(Vec::new(), &p)),
+            style(div().afloat(Afloat::Menu, 1., &p)),
             style(div().shadow(vec![BoxShadow {
                 color: p.line2,
                 offset: point(px(3.), px(3.)),

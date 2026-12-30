@@ -34,10 +34,10 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AvailableSpace, BoxShadow, Context, CursorStyle,
-    DispatchPhase, Div, ElementId, Entity, EntityId, Global, HitboxBehavior, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, RenderOnce, ScrollHandle, SharedString, Stateful,
+    AnyElement, App, AppContext as _, AvailableSpace, Context, CursorStyle, DispatchPhase, Div,
+    ElementId, Entity, EntityId, Global, HitboxBehavior, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
+    Pixels, Point, Render, RenderOnce, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, TestSupportExt, Window,
     WindowId, canvas, deferred, div, point, px,
 };
@@ -51,6 +51,7 @@ use crate::motion::{HOVER, Motion, PANEL};
 use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::tokens::{Afloat, Round};
 use crate::typography::{FontRole, Type as _};
 
 /// How far the pointer goes, in pixels, before a press takes and is no longer a click.
@@ -230,21 +231,16 @@ fn card(label: SharedString, count: usize, shown: f32, cx: &App) -> impl IntoEle
         .flex()
         .flex_none()
         .items_center()
-        .gap(space::SM)
+        .gap(space::step(space::SM))
         .px(px(10.))
         .py(px(6.))
         .opacity(shown)
-        .surface(Surface::new(radius::LIST_ROW).fill(p.card).line(p.line2))
-        .drop_shadow(
-            vec![BoxShadow {
-                color: p.shadow.opacity(0.5),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
-                inset: false,
-            }],
-            &p,
+        .surface(
+            Surface::new(Round::Control.or(radius::LIST_ROW))
+                .fill(p.card)
+                .line(p.line2),
         )
+        .afloat(Afloat::Held, 1., &p)
         .child(
             div()
                 .flex_none()
@@ -695,15 +691,19 @@ impl RenderOnce for CarryPlace {
             .children(finding)
             // The fill is behind what it holds, the line around it.
             .when(t > 0., |element| {
-                element
-                    .child(shape().surface(Surface::new(radius::LIST_ROW).fill(p.hover.opacity(t))))
+                element.child(shape().surface(
+                    Surface::new(Round::Control.or(radius::LIST_ROW)).fill(p.hover.opacity(t)),
+                ))
             })
             .children(self.children)
             .when(t > 0., |element| {
                 element.child(
                     shape()
                         .id(light)
-                        .surface(Surface::new(radius::LIST_ROW).line(p.acc.opacity(t)))
+                        .surface(
+                            Surface::new(Round::Control.or(radius::LIST_ROW))
+                                .line(p.acc.opacity(t)),
+                        )
                         .test_support(),
                 )
             })

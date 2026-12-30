@@ -46,6 +46,7 @@ use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
 use crate::stepper::{StepFace, step_button, stepped, widest};
 use crate::theme::{Palette, palette};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, control_font, drawn};
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -374,7 +375,7 @@ impl RenderOnce for Segmented {
                     .items_center()
                     .justify_center()
                     .whitespace_nowrap()
-                    .corners(px(6.))
+                    .corners(Round::Small.or(px(6.)))
                     .control_face()
                     .text_in(FontRole::Control, TEXT);
                 segment = if counted {
@@ -515,7 +516,7 @@ impl RenderOnce for Segmented {
                     .left(px(highlight_left))
                     .w(px(highlight_width))
                     .h(px(height - 2. * INSET - 2. * border))
-                    .surface(Surface::new(px(6.)).fill(fill.opacity(shown)))
+                    .surface(Surface::new(Round::Small.or(px(6.))).fill(fill.opacity(shown)))
                     .test_support(),
             )
             .children(segments);
@@ -528,7 +529,11 @@ impl RenderOnce for Segmented {
             .px(px(INSET))
             .w(px(width))
             .h(px(height))
-            .surface(Surface::new(px(8.)).fill(p.field).line(p.field_line))
+            .surface(
+                Surface::new(Round::Control.or(px(8.)))
+                    .fill(p.field)
+                    .line(p.field_line),
+            )
             .child(
                 div()
                     .id(part(&self.id, "scroll"))
@@ -552,10 +557,10 @@ impl RenderOnce for Segmented {
         };
         if ring > 0.0 {
             control = control.child(
-                div()
-                    .absolute()
-                    .inset(px(-FOCUS_GAP))
-                    .surface(Surface::new(px(8. + FOCUS_GAP)).line(ring_ink.opacity(ring))),
+                div().absolute().inset(px(-FOCUS_GAP)).surface(
+                    Surface::new(Round::Control.or(px(8.)).grown(FOCUS_GAP))
+                        .ring(ring_ink.opacity(ring)),
+                ),
             );
         }
         if on_number && !disabled {

@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AccessibleAction, Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
-    Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
+    Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, Transformation, Window, anchored, deferred, div, point, px, radians,
 };
 
@@ -31,12 +31,13 @@ use crate::hold::{By, Hold, OnHold, hold, let_go, take_hold, turn};
 use crate::icons::{Icon, icon};
 use crate::interact::{choose, fade, feel, focus_ring, wire_with};
 use crate::layer;
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PRESSED, TOOLTIP};
 use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
 use crate::through::Through;
+use crate::tokens::{Afloat, Round, rounded};
 use crate::typography::{FontRole, Type, drawn_line, lowered};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -440,7 +441,7 @@ impl RenderOnce for Button {
         let shape = if round {
             Surface::full()
         } else {
-            Surface::new(radius::BUTTON)
+            Surface::new(Round::Control.or(radius::BUTTON))
         };
         let outline = shape.fill(background).line_some(border);
         let outline = match self.dashed {
@@ -450,7 +451,7 @@ impl RenderOnce for Button {
         // A joined part's surface goes on past the seam, where it is cut off: square there, and
         // without a border.
         let joined = self.joined;
-        let past = px(f32::from(radius::BUTTON) + SPILL);
+        let past = rounded(Round::Control, radius::BUTTON) + px(SPILL);
         let (before, after) = match joined {
             None => (px(0.), px(0.)),
             Some(Joined::First) => (px(0.), past),
@@ -479,7 +480,7 @@ impl RenderOnce for Button {
                 .bottom(inset - dy)
                 .left(inset + dx - before)
                 .right(inset - dx - after)
-                .when(self.kind == ButtonKind::Float, |d| d.float_shadow())
+                .when(self.kind == ButtonKind::Float, |d| d.float_shadow(&p))
                 .surface(outline)
                 .test_support()
                 .into_any_element(),
@@ -522,7 +523,7 @@ impl RenderOnce for Button {
             .text_color(ink_now)
             .control_text()
             .text_in(FontRole::Control, 13.)
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .whitespace_nowrap()
             .children(layers);
         // Disabled while it has the focus (what it does is under way), it keeps it.
@@ -539,13 +540,13 @@ impl RenderOnce for Button {
             let ring = if round {
                 Surface::full()
             } else {
-                Surface::new(radius::BUTTON + px(FOCUS_GAP))
+                Surface::new(Round::Control.or(radius::BUTTON).grown(FOCUS_GAP))
             };
             button = button.child(
                 div()
                     .absolute()
                     .inset(px(-FOCUS_GAP))
-                    .surface(ring.line(ink.opacity(focused))),
+                    .surface(ring.ring(ink.opacity(focused))),
             );
         }
         button = match self.kind {
@@ -761,11 +762,11 @@ impl RenderOnce for Badge {
             .min_w(px(14.))
             .h(px(drawn_line(FontRole::Mono, 9.5, 14.)))
             .px(px(3.))
-            .surface(Surface::new(px(7.)).fill(p.wait))
+            .surface(Surface::new(Radius::Px(px(7.))).fill(p.wait))
             .text_color(p.on_wait)
             .mono(9.5)
             .text_lines(FontRole::Mono, 9.5, 14.)
-            .font_weight(FontWeight::SEMIBOLD)
+            .semibold()
             .flex()
             .justify_center()
             .child(text)
@@ -803,7 +804,12 @@ fn bubble(text: SharedString, p: Palette) -> gpui_kit::Div {
     div()
         .px(px(8.))
         .py(px(4.))
-        .surface(Surface::new(px(6.)).fill(p.card2).line(p.line2))
+        .surface(
+            Surface::new(Round::Small.or(px(6.)))
+                .fill(p.card2)
+                .line(p.line2),
+        )
+        .afloat(Afloat::Tooltip, 1., &p)
         .text_color(p.text)
         .ui_text()
         .text_in(FontRole::Ui, 12.)

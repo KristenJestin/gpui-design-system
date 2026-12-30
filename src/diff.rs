@@ -16,6 +16,7 @@ use crate::ids::part;
 use crate::look::{Shaped as _, Surface};
 use crate::space;
 use crate::theme::{Palette, palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type, widened};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,17 +111,17 @@ impl RenderOnce for DiffLines {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .surface(Surface::new(radius::LIST_ROW).line(p.line))
+            .surface(Surface::new(Round::Control.or(radius::LIST_ROW)).line(p.line))
             .children(self.lines.into_iter().enumerate().map(|(at, line)| {
                 let label = format!("{} {}", line.sign(), line.text);
                 let mut row = div()
                     .id(part(&id, &format!("line-{at}")))
                     .says(label)
                     .w_full()
-                    .px(space::SM)
+                    .px(space::step(space::SM))
                     .py(px(1.))
                     .flex()
-                    .gap(space::SM)
+                    .gap(space::step(space::SM))
                     .mono(11.5)
                     .text_color(line.ink(&p));
                 if let Some(fill) = line.fill(&p) {

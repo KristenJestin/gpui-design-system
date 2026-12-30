@@ -29,10 +29,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, BoxShadow, Context, CursorStyle, DispatchPhase, ElementId, Entity,
-    FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, deferred, div, point, px,
+    AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, ElementId, Entity, FocusHandle,
+    InteractiveElement, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement,
+    Pixels, Point, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
+    TestSupportExt, Window, canvas, deferred, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -46,6 +46,7 @@ use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::{Afloat, Round, lasting};
 use crate::typography::{FontRole, Type, room};
 use crate::unfolding::chevron;
 
@@ -773,7 +774,7 @@ impl State {
         let mut old = std::mem::take(&mut self.entries);
         old.retain(|e| {
             e.gone
-                .is_none_or(|at| !reduce && now.saturating_duration_since(at) < PANEL)
+                .is_none_or(|at| !reduce && now.saturating_duration_since(at) < lasting(PANEL))
         });
         let entering = memos
             .iter()
@@ -1074,16 +1075,9 @@ fn placed(id: ElementId, unit: &Unit, plan: &Plan, content: AnyElement, cx: &App
     let lifted = plan.is_lifted(unit);
     if lifted {
         let p = palette(cx);
-        frame = frame.bg(p.card.opacity(plan.lift)).drop_shadow(
-            vec![BoxShadow {
-                color: p.shadow.opacity(0.5 * plan.lift),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
-                inset: false,
-            }],
-            &p,
-        );
+        frame = frame
+            .bg(p.card.opacity(plan.lift))
+            .afloat(Afloat::Held, plan.lift, &p);
     }
     let frame = frame.child(content).test_support();
     if lifted {
@@ -1223,10 +1217,10 @@ impl RenderOnce for Reorderable {
                     FontRole::Mono,
                     11.,
                 ))
-                .px(space::SM)
+                .px(space::step(space::SM))
                 .flex()
                 .items_center()
-                .gap(space::SM)
+                .gap(space::step(space::SM))
                 .cursor_pointer();
             if !leaving {
                 header = header
@@ -1319,7 +1313,7 @@ impl RenderOnce for Reorderable {
                             .flex_none()
                             .ui_face()
                             .text_in(FontRole::Ui, 12.)
-                            .font_weight(FontWeight::MEDIUM)
+                            .medium()
                             .text_color(name)
                             .whitespace_nowrap()
                             .child(title)
@@ -1394,7 +1388,11 @@ impl RenderOnce for Reorderable {
                     .left_0()
                     .w_full()
                     .h(px(h))
-                    .surface(Surface::new(px(8.)).line(p.line2.opacity(t)).dashed())
+                    .surface(
+                        Surface::new(Round::Control.or(px(8.)))
+                            .line(p.line2.opacity(t))
+                            .dashed(),
+                    )
                     .test_support(),
             );
         }

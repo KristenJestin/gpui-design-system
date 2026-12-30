@@ -25,13 +25,14 @@ use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::{choose, fade, feel, wire, wire_with};
 use crate::listing::{Item, Placement};
-use crate::look::{Shaped as _, Side, Surface, Which, look};
+use crate::look::{Radius, Shaped as _, Side, Surface, Which, look};
 use crate::menu::Menu;
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::rename::{Rename, Renaming, renaming};
 use crate::reveal::{Shown, changed, drive};
 use crate::tag::Tag;
 use crate::theme::{palette, radius};
+use crate::tokens::{Round, tokens};
 use crate::typography::{FontRole, Type, room};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -276,6 +277,7 @@ impl RenderOnce for TreeRow {
         // A line of the row holds the title, or a word in the mono face (`meta`).
         let holds = |height: f32| room(room(px(height), FontRole::Ui, text), FontRole::Mono, 11.);
         let title_line = holds(TITLE_LINE);
+        let least = tokens().height().row.unwrap_or_default();
         // The levels above it, for a row that is not inside them.
         let above = match in_tree {
             true => self.level.unwrap_or(1).saturating_sub(1),
@@ -294,15 +296,15 @@ impl RenderOnce for TreeRow {
             .items_center()
             .gap(px(if top { 8. } else { 7. }))
             .h(match (top, self.second.is_some()) {
-                (true, _) => holds(32.),
-                (false, false) => holds(28.),
+                (true, _) => holds(32.).max(least),
+                (false, false) => holds(28.).max(least),
                 (false, true) => title_line + holds(TWO_LINES - TITLE_LINE),
             })
             .px(px(8.))
             .when(above > 0, |d| {
                 d.relative().pl(px(8. + INDENT * above as f32))
             })
-            .surface(Surface::new(radius::ROW).fill(background))
+            .surface(Surface::new(Round::Control.or(radius::ROW)).fill(background))
             .children((0..above).map(|level| {
                 let line = div().absolute().top_0().bottom_0();
                 line.left(px(GUIDE + INDENT * level as f32))
@@ -311,7 +313,7 @@ impl RenderOnce for TreeRow {
             .text_color(ink)
             .ui_text()
             .text_in(FontRole::Ui, text)
-            .when(top, |d| d.font_weight(FontWeight::MEDIUM))
+            .when(top, |d| d.medium())
             .when(self.expanded.is_some(), |d| {
                 d.aria_expanded(self.expanded == Some(true))
             });
@@ -347,7 +349,7 @@ impl RenderOnce for TreeRow {
             crate::seen::note(&part(&self.id, "chevron"), shown);
             let chevron = icon(Icon::Chevron)
                 .size(px(12.))
-                .text_color(p.faint)
+                .text_color(p.faint_over(chosen))
                 .with_transformation(Transformation::rotate(radians(angle)));
             let chevron = match on_toggle {
                 Some(on_toggle) => div()
@@ -711,7 +713,7 @@ pub fn tree_tie_at(
                 .h(px(first_line + at.from))
                 .edge(Side::Left, ink)
                 .edge(Side::Bottom, ink)
-                .corners_at(px(TIE_TURN), Which::BottomLeft)
+                .corners_at(Radius::Px(px(TIE_TURN)), Which::BottomLeft)
                 .test_support(),
         )
         .when(!tie.last, |d| {
@@ -794,7 +796,7 @@ pub fn section_label(text: &str, cx: &App) -> impl IntoElement {
         .pt(px(10.))
         .pb(px(6.))
         .mono(11.)
-        .font_weight(FontWeight::MEDIUM)
+        .medium()
         .text_color(p.faint)
         .child(text.to_uppercase())
 }
@@ -1096,11 +1098,12 @@ impl RenderOnce for ListRow {
             .text_color(p.text)
             .ui_text();
         // A card's first and last rows take its corners, so that a notched card's are notched.
+        let inside = Round::Card.or(radius::CARD).grown(-1.);
         let shape = match (self.in_card, self.corners) {
-            (false, _) => Some(Surface::new(radius::LIST_ROW)),
-            (true, (true, true)) => Some(Surface::new(px(11.))),
-            (true, (true, false)) => Some(Surface::new(px(11.)).at(Which::Top)),
-            (true, (false, true)) => Some(Surface::new(px(11.)).at(Which::Bottom)),
+            (false, _) => Some(Surface::new(Round::Control.or(radius::LIST_ROW))),
+            (true, (true, true)) => Some(Surface::new(inside)),
+            (true, (true, false)) => Some(Surface::new(inside).at(Which::Top)),
+            (true, (false, true)) => Some(Surface::new(inside).at(Which::Bottom)),
             (true, (false, false)) => None,
         };
         row = match shape {
@@ -1109,13 +1112,16 @@ impl RenderOnce for ListRow {
         };
         row = if self.in_card {
             row.gap(px(12.))
-                .min_h(px(52.))
+                .min_h(tokens().height().setting.unwrap_or(px(52.)))
                 .pt(px(10.))
                 .pb(px(10.))
                 .pl(px(14.))
                 .pr(px(8.))
         } else {
-            row.gap(px(10.)).px(px(10.)).py(px(8.))
+            row.gap(px(10.))
+                .px(px(10.))
+                .py(px(8.))
+                .when_some(tokens().height().row, |d, least| d.min_h(least))
         };
         let gap = if self.in_card { 8. } else { 6. };
         let tags = tag_slots(&self.id, &self.tags, self.tags_shown, gap, window, cx);
@@ -1142,10 +1148,10 @@ impl RenderOnce for ListRow {
                 let title_id = ElementId::Name(format!("{}-title", self.id).into());
                 let name = div()
                     .id(title_id.clone())
-                    .font_weight(FontWeight::MEDIUM)
+                    .medium()
                     .text_ellipsis()
                     .overflow_hidden()
-                    .when(mono, |d| d.mono(13.).font_weight(FontWeight::MEDIUM))
+                    .when(mono, |d| d.mono(13.).medium())
                     .child(match self.pieces {
                         Some(pieces) => {
                             let mut at = 0;
@@ -1157,7 +1163,7 @@ impl RenderOnce for ListRow {
                                     hit.then_some((
                                         range,
                                         HighlightStyle {
-                                            color: Some(p.acc),
+                                            color: Some(p.acc_ink()),
                                             font_weight: Some(FontWeight::SEMIBOLD),
                                             ..Default::default()
                                         },
@@ -1180,8 +1186,8 @@ impl RenderOnce for ListRow {
                     Some(field) => div()
                         .flex_1()
                         .min_w_0()
-                        .font_weight(FontWeight::MEDIUM)
-                        .when(mono, |d| d.mono(13.).font_weight(FontWeight::MEDIUM))
+                        .medium()
+                        .when(mono, |d| d.mono(13.).medium())
                         .child(field)
                         .into_any_element(),
                     None => {
@@ -1215,7 +1221,7 @@ impl RenderOnce for ListRow {
                                 .id(ElementId::Name(format!("{}-detail", self.id).into()))
                                 .ml(px(gap))
                                 .mono(11.5)
-                                .text_color(p.faint)
+                                .text_color(p.faint_over(chosen))
                                 .says(detail.clone())
                                 .child(detail)
                                 .test_support(),
@@ -1250,7 +1256,7 @@ impl RenderOnce for ListRow {
                     div()
                         .flex_none()
                         .mono(11.)
-                        .text_color(p.faint)
+                        .text_color(p.faint_over(chosen))
                         .whitespace_nowrap()
                         .child(text),
                 )
@@ -1344,7 +1350,11 @@ impl RenderOnce for ListCard {
         let frame = div()
             .id(self.id.clone())
             .role(Role::List)
-            .surface(Surface::new(radius::CARD).fill(p.card).line(p.line))
+            .surface(
+                Surface::new(Round::Card.or(radius::CARD))
+                    .fill(p.card)
+                    .line(p.line),
+            )
             .overflow_hidden();
         match self.scrolling {
             Some((scroll, max_height)) => frame.child(

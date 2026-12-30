@@ -101,6 +101,7 @@ pub mod theme;
 mod through;
 pub mod toast;
 pub mod token_field;
+pub mod tokens;
 pub mod tree_tile;
 pub mod typography;
 pub mod unfolding;
@@ -199,6 +200,9 @@ pub use tag::Tag;
 pub use theme::{Palette, Theme, palette};
 pub use toast::{Toast, ToastKind, ToastStack, toast};
 pub use token_field::{Piece, Token, TokenEvent, TokenField, TokenLook, TokenText};
+pub use tokens::{
+    Afloat, Durations, Heights, Radii, Round, SoftShadow, TextStep, TextStyle, Tokens, tokens,
+};
 pub use tree_tile::TreeTile;
 pub use typography::{FontRole, Type};
 pub use unfolding::{Summary, Unfolding};
@@ -220,6 +224,20 @@ pub fn init_with(identity: Identity, look: Look, cx: &mut App) {
 /// [`init_with`], the look's faces set by `typeset`: a mono face of the application's own, and
 /// the pixel grid of each face that has one.
 pub fn init_with_typeset(identity: Identity, look: Look, typeset: Typeset, cx: &mut App) {
+    init_with_tokens(identity, look, typeset, Tokens::default(), cx);
+}
+
+/// [`init_with_typeset`], with what the application gives of its design by name: radii, the scale
+/// of its texts, steps, soft shadows, durations and curves, heights, the focus ring.
+pub fn init_with_tokens(
+    identity: Identity,
+    look: Look,
+    typeset: Typeset,
+    tokens: Tokens,
+    cx: &mut App,
+) {
+    // First: what follows is measured and moved with them.
+    tokens::install(&tokens, &look);
     // With charts, gpui-kit's own `init` would also start all of gpui-component, whose theme
     // restyles the base layer (its scrollbars): the kit needs its charts alone, which read no
     // more than a few colours it gives them. Without charts, gpui-kit starts what the application

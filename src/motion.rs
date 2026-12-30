@@ -3,9 +3,14 @@
 //! A [`Motion`] is a plain value a view owns. It knows nothing of GPUI: the view samples it with
 //! the executor's clock while rendering and asks for the next frame only while it runs, so
 //! nothing is redrawn once every motion has reached its target.
+//!
+//! The durations are the kit's own, and names: a motion over [`PANEL`] lasts what the application
+//! says a panel does ([`Durations`](crate::tokens::Durations)), along its curve ([`Curve`]).
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+use crate::tokens;
 
 /// A block, row, card or item appears.
 pub const ENTER: Duration = Duration::from_millis(240);
@@ -61,6 +66,46 @@ pub fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+/// The curve a value follows to its target.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Curve {
+    /// [`ease_out_cubic`], the kit's own.
+    #[default]
+    OutCubic,
+    /// The cubic Bézier of the points `(x1, y1)` and `(x2, y2)`, as CSS's `cubic-bezier`. A `y`
+    /// outside of 0 and 1 goes past the target and comes back.
+    Bezier(f32, f32, f32, f32),
+}
+
+impl Curve {
+    /// How far the value is at `t` (0 to 1) of its time.
+    pub fn at(self, t: f32) -> f32 {
+        let Self::Bezier(x1, y1, x2, y2) = self else {
+            return ease_out_cubic(t);
+        };
+        let t = t.clamp(0.0, 1.0);
+        if t == 0.0 || t == 1.0 {
+            return t;
+        }
+        let along = |a: f32, b: f32, s: f32| {
+            let r = 1.0 - s;
+            3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+        };
+        // x grows with s once its points are within 0 and 1: halving finds it.
+        let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            if along(x1, x2, middle) < t {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        along(y1, y2, (low + high) / 2.0)
+    }
+}
+
 /// One animated number, retargetable at any time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
@@ -70,17 +115,39 @@ pub struct Motion {
     start: Option<Instant>,
     delay: Duration,
     duration: Duration,
+    /// The one of the current run.
+    curve: Curve,
+    small: bool,
 }
 
 impl Motion {
     /// A value at rest.
     pub fn settled(value: f32) -> Self {
         Self {
+            curve: Curve::OutCubic,
+            small: false,
             from: value,
             to: value,
             start: None,
             delay: Duration::ZERO,
             duration: Duration::ZERO,
+        }
+    }
+
+    /// The same for a small thing (a knob, a tick, a dot), which has a curve of its own
+    /// ([`Tokens::small_curve`](crate::Tokens::small_curve)): its value may go past its target on
+    /// the way.
+    pub fn small(self) -> Self {
+        Self {
+            small: true,
+            ..self
+        }
+    }
+
+    fn at_rest(&self, value: f32) -> Self {
+        Self {
+            small: self.small,
+            ..Self::settled(value)
         }
     }
 
@@ -104,12 +171,13 @@ impl Motion {
         reduce: bool,
     ) {
         let current = self.value(now);
+        let duration = tokens::lasting(duration);
         if reduce || duration.is_zero() {
-            *self = Self::settled(target);
+            *self = self.at_rest(target);
             return;
         }
         if current == target && !self.is_running(now) {
-            *self = Self::settled(target);
+            *self = self.at_rest(target);
             return;
         }
         *self = Self {
@@ -118,6 +186,8 @@ impl Motion {
             start: Some(now),
             delay,
             duration,
+            curve: tokens::curve(self.small),
+            small: self.small,
         };
     }
 
@@ -131,7 +201,7 @@ impl Motion {
         now: Instant,
         reduce: bool,
     ) {
-        *self = Self::settled(from);
+        *self = self.at_rest(from);
         self.animate_after(to, delay, duration, now, reduce);
     }
 
@@ -147,7 +217,7 @@ impl Motion {
         if t >= 1.0 {
             return self.to;
         }
-        self.from + (self.to - self.from) * ease_out_cubic(t)
+        self.from + (self.to - self.from) * self.curve.at(t)
     }
 
     /// Whether frames are still needed to draw this value.
@@ -159,7 +229,7 @@ impl Motion {
     /// Forgets a finished run, so the next sample needs no clock.
     pub fn settle(&mut self, now: Instant) {
         if self.start.is_some() && !self.is_running(now) {
-            *self = Self::settled(self.to);
+            *self = self.at_rest(self.to);
         }
     }
 }
@@ -211,6 +281,57 @@ mod tests {
         m.play(0.0, 1.0, STAGGER, ENTER, now, true);
         assert_eq!(m.value(now), 1.0);
         assert!(!m.is_running(now));
+    }
+
+    #[test]
+    fn a_bezier_curve_is_the_one_css_draws() {
+        // The kit's own ease, as CSS writes it.
+        let out = Curve::Bezier(0.215, 0.61, 0.355, 1.0);
+        for step in 0..=20 {
+            let t = step as f32 / 20.0;
+            assert!((out.at(t) - ease_out_cubic(t)).abs() < 0.03, "at {t}");
+            assert_eq!(Curve::OutCubic.at(t), ease_out_cubic(t));
+        }
+        let settle = Curve::Bezier(0.34, 1.56, 0.64, 1.0);
+        assert_eq!((settle.at(0.0), settle.at(1.0)), (0.0, 1.0));
+        assert!(settle.at(0.6) > 1.0, "past its end: {}", settle.at(0.6));
+    }
+
+    #[test]
+    fn an_application_s_durations_and_curves_are_the_ones_of_what_moves() {
+        let look = crate::Look::default();
+        let ms = Duration::from_millis;
+        let given = tokens::Tokens::new()
+            .durations(tokens::Durations {
+                panel: ms(100),
+                ..Default::default()
+            })
+            .curve(Curve::Bezier(0.0, 0.0, 1.0, 1.0))
+            .small_curve(Curve::Bezier(0.34, 1.56, 0.64, 1.0));
+        tokens::install(&given, &look);
+        let now = t0();
+        let (mut all, mut small) = (Motion::settled(0.0), Motion::settled(0.0).small());
+        all.animate(1.0, PANEL, now, false);
+        small.animate(1.0, PANEL, now, false);
+        assert!(
+            (all.value(now + ms(50)) - 0.5).abs() < 0.01,
+            "a straight line"
+        );
+        assert!(
+            small.value(now + ms(60)) > 1.0,
+            "a small thing goes past its end"
+        );
+        assert!(!all.is_running(now + ms(100)) && !small.is_running(now + ms(100)));
+        // One that was still keeps its own curve when it moves again.
+        small.settle(now + ms(100));
+        small.animate(0.0, PANEL, now + ms(100), false);
+        assert!(small.value(now + ms(160)) < 0.0);
+        all.animate(0.0, HOVER, now + ms(100), false);
+        assert!(
+            all.is_running(now + ms(239)),
+            "the others last what they did"
+        );
+        tokens::install(&tokens::Tokens::default(), &look);
     }
 
     #[test]

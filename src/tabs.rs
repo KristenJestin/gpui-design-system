@@ -43,11 +43,12 @@ use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
-use crate::look::{Shaped as _, Side, Surface, Which, look};
+use crate::look::{Radius, Shaped as _, Side, Surface, Which, look};
 use crate::motion::{Motion, PANEL, SWAP_FROM};
 use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type, control_font, drawn, mono_font};
 
 /// What a counted tab remembers between frames: the count it last said (it keeps saying it while
@@ -620,7 +621,7 @@ impl RenderOnce for Tabs {
                         None => (None, dot.map(|dot| dot.right(px((pad - DOT) / 2.)))),
                     };
                     d.surface(
-                        Surface::new(px(6.))
+                        Surface::new(Round::Small.or(px(6.)))
                             .at(Which::Top)
                             .fill(p.hover.opacity(hover * (1. - near))),
                     )
@@ -661,7 +662,7 @@ impl RenderOnce for Tabs {
                     .left(px(mark_left))
                     .w(px(mark_width))
                     .h(px(BAR))
-                    .surface(Surface::new(px(2.)).at(Which::Top).fill(p.acc))
+                    .surface(Surface::new(Radius::Px(px(2.))).at(Which::Top).fill(p.acc))
                     .test_support(),
             )
             .children(crate::follow::stop(focus.is_focused(window)));
@@ -674,7 +675,7 @@ impl RenderOnce for Tabs {
                     .left(px(mark_left + 1.))
                     .w(px((mark_width - 2.).max(0.)))
                     .h(px(height - BAR - 2.))
-                    .surface(Surface::new(px(6.)).line(ring_ink.opacity(ring))),
+                    .surface(Surface::new(Round::Small.or(px(6.))).ring(ring_ink.opacity(ring))),
             );
         }
         if !live.is_empty() {

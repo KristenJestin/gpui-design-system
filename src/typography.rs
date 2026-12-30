@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use crate::look::{fit, given_mono, look, on_font_grid};
+use crate::tokens::{TextStep, given_text, label_weight, tokens};
 
 pub const UI: &str = "Geist";
 pub const MONO: &str = "Geist Mono";
@@ -65,8 +66,10 @@ pub enum FontRole {
     Mono,
 }
 
-/// The size a text of `size` px is drawn at in the face of `role`.
+/// The size a text of `size` px is drawn at in the face of `role`: that of its step when the
+/// application gives one ([`Tokens::text`](crate::Tokens::text)), on the grid of the face.
 pub(crate) fn drawn(role: FontRole, size: f32) -> f32 {
+    let size = given_text(role, size).map_or(size, |given| given.size);
     on_font_grid(role, size).unwrap_or(size)
 }
 
@@ -75,9 +78,12 @@ fn least_line(size: f32) -> f32 {
     (size * 1.25).ceil()
 }
 
-/// The line, `line` px at the size asked, of a text of `size` px in the face of `role`: it grows
-/// by as much as a pixel grid makes the text grow, to a whole pixel.
+/// The line, `line` px at the size asked, of a text of `size` px in the face of `role`, or the
+/// line of the step the application gives: it grows by as much as a pixel grid makes the text
+/// grow, to a whole pixel.
 pub(crate) fn drawn_line(role: FontRole, size: f32, line: f32) -> f32 {
+    let (size, line) =
+        given_text(role, size).map_or((size, line), |given| (given.size, given.line));
     match on_font_grid(role, size) {
         Some(at) if at > size => (line + at - size).ceil().max(least_line(at)),
         _ => line,
@@ -87,6 +93,9 @@ pub(crate) fn drawn_line(role: FontRole, size: f32, line: f32) -> f32 {
 /// The line a text with none of its own needs, when a pixel grid may have made it too tall for
 /// the one around it. A control's words are one line in a tight box: theirs is the least one.
 pub(crate) fn own_line(role: FontRole, size: f32) -> Option<f32> {
+    if let Some(given) = given_text(role, size) {
+        return Some(drawn_line(role, size, given.line));
+    }
     let at = on_font_grid(role, size)?;
     match role {
         FontRole::Control => Some(least_line(at)),
@@ -131,7 +140,7 @@ pub trait Type: Styled + Sized {
     /// multiple of the face's pixel grid when the look gives it one. It names no face: the element
     /// has it from [`title_text`](Self::title_text) and its like, or from around it.
     fn text_in(self, role: FontRole, size: f32) -> Self {
-        let sized = self.text_size(px(drawn(role, size)));
+        let sized = weighted(self.text_size(px(drawn(role, size))), role, size);
         match own_line(role, size) {
             Some(line) => sized.line_height(px(line)),
             None => sized,
@@ -141,8 +150,19 @@ pub trait Type: Styled + Sized {
     /// [`text_in`](Self::text_in) on lines of `line` px, which grow with the text when its grid
     /// makes it larger.
     fn text_lines(self, role: FontRole, size: f32, line: f32) -> Self {
-        self.text_size(px(drawn(role, size)))
-            .line_height(px(drawn_line(role, size, line)))
+        let sized = self
+            .text_size(px(drawn(role, size)))
+            .line_height(px(drawn_line(role, size, line)));
+        weighted(sized, role, size)
+    }
+
+    /// The size, the line and the weight of `step`, on the scale the application gives
+    /// ([`Tokens::text`](crate::Tokens::text)), the kit's own otherwise. It names no face.
+    fn text_step(self, step: TextStep) -> Self {
+        let style = tokens().text_style(step);
+        self.text_size(px(style.size))
+            .line_height(px(style.line))
+            .font_weight(FontWeight(style.weight))
     }
 
     /// The interface face alone, at the size and the figures around it.
@@ -182,8 +202,10 @@ pub trait Type: Styled + Sized {
             .text_lines(FontRole::Mono, size, mono_line(size))
     }
 
+    /// The weight of a label: medium, unless the application gives another
+    /// ([`Tokens::label_weight`](crate::Tokens::label_weight)).
     fn medium(self) -> Self {
-        self.font_weight(FontWeight::MEDIUM)
+        self.font_weight(label_weight())
     }
 
     fn semibold(self) -> Self {
@@ -192,6 +214,15 @@ pub trait Type: Styled + Sized {
 }
 
 impl<T: Styled> Type for T {}
+
+/// The weight of the step of a text of `size` px, when the application gives one heavier than a
+/// text's own: the others keep the weight around them.
+fn weighted<T: Styled>(element: T, role: FontRole, size: f32) -> T {
+    match given_text(role, size).filter(|given| given.weight > FontWeight::NORMAL.0) {
+        Some(given) => element.font_weight(FontWeight(given.weight)),
+        None => element,
+    }
+}
 
 fn mono_family() -> SharedString {
     given_mono().unwrap_or(SharedString::new_static(MONO))

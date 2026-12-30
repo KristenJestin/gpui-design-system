@@ -12,9 +12,8 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    div, px,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -214,16 +213,16 @@ impl RenderOnce for Shown {
             )
             .aria_expanded(open)
             .w_full()
-            .px(space::SM)
+            .px(space::step(space::SM))
             .map(|header| match self.header_height {
                 Some(height) => {
                     header.h(room(room(height, FontRole::Mono, 11.), FontRole::Ui, 12.))
                 }
-                None => header.pt(space::SM).pb(space::XS),
+                None => header.pt(space::step(space::SM)).pb(space::step(space::XS)),
             })
             .flex()
             .items_center()
-            .gap(space::SM);
+            .gap(space::step(space::SM));
         // The children go in after the chevron, which the hover inks.
         let mut content: Vec<AnyElement> = Vec::new();
         content.extend(self.select.map(|(state, on_select)| {
@@ -245,7 +244,7 @@ impl RenderOnce for Shown {
                 .says_again(self.title.clone())
                 .flex_none()
                 .mono(11.)
-                .font_weight(FontWeight::MEDIUM)
+                .medium()
                 .whitespace_nowrap()
                 .child(self.title.to_uppercase())
                 .test_support()

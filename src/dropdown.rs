@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, BoxShadow, ElementId, Hsla, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas,
-    deferred, div, point, px,
+    Anchor, AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas, deferred, div,
+    point, px,
 };
 
 use crate::a11y::Says as _;
@@ -27,6 +27,7 @@ use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL, RISE};
 use crate::reveal::changed;
 use crate::theme::palette;
+use crate::tokens::{Afloat, Round, tokens};
 use crate::typography::{FontRole, Type, room};
 
 /// The height of a picker's button, on the look's grid: the list opens this far below its top.
@@ -221,7 +222,7 @@ impl RenderOnce for Dropdown {
         let (open, ink) = (self.open, if self.strong { p.text } else { p.mute });
         let button = hoverable(button, move |d, t| {
             let t = if open { 1.0 } else { t };
-            d.surface(Surface::new(px(7.)).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Control.or(px(7.))).fill(p.hover.opacity(t)))
                 .text_color(mix(ink, p.text, t))
                 .children(content)
         });
@@ -471,17 +472,12 @@ fn overlay(
             Width::Room(room) => d.max_w(room.min(viewport.width - px(16.))),
         })
         .p(px(4.))
-        .surface(Surface::new(px(10.)).fill(p.card).line(p.line2))
-        .drop_shadow(
-            vec![BoxShadow {
-                color: p.shadow.opacity(0.5),
-                offset: point(px(0.), px(12.)),
-                blur_radius: px(32.),
-                spread_radius: px(0.),
-                inset: false,
-            }],
-            &p,
+        .surface(
+            Surface::new(Round::Card.or(px(10.)))
+                .fill(p.card)
+                .line(p.line2),
         )
+        .afloat(Afloat::Menu, 1., &p)
         .ui_text()
         .text_color(p.text)
         .flex()
@@ -691,6 +687,7 @@ impl RenderOnce for MenuItem {
             (ink, hover_ink, hover_bg)
         };
         let selected = self.selected;
+        let faint = p.faint_over(if selected { 1. } else { 0. });
         let marked = fade(
             ElementId::NamedChild(Arc::new(self.id.clone()), "marked".into()),
             self.marked && active,
@@ -727,7 +724,7 @@ impl RenderOnce for MenuItem {
                         let ink = match self.tint {
                             Some(tint) if enabled < 1.0 => mix(p.faint, tint, enabled),
                             Some(tint) => tint,
-                            None => p.faint,
+                            None => faint,
                         };
                         crate::seen::note_colour(&leading_id, ink);
                         icon(glyph).size(px(14. * glyph.scale())).text_color(ink)
@@ -760,7 +757,7 @@ impl RenderOnce for MenuItem {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_in(FontRole::Ui, 11.5)
-                        .text_color(p.faint)
+                        .text_color(faint)
                         .child(detail)
                         .test_support(),
                 )
@@ -770,7 +767,7 @@ impl RenderOnce for MenuItem {
             div()
                 .flex_none()
                 .mono(11.)
-                .text_color(p.faint)
+                .text_color(faint)
                 .child(note)
                 .into_any_element()
         });
@@ -804,7 +801,7 @@ impl RenderOnce for MenuItem {
             .when_some(on, |d, on| d.toggled(on))
             .when_some(described, |d, text| d.aria_description(text))
             .flex_none()
-            .min_h(px(30.))
+            .min_h(tokens().height().row.unwrap_or(px(30.)))
             .px(px(10.))
             .py(px(5.))
             .flex()
@@ -820,7 +817,7 @@ impl RenderOnce for MenuItem {
             let t = if selected { 1.0 } else { t.max(marked) };
             let fill = if selected { p.sel } else { hover_bg.opacity(t) };
             d.text_color(mix(ink, hover_ink, t))
-                .surface(Surface::new(px(6.)).fill(fill))
+                .surface(Surface::new(Round::Control.or(px(6.))).fill(fill))
                 .children(content)
         })
     }

@@ -38,6 +38,7 @@ use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 use crate::unfolding::chevron;
 
@@ -144,7 +145,7 @@ impl RenderOnce for ColourRow {
         let swatch = well(
             part(&id, "swatch"),
             px(SWATCH),
-            px(4.),
+            Round::Small.or(px(4.)),
             self.colour,
             one,
             &p,
@@ -160,10 +161,9 @@ impl RenderOnce for ColourRow {
             .child(said.clone())
             .test_support();
         let ring_line = (ring > 0.).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .surface(Surface::new(radius::LIST_ROW).line(ring_ink.opacity(ring)))
+            div().absolute().inset_0().surface(
+                Surface::new(Round::Control.or(radius::LIST_ROW)).ring(ring_ink.opacity(ring)),
+            )
         });
 
         let mut line = div()
@@ -174,10 +174,10 @@ impl RenderOnce for ColourRow {
             .relative()
             .w_full()
             .min_h(px(30.))
-            .px(space::SM)
+            .px(space::step(space::SM))
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .text_in(FontRole::Ui, 12.5)
             .children(crate::follow::stop(stops.line.is_focused(window)));
         if let Some(on_toggle) = self.on_toggle.clone() {
@@ -195,12 +195,14 @@ impl RenderOnce for ColourRow {
         // The children go in after the surface, which the hover paints.
         let line = hoverable(line, move |d, hover| {
             seen::note(&line_id, hover);
-            d.surface(Surface::new(radius::LIST_ROW).fill(p.hover.opacity(hover)))
-                .child(div().flex_1().min_w_0().flex().child(name))
-                .child(swatch)
-                .child(value)
-                .child(chevron.ink(mix(p.faint, p.text, hover)))
-                .children(ring_line)
+            d.surface(
+                Surface::new(Round::Control.or(radius::LIST_ROW)).fill(p.hover.opacity(hover)),
+            )
+            .child(div().flex_1().min_w_0().flex().child(name))
+            .child(swatch)
+            .child(value)
+            .child(chevron.ink(mix(p.faint, p.text, hover)))
+            .children(ring_line)
         })
         .track_focus(Some(stops.line));
 
@@ -217,7 +219,7 @@ impl RenderOnce for ColourRow {
         let body = div()
             .id(part(&id, "held"))
             .named(Role::Group, self.label)
-            .p(space::SM)
+            .p(space::step(space::SM))
             .track_focus(&stops.picker)
             .child(picker);
 

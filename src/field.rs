@@ -179,7 +179,7 @@ impl RenderOnce for Field {
             .items_baseline()
             .gap(px(4.))
             .text_lines(FontRole::Ui, 12.5, 18.)
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .text_color(p.text)
             .child(text)
             .when(self.optional, |d| {
@@ -196,7 +196,7 @@ impl RenderOnce for Field {
         let label = div()
             .flex()
             .items_baseline()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .h(room(
                 fit(px(18.), drawn_line(FontRole::Ui, 12.5, 18.)),
                 FontRole::Mono,
@@ -237,7 +237,7 @@ impl RenderOnce for Field {
                     .id(warning_id)
                     .named(Role::Status, warning.clone())
                     .text_lines(FontRole::Ui, 12., 17.)
-                    .text_color(p.wait)
+                    .text_color(p.wait_ink())
                     .child(warning)
                     .test_support()
                     .into_any_element()

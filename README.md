@@ -185,6 +185,52 @@ gpui_design_system::init_with_typeset(Identity::new("Notes"), pixel(), typeset, 
 - The labels of a `Chart`'s axes and its tooltip are gpui-component's, at sizes of its own: they
   are not on the grids.
 
+### Radii, texts, steps, shadows and motion by name
+
+What else makes a design an application's own is given by name in a `Tokens`, beside the look and the
+typeset. Everything in it is optional, and what is not given is the kit's own, drawn as before:
+
+```rust
+use gpui_design_system::motion::Curve;
+use gpui_design_system::{Afloat, Heights, Radii, SoftShadow, TextStep, TextStyle, Tokens};
+
+let tokens = Tokens::new()
+    .radii(Radii { small: px(4.), control: px(12.), card: px(20.), dialog: px(24.) })
+    .text(TextStep::Interface, TextStyle::new(15., 22., 400.))
+    .text(TextStep::Title, TextStyle::new(26., 34., 700.))
+    .label_weight(600.)
+    .steps([3., 6., 10., 14., 18., 24., 36.].map(px))
+    .shadow(Afloat::Menu, SoftShadow::new(px(20.), px(48.)))
+    .curve(Curve::Bezier(0.16, 1., 0.3, 1.))
+    .small_curve(Curve::Bezier(0.34, 1.56, 0.64, 1.))
+    .heights(Heights { select: Some(px(38.)), row: Some(px(38.)), ..Heights::default() })
+    .ring(px(3.));
+gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, tokens, cx);
+```
+
+- **Radii** (`Round`): `Small` for a tag, a box to tick, a tooltip; `Control` for the controls and the
+  lines; `Card` for cards, menus and toasts; `Dialog`. A pill stays one, and a ring around a surface
+  is as much rounder as it is away from it. They are for a look whose corners are `Rounded`.
+- **Texts** (`TextStep`): `Title`, `Large`, `Heading`, `Reading`, `Interface`, `Detail`, `Code`,
+  `Small`, each a size, a line and a weight. Every text of the kit is on one, by its face and its
+  size, and takes it; the lines and the controls that hold it follow. A face's pixel grid comes
+  after. `.text_step(TextStep::Reading)` sets a text of the application's.
+- **Steps**: the gaps and paddings the kit takes from its scale (`space`) go to the nearest one, the
+  larger when half way; `space::step(space::LG)` is the same for the application.
+- **Shadows** (`Afloat`): `Tooltip`, `Menu`, `Action`, `Toast`, `Dialog`, `Drawer`, `DrawerRight`,
+  `Detail`, `Held`, in the palette's `shadow`. A look with a hard shadow draws that one instead.
+- **Motion**: `.durations(Durations { panel, ..Durations::default() })` says how long what moves over
+  `motion::PANEL` lasts, the application's own motions included: the constants are names. The
+  small curve is for a switch's knob, a tick, a dot, and may go past its end.
+- **Heights**: a select's field, and the least of a line, of a setting in a card and of a page's
+  title. The other controls' are the look's `sizes`.
+- `tokens()` gives them back: `tokens().radius(Round::Card)`, `.text_style(..)`, `.soft_shadow(..)`.
+
+Four roles of a `Palette` go with it, each `None` until it is given: `acc_ink` and `wait_ink`, for a
+primary or a colour of what waits that is a fill and does not read as a word; `faint_over`, the
+faintest ink over `card2` and `sel`; `focus`, the focus ring, which is the text's where it would not
+stand out at 3:1. `examples/own_look` is such a look, whole and invented: `cargo run --example gallery -- --own`.
+
 GPUI draws no cut corner: a notched surface is drawn by layers under its children, its border
 keeping its room. A child that overflows a notched card or list (a row scrolled under its edge)
 can cover the border and the cut corners, where a rounded one is clipped inside its border.

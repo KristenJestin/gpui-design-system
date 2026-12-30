@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyView, App, BoxShadow, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, point, px,
+    AnyView, App, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement,
+    Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -16,6 +16,7 @@ use crate::interact::{dismiss_on_navigate, open_overlay};
 use crate::look::{Shaped as _, Side as Edge};
 use crate::motion::{Motion, PANEL};
 use crate::theme::palette;
+use crate::tokens::Afloat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -133,9 +134,9 @@ impl Render for Drawer {
             return self.detail_panel(focus, t, window, cx).test_support();
         }
         let offset = -self.width * (1.0 - t);
-        let shadow_x = match self.side {
-            Side::Left => px(20.),
-            Side::Right => px(-20.),
+        let kind = match self.side {
+            Side::Left => Afloat::Drawer,
+            Side::Right => Afloat::DrawerRight,
         };
         let panel = div()
             .id("drawer-panel")
@@ -146,16 +147,7 @@ impl Render for Drawer {
             .bottom_0()
             .w(self.width)
             .bg(p.side)
-            .drop_shadow(
-                vec![BoxShadow {
-                    color: p.shadow.opacity(0.8),
-                    offset: point(shadow_x, px(0.)),
-                    blur_radius: px(40.),
-                    spread_radius: px(-20.),
-                    inset: false,
-                }],
-                &p,
-            )
+            .afloat(kind, 1., &p)
             .child(self.content.clone());
         let panel = match self.side {
             Side::Left => panel.left(offset).edge(Edge::Right, p.line),
@@ -219,16 +211,7 @@ impl Drawer {
             .opacity(t)
             .bg(p.card)
             .edge(Edge::Left, p.line2)
-            .drop_shadow(
-                vec![BoxShadow {
-                    color: p.shadow.opacity(0.5),
-                    offset: point(px(-24.), px(0.)),
-                    blur_radius: px(60.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-                &p,
-            )
+            .afloat(Afloat::Detail, 1., &p)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if this.open && event.keystroke.key == "escape" {
                     cx.stop_propagation();

@@ -178,7 +178,7 @@ impl RenderOnce for Dots {
             .named(Role::List, self.label)
             .flex()
             .items_center()
-            .gap(space::XS)
+            .gap(space::step(space::XS))
             .children(dots)
             .test_support()
     }

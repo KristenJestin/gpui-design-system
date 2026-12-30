@@ -111,16 +111,16 @@ impl RenderOnce for SetHere {
         let line = div()
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .child(
                 div()
                     .id(part("set"))
                     .says(self.set_label.clone())
                     .flex()
                     .items_center()
-                    .gap(space::XS)
+                    .gap(space::step(space::XS))
                     .text_in(FontRole::Ui, 12.)
-                    .text_color(p.acc)
+                    .text_color(p.acc_ink())
                     .child(div().size(px(6.)).corners(Radius::Full).bg(p.acc))
                     .child(self.set_label)
                     .test_support(),
@@ -130,7 +130,7 @@ impl RenderOnce for SetHere {
             .flex()
             .flex_col()
             .child(self.control)
-            .child(presence(part("block"), self.set, line).space(space::SM))
+            .child(presence(part("block"), self.set, line).space(space::step(space::SM)))
             .into_any_element()
     }
 }
@@ -167,7 +167,7 @@ fn on_the_label_line(
         .relative()
         .flex_none()
         .whitespace_nowrap()
-        .pl(space::SM)
+        .pl(space::step(space::SM))
         .child(back)
         .child(measure);
     // A flex box, so the way back keeps its own width inside the clamped one: a block would hand it

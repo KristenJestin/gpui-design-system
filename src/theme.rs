@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, Global, Hsla, Pixels, SharedString, px};
 
-use crate::color::{TEXT_CONTRAST, hex, mix, over, readable};
+use crate::color::{TEXT_CONTRAST, contrast, hex, mix, over, readable};
 use crate::motion::{COVER, Motion};
 
 /// The colours of the window.
@@ -79,6 +79,17 @@ pub struct Palette {
     /// takes its own share (`p.shadow.opacity(0.5)`). Lighter in Light, where the same share
     /// would be heavy.
     pub shadow: Hsla,
+    /// The primary as an ink, for a word or a sign on a surface. None: [`acc`](Self::acc) itself;
+    /// given by an application whose primary is only a fill.
+    pub acc_ink: Option<Hsla>,
+    /// What waits for the user as an ink. None: [`wait`](Self::wait) itself.
+    pub wait_ink: Option<Hsla>,
+    /// The faintest ink over [`card2`](Self::card2) and [`sel`](Self::sel). None:
+    /// [`faint`](Self::faint) itself.
+    pub faint_over: Option<Hsla>,
+    /// The focus ring. None, or where it does not stand out at 3:1 from the page and the cards:
+    /// [`text`](Self::text).
+    pub focus: Option<Hsla>,
 }
 
 /// The kit's own palette comes light or dark.
@@ -143,6 +154,10 @@ impl Palette {
             del: hex(0xfbe8e6),
             scrim: gpui_kit::rgba(0x0000004d).into(),
             shadow: gpui_kit::rgba(0x0000004d).into(),
+            acc_ink: None,
+            wait_ink: None,
+            faint_over: None,
+            focus: None,
         }
     }
 
@@ -189,6 +204,10 @@ impl Palette {
             del: hex(0x2c1515),
             scrim: gpui_kit::rgba(0x00000080).into(),
             shadow: gpui_kit::rgba(0x000000ff).into(),
+            acc_ink: None,
+            wait_ink: None,
+            faint_over: None,
+            focus: None,
         }
     }
 
@@ -207,12 +226,19 @@ impl Palette {
         self.ok = readable(self.ok, self.ok_bg, min);
         self.fail = readable(self.fail, self.fail_bg, min);
         self.on_fail = readable(self.on_fail, self.fail, min);
+        self.acc_ink = self.acc_ink.map(|ink| readable(ink, self.card, min));
+        self.wait_ink = self.wait_ink.map(|ink| readable(ink, self.wait_bg, min));
+        self.faint_over = self.faint_over.map(|ink| readable(ink, self.sel, min));
         self
     }
 
     /// Every token `t` of the way from `self` to `to`.
     pub fn mix(&self, to: &Self, t: f32) -> Self {
         let m = |a: Hsla, b: Hsla| mix(a, b, t);
+        // A role that neither gives stays the one it falls back to.
+        let role = |from: Option<Hsla>, to: Option<Hsla>, a: Hsla, b: Hsla| {
+            from.or(to).map(|_| mix(a, b, t))
+        };
         Self {
             body: m(self.body, to.body),
             bg: m(self.bg, to.bg),
@@ -254,7 +280,44 @@ impl Palette {
             del: m(self.del, to.del),
             scrim: m(self.scrim, to.scrim),
             shadow: m(self.shadow, to.shadow),
+            acc_ink: role(self.acc_ink, to.acc_ink, self.acc_ink(), to.acc_ink()),
+            wait_ink: role(self.wait_ink, to.wait_ink, self.wait_ink(), to.wait_ink()),
+            faint_over: role(
+                self.faint_over,
+                to.faint_over,
+                self.faint_over(1.),
+                to.faint_over(1.),
+            ),
+            focus: role(self.focus, to.focus, self.ring_ink(), to.ring_ink()),
         }
+    }
+
+    /// The ink of a word or a sign in the primary.
+    pub fn acc_ink(&self) -> Hsla {
+        self.acc_ink.unwrap_or(self.acc)
+    }
+
+    /// The ink of a word or a sign of what waits for the user.
+    pub fn wait_ink(&self) -> Hsla {
+        self.wait_ink.unwrap_or(self.wait)
+    }
+
+    /// The faintest ink on a surface that is `on` (0 to 1) of the way to a raised or chosen one.
+    pub fn faint_over(&self, on: f32) -> Hsla {
+        match self.faint_over {
+            Some(ink) => mix(self.faint, ink, on),
+            None => self.faint,
+        }
+    }
+
+    /// The colour of the focus ring.
+    pub fn ring_ink(&self) -> Hsla {
+        let stands_out = |ink: &Hsla| {
+            [self.bg, self.card]
+                .iter()
+                .all(|on| contrast(*ink, *on) >= 3.)
+        };
+        self.focus.filter(stands_out).unwrap_or(self.text)
     }
 }
 
@@ -379,7 +442,6 @@ const FADE_FRAME: Duration = Duration::from_millis(16);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::contrast;
 
     #[test]
     fn the_base_palette_reads() {

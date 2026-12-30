@@ -169,6 +169,10 @@ pub fn palette_from_toml(text: &str) -> Result<Palette, String> {
         del: over(red, 0.13, bg),
         scrim: hex(0x000000).opacity(0.5),
         shadow: hex(0x000000),
+        acc_ink: None,
+        wait_ink: None,
+        faint_over: None,
+        focus: None,
     }
     .with_readable_inks())
 }

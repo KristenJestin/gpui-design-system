@@ -7,16 +7,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
-use crate::interact::selectable;
+use crate::interact::{grow, selectable};
 use crate::look::{Radius, Shaped as _, Surface};
+use crate::motion::PANEL;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, lowered};
 
 /// The most kinds it offers: more is a [`Select`](crate::Select)'s.
@@ -121,6 +123,7 @@ impl RenderOnce for RadioChoices {
         let choices = self.choices.iter().enumerate().map(|(index, choice)| {
             let chosen = index == self.chosen;
             let dot_id = name(&choice.key, Some("dot"));
+            let grown = grow(dot_id.clone(), chosen, PANEL, window, cx);
             let mut row = div()
                 .id(name(&choice.key, None))
                 .named(Role::RadioButton, choice.title.clone())
@@ -146,7 +149,7 @@ impl RenderOnce for RadioChoices {
                 .items_center()
                 .gap(px(6.))
                 .text_lines(FontRole::Ui, 13., 20.)
-                .font_weight(FontWeight::MEDIUM)
+                .medium()
                 .text_color(p.text)
                 .children(choice.leading.map(|glyph| {
                     let ink = choice.tint.unwrap_or(p.faint);
@@ -174,12 +177,12 @@ impl RenderOnce for RadioChoices {
                     .child(
                         div()
                             .id(dot_id)
-                            .size(px(8. * on))
+                            .size(px(8. * grown))
                             .corners(Radius::Full)
                             .bg(p.acc)
                             .test_support(),
                     );
-                d.surface(Surface::new(px(8.)).fill(p.hover.opacity(hover)))
+                d.surface(Surface::new(Round::Control.or(px(8.))).fill(p.hover.opacity(hover)))
                     .child(ring)
                     .child(words)
             })

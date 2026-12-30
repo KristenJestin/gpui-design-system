@@ -41,6 +41,7 @@ use crate::interact::{fade, hoverable};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::{Palette, palette};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 pub(crate) type OnPick = Rc<dyn Fn(Hsla, &mut Window, &mut App) + 'static>;
@@ -585,7 +586,7 @@ fn knob(id: ElementId, at: Point<f32>, colour: Hsla, shadow: Hsla, shown: f32) -
 pub(crate) fn well(
     id: ElementId,
     size: Pixels,
-    corner: Pixels,
+    corner: Radius,
     colour: Hsla,
     one: f32,
     p: &Palette,
@@ -596,7 +597,7 @@ pub(crate) fn well(
         div()
             .w(size * 0.5)
             .h(px(2.))
-            .corners(px(1.))
+            .corners(Radius::Px(px(1.)))
             .bg(p.mute.opacity(1. - one))
     });
     div()
@@ -793,13 +794,13 @@ impl RenderOnce for ColourPicker {
             .flex_none()
             .w_full()
             .h(px(SQUARE_HEIGHT))
-            .corners(px(6.))
+            .corners(Round::Small.or(px(6.)))
             .bg(pure)
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .corners(px(6.))
+                    .corners(Round::Small.or(px(6.)))
                     .bg(linear_gradient(
                         90.,
                         linear_color_stop(Hsla::white(), 0.),
@@ -810,7 +811,7 @@ impl RenderOnce for ColourPicker {
                 div()
                     .absolute()
                     .inset_0()
-                    .corners(px(6.))
+                    .corners(Round::Small.or(px(6.)))
                     .bg(linear_gradient(
                         180.,
                         linear_color_stop(Hsla::transparent_black(), 0.),
@@ -822,7 +823,7 @@ impl RenderOnce for ColourPicker {
                 div()
                     .absolute()
                     .inset_0()
-                    .surface(Surface::new(px(6.)).line(square_ring)),
+                    .surface(Surface::new(Round::Small.or(px(6.))).line(square_ring)),
             )
             .child(measure(square_cell))
             .children((one > 0.).then(|| {
@@ -898,11 +899,11 @@ impl RenderOnce for ColourPicker {
                 .text_in(FontRole::Ui, 13.)
                 .text_color(p.text),
             move |d, hover| {
-                d.surface(Surface::new(px(8.)).fill(p.field).line(mix(
-                    p.field_line,
-                    p.focus_line,
-                    hover.max(hex_on),
-                )))
+                d.surface(
+                    Surface::new(Round::Control.or(px(8.)))
+                        .fill(p.field)
+                        .line(mix(p.field_line, p.focus_line, hover.max(hex_on))),
+                )
                 .child(hex_text)
             },
         );
@@ -921,9 +922,16 @@ impl RenderOnce for ColourPicker {
             .child(hex_box)
             .test_support()
             .track_focus(&hex_focus);
-        let preview = well(part(&id, "preview"), sizes.field, px(8.), colour, one, &p)
-            .named(Role::ColorWell, said(hex_of(colour).to_string()))
-            .test_support();
+        let preview = well(
+            part(&id, "preview"),
+            sizes.field,
+            Round::Control.or(px(8.)),
+            colour,
+            one,
+            &p,
+        )
+        .named(Role::ColorWell, said(hex_of(colour).to_string()))
+        .test_support();
         let row = div()
             .flex()
             .items_center()
