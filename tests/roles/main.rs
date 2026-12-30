@@ -15,13 +15,14 @@ use gpui_design_system::{
     ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
     Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
-    ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
+    ListPicker, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
     ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing,
     QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
     ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
-    SetHere, Slider, Split, SplitChange, Stepper, StripHandle, Subpage, Summary, Swatch, Swatches,
-    Switch, Tabs, Toast, ToastStack, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow,
-    TreeTile, Unfolding, follow_theme, palette, text_input,
+    SetHere, SettingRow, Slider, Split, SplitChange, Stepper, StripHandle, Subpage, Summary,
+    Swatch, Swatches, Switch, Tabs, TextField, Toast, ToastStack, ToggleChips, Token, TokenField,
+    TokenLook, TokenText, TreeNode, TreeRow, TreeTile, Unfolding, follow_theme, palette,
+    text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -2142,4 +2143,69 @@ fn the_arrow_of_a_split_button_says_whether_what_it_opens_is_open() {
     client.find(Role::Button, "Run");
     let arrow = client.find(Role::Button, "Other ways").node;
     assert_eq!(arrow.is_expanded(), Some(false));
+}
+
+// ── The parts of a form ────────────────────────────────────────────────────────────────────────
+
+fn form(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    let options = || [("sea", "Sea"), ("hill", "Hill")].map(|(k, t)| SelectOption::new(k, t));
+    let chosen = page.at.checked_sub(1);
+    vec![
+        Select::several("albums", "Every album", options(), chosen)
+            .on_change(tell!(cx, |page, chosen| {
+                page.at = chosen.first().map_or(0, |at: &usize| at + 1);
+                format!("albums {chosen:?}")
+            }))
+            .into_any_element(),
+        ToggleChips::new("days", "Days")
+            .word("mon", "Monday", page.on)
+            .on_turn(tell!(cx, |page, day, on| {
+                page.on = on;
+                format!("day {day} {on}")
+            }))
+            .into_any_element(),
+        ListPicker::new("guests", "Guests", options(), ["hill".into()])
+            .on_change(tell!(cx, |_page, keys| format!("guests {keys:?}")))
+            .into_any_element(),
+        Reorderable::new("steps")
+            .row("first", SettingRow::new("one", "Soak").line("Overnight"))
+            .row("second", SettingRow::new("two", "Serve"))
+            .numbered(|place| format!("Step {place}"))
+            .on_move_row(tell!(cx, |_page, mv| format!("{} to {}", mv.row, mv.index)))
+            .into_any_element(),
+        TextField::new("title", &page.input, "Title").into_any_element(),
+    ]
+}
+
+#[test]
+fn the_parts_of_a_form_say_what_they_are_and_a_client_uses_them() {
+    let (client, view) = page(form);
+    let albums = client.find(Role::ComboBox, "Every album");
+    assert_eq!(albums.node.is_expanded(), Some(false));
+    client.click(Role::ComboBox, "Every album");
+    let all = client.find(Role::ListBoxOption, "Every album").node;
+    assert_eq!(all.toggled(), Some(Toggled::True));
+    client.click(Role::ListBoxOption, "Hill");
+    let hill = client.find(Role::ListBoxOption, "Hill").node;
+    assert_eq!(hill.toggled(), Some(Toggled::True), "and it is still open");
+    client.click(Role::ComboBox, "Hill");
+
+    let monday = client.find(Role::Button, "Monday").node;
+    assert_eq!(monday.toggled(), Some(Toggled::False));
+    client.click(Role::Button, "Monday");
+    let monday = client.find(Role::Button, "Monday").node;
+    assert_eq!(monday.toggled(), Some(Toggled::True));
+
+    client.find(Role::Group, "Soak");
+    client.find(Role::Label, "Overnight");
+    let step = client.find(Role::SpinButton, "Step 1");
+    assert_eq!(step.node.numeric_value(), Some(1.));
+    assert!(!step.node.supports_action(Asked::Decrement), "it is first");
+    client.ask(&step, Asked::Increment, None);
+    client.click(Role::Button, "Remove Hill");
+    client.find(Role::TextInput, "Title");
+    assert_eq!(
+        told(&client, &view),
+        ["albums [1]", "day 0 true", "first to 1", "guests []"]
+    );
 }

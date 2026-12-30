@@ -37,6 +37,9 @@
 //! [`Tone`], and move to the next one's over [`PANEL`] when the choice changes. Its list is the
 //! same, as wide as its longest option's words, whose sentences it shows.
 //!
+//! Several options, or all of them ([`Select::several`]): the list stays open while one ticks, its
+//! first line, `<id>-all`, meaning all. Enter, Space and a click tick the active option.
+//!
 //! The fields a chosen option needs are the form's: drawn under the select with
 //! [`presence`](crate::presence), they unfold when the option is chosen and fold away when another
 //! is.
@@ -50,8 +53,8 @@ use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Focusable as _, Hsla, InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement,
+    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, WeakEntity, Window, actions, canvas, div, point, px,
 };
 
@@ -66,11 +69,11 @@ use crate::icons::{Icon, icon};
 use crate::interact::{fade, focus_ring, hoverable, selectable};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
-use crate::reveal::{changed, presence, presence_of};
+use crate::reveal::{changed, growing, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::tokens::{Round, hover_over, lasting, paint, tokens};
+use crate::tokens::{Round, hover_over, icon_side, lasting, paint, tokens};
 use crate::typography::{FontRole, Type as _, lowered, room};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
@@ -207,17 +210,18 @@ impl Shades {
 }
 
 type OnChoose = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnTick = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
 type OnAdd = Rc<dyn Fn(SharedString, &mut Window, &mut App) -> Result<(), SharedString> + 'static>;
 
 /// One option: what it is called and, when its name does not say it, one line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectOption {
     key: SharedString,
-    title: SharedString,
+    pub(crate) title: SharedString,
     leading: Option<Icon>,
     tint: Option<Hsla>,
     swatch: Option<Hsla>,
-    line: Option<SharedString>,
+    pub(crate) line: Option<SharedString>,
     group: Option<SharedString>,
     tone: Option<Tone>,
 }
@@ -283,7 +287,7 @@ impl SelectOption {
     }
 
     /// What is before the title: the round mark, else the icon.
-    fn before(&self, id: ElementId, p: &Palette) -> Option<AnyElement> {
+    pub(crate) fn before(&self, id: ElementId, p: &Palette) -> Option<AnyElement> {
         if let Some(colour) = self.swatch {
             let mark = well(id, px(SWATCH), Radius::Px(px(SWATCH / 2.)), colour, 1., p);
             return Some(mark.into_any_element());
@@ -400,6 +404,10 @@ pub struct Select {
     on_choose: Option<OnChoose>,
     mixed: Option<SharedString>,
     on_add: Option<OnAdd>,
+    /// The options ticked, for a select of several: their indexes in what the application gave.
+    several: Option<Vec<usize>>,
+    on_tick: Option<OnTick>,
+    adding: bool,
     focus: Option<FocusHandle>,
     opener: Option<SelectOpener>,
 }
@@ -424,9 +432,47 @@ impl Select {
             on_choose: None,
             mixed: None,
             on_add: None,
+            several: None,
+            on_tick: None,
+            adding: false,
             focus: None,
             opener: None,
         }
+    }
+
+    /// Several of `options`, those at the indexes `chosen`, or all of them, which `all` says ("Every
+    /// album") when none is: the field says the first two and how many more, on as many lines as
+    /// they need. The list stays open while one ticks; its first line is `all`, which unticks the
+    /// others. [`on_change`](Self::on_change) is told the options ticked.
+    pub fn several(
+        id: impl Into<ElementId>,
+        all: impl Into<SharedString>,
+        options: impl IntoIterator<Item = SelectOption>,
+        chosen: impl IntoIterator<Item = usize>,
+    ) -> Self {
+        let all = SelectOption::new("all", all);
+        let mut select = Self::new(id, [all].into_iter().chain(options), 0);
+        select.several = Some(chosen.into_iter().collect());
+        select
+    }
+
+    /// Called with the indexes of the options ticked in a select of [`several`](Self::several), in
+    /// the order they were; none of them means all.
+    pub fn on_change(mut self, f: impl Fn(Vec<usize>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_tick = Some(Rc::new(f));
+        self
+    }
+
+    /// What adds one of `options` to a list: a quiet button with a "+" that says `label`, and opens
+    /// the same list. None is the chosen one.
+    pub(crate) fn adding(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        options: impl IntoIterator<Item = SelectOption>,
+    ) -> Self {
+        let mut select = Self::new(id, options, 0).mixed(label);
+        select.adding = true;
+        select
     }
 
     /// A pill 24 px high instead of a field 34 px high, for a select inside a row: its width is
@@ -501,6 +547,36 @@ impl Select {
         self.on_choose = Some(Rc::new(f));
         self
     }
+}
+
+/// What a select of several says: the names ticked, two at most and how many more, or `all`.
+fn several_said(options: &[SelectOption], chosen: &[usize]) -> SharedString {
+    // The first option is all of them.
+    let names: Vec<&str> = chosen
+        .iter()
+        .filter_map(|at| options.get(at + 1))
+        .map(|option| option.title.as_ref())
+        .collect();
+    match names.as_slice() {
+        [] => options[0].title.clone(),
+        [first, second, more @ ..] if !more.is_empty() => {
+            format!("{first}, {second} +{}", more.len()).into()
+        }
+        names => names.join(", ").into(),
+    }
+}
+
+/// `chosen` once the line `index` of the list is ticked or unticked, the first one being all.
+fn ticked(chosen: &[usize], index: usize) -> Vec<usize> {
+    let Some(at) = index.checked_sub(1) else {
+        return Vec::new();
+    };
+    let mut next = chosen.to_vec();
+    match next.iter().position(|known| *known == at) {
+        Some(known) => _ = next.remove(known),
+        None => next.push(at),
+    }
+    next
 }
 
 fn part(id: &ElementId, name: &str) -> ElementId {
@@ -597,11 +673,21 @@ impl RenderOnce for Select {
             found.push(adds);
             rows.push(rows.last().map_or(1, |row| row + 2));
         }
-        let start = if self.mixed.is_some() {
-            NONE
-        } else {
-            self.chosen
+        let start = match &self.several {
+            Some(chosen) => chosen.first().map_or(0, |at| at + 1),
+            None if self.mixed.is_some() => NONE,
+            None => self.chosen,
         };
+        // Ticks the line at an index, or unticks it: nothing closes.
+        let tick = self.several.clone().map(|chosen| {
+            let on_tick = self.on_tick.clone();
+            Rc::new(move |index: usize, window: &mut Window, cx: &mut App| {
+                let next = ticked(&chosen, index);
+                if let Some(on_tick) = on_tick.as_ref().filter(|_| next != chosen) {
+                    on_tick(next, window, cx);
+                }
+            })
+        });
         let (open, motion, field_bounds, focus, marked, scroll, tall, pill) =
             state.update(cx, |s, cx| {
                 s.start = start;
@@ -704,15 +790,25 @@ impl RenderOnce for Select {
         .absolute()
         .size_full();
         let compact = self.compact;
+        let (adding, several) = (self.adding, self.several.is_some());
         let sizes = look().sizes;
         // The list opens below the field (the pill).
         let field_height = match tokens().height().select {
             Some(height) => room(height, FontRole::Control, 13.),
             None => sizes.field,
         };
-        let height = f32::from(if compact { sizes.pill } else { field_height });
+        let height = f32::from(match (compact, adding) {
+            (true, _) => sizes.pill,
+            (_, true) => sizes.button,
+            _ => field_height,
+        });
+        // The field of several is as tall as its words make it.
+        let drawn_height = match several {
+            true => height.max(f32::from(field_bounds.get().size.height)),
+            false => height,
+        };
         // A pill with no width of its own is as wide as its words, which it never cuts.
-        let sized = compact && self.width.is_none();
+        let sized = adding || compact && self.width.is_none();
         // The chosen option's icon fades in over HOVER when the choice changes, as a picker's label.
         let leading_id = part(&self.id, "leading");
         let leading = chosen.as_ref().and_then(|o| {
@@ -732,6 +828,10 @@ impl RenderOnce for Select {
         let said = self
             .mixed
             .clone()
+            .or_else(|| {
+                let several = self.several.as_ref();
+                several.map(|chosen| several_said(&self.options, chosen))
+            })
             .or_else(|| chosen.as_ref().map(|o| o.title.clone()));
         let mixed = fade(
             part(&self.id, "mixed"),
@@ -740,36 +840,59 @@ impl RenderOnce for Select {
             window,
             cx,
         );
-        // The words go in after the surface, whose border the hover paints.
+        let words = match (&said, several) {
+            // Two names may need a second line, which the field makes room for.
+            (Some(said), true) => {
+                let id = part(&self.id, "words");
+                let shown = changed(&id, said, window, cx);
+                crate::seen::note(&id, shown);
+                let words = div().py(px(6.)).opacity(shown).child(said.clone());
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(growing(id, words))
+                    .into_any_element()
+            }
+            _ => div()
+                .when(!sized, |d| d.flex_1().min_w_0().overflow_hidden())
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(mixed > 0.0 && !compact, |d| {
+                    d.text_color(mix(p.text, p.mute, mixed))
+                })
+                .children(said.clone())
+                .into_any_element(),
+        };
+        let sign = match (compact, adding) {
+            (_, true) => icon(Icon::Plus).size(px(icon_side(14.))).text_color(p.mute),
+            (true, _) => icon(Icon::Chevron).size(px(10.)).text_color(pill.ink),
+            _ => icon(Icon::Choose).size(px(12.)).text_color(p.faint),
+        }
+        .into_any_element();
+        // The words go in after the surface, whose border the hover paints. A "+" is before them.
+        let ends = match adding {
+            true => [sign, words],
+            false => [words, sign],
+        };
         let content: Vec<AnyElement> = [measure.into_any_element()]
             .into_iter()
             .chain(leading)
-            .chain([
-                div()
-                    .when(!sized, |d| d.flex_1().min_w_0().overflow_hidden())
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .when(mixed > 0.0 && !compact, |d| {
-                        d.text_color(mix(p.text, p.mute, mixed))
-                    })
-                    .children(said.clone())
-                    .into_any_element(),
-                if compact {
-                    icon(Icon::Chevron).size(px(10.)).text_color(pill.ink)
-                } else {
-                    icon(Icon::Choose).size(px(12.)).text_color(p.faint)
-                }
-                .into_any_element(),
-            ])
+            .chain(ends)
             .collect();
         let mut field = div()
             .id(self.id.clone())
-            .named(Role::ComboBox, said.unwrap_or_default())
+            .named(
+                if adding { Role::Button } else { Role::ComboBox },
+                said.unwrap_or_default(),
+            )
             .aria_expanded(open)
             // The select's root holds the focus: a client is told it is on the field.
             .when(focus.is_focused(window), |d| d.aria_active_descendant())
             .relative()
-            .h(px(height))
+            .map(|d| match several {
+                true => d.min_h(px(height)),
+                false => d.h(px(height)),
+            })
             .px(if compact {
                 sizes.pill_padding
             } else {
@@ -785,7 +908,7 @@ impl RenderOnce for Select {
         let radius = Round::Control.or(px(if compact { 7. } else { 8. }));
         field = match (self.width, self.fit) {
             (Some(width), _) => field.w(width),
-            _ if compact => field.flex_none(),
+            _ if compact || adding => field.flex_none(),
             (None, true) => field.min_w(px(220.)),
             (None, false) => field.w_full(),
         };
@@ -806,6 +929,7 @@ impl RenderOnce for Select {
         }
         // Under the pointer or open, its fill moves, or its border.
         let field_over = paint(&p, |paints| paints.field_over).filter(|_| !compact);
+        let over_card = hover_over(&p);
         let fill_id = part(&self.id, "fill");
         let ring_id = part(&self.id, "ring");
         let field = hoverable(field, move |d, hover| {
@@ -814,6 +938,8 @@ impl RenderOnce for Select {
                 crate::seen::note(&ring_id, on);
             }
             let (fill, line) = match field_over {
+                // A quiet button's.
+                _ if adding => (over_card.opacity(on), over_card.opacity(0.)),
                 Some(over) => (mix(fill, over, on), line),
                 None => (fill, mix(line, p.focus_line, on)),
             };
@@ -846,12 +972,12 @@ impl RenderOnce for Select {
                     .top(px(-FOCUS_GAP))
                     .left(px(-FOCUS_GAP))
                     .right(px(-FOCUS_GAP))
-                    .h(px(height + 2. * FOCUS_GAP))
+                    .h(px(drawn_height + 2. * FOCUS_GAP))
                     .surface(Surface::new(radius.grown(FOCUS_GAP)).ring(ink.opacity(shown)))
             })
         });
         let leave = state.clone();
-        let (keys, key_choose) = (state.clone(), self.on_choose.clone());
+        let (keys, key_choose, key_tick) = (state.clone(), self.on_choose.clone(), tick.clone());
         let (options, last) = (self.options.len(), found.len());
         let (found, key_add, rows_of) = (found.clone(), add.clone(), rows.clone());
         let root = div()
@@ -891,6 +1017,15 @@ impl RenderOnce for Select {
                         }
                         cx.notify();
                     }),
+                    // A space is the text's in a list that is searched.
+                    "space"
+                        if open && key_tick.is_some() && !keys.read(cx).searching(window, cx) =>
+                    {
+                        let active = keys.read(cx).active;
+                        if let Some(tick) = key_tick.as_ref().filter(|_| active < options) {
+                            tick(active, window, cx);
+                        }
+                    }
                     "enter" if open => {
                         let active = keys.read(cx).active;
                         if !found.get(active).is_some_and(|found| *found) {
@@ -901,6 +1036,11 @@ impl RenderOnce for Select {
                             if let Some(add) = &key_add {
                                 add(window, cx);
                             }
+                            cx.stop_propagation();
+                            return;
+                        }
+                        if let Some(tick) = &key_tick {
+                            tick(active, window, cx);
                             cx.stop_propagation();
                             return;
                         }
@@ -920,7 +1060,7 @@ impl RenderOnce for Select {
             .flex_col()
             .map(|d| match (self.width, self.fit) {
                 (Some(width), _) => d.flex_none().w(width),
-                _ if compact => d.self_start(),
+                _ if compact || adding => d.self_start(),
                 (None, true) => d.self_start(),
                 (None, false) => d.w_full(),
             })
@@ -975,7 +1115,11 @@ impl RenderOnce for Select {
                             .into_any_element();
                         folding(format!("group-{groups}-fold"), shown, name)
                     });
-                let is_chosen = Some(index) == checked;
+                let is_chosen = match &self.several {
+                    Some(chosen) if index == 0 => chosen.is_empty(),
+                    Some(chosen) => chosen.contains(&(index - 1)),
+                    None => Some(index) == checked,
+                };
                 // The option the arrows are on: its fill moves over HOVER, as a hover's.
                 let active = fade(
                     part(&self.id, &format!("{}-active", option.key)),
@@ -985,6 +1129,7 @@ impl RenderOnce for Select {
                     cx,
                 );
                 let (pick, on_choose) = (set_open.clone(), on_choose.clone());
+                let tick = tick.clone();
                 let item = div()
                     .id(part(&self.id, &option.key))
                     .named(Role::ListBoxOption, option.title.clone())
@@ -1002,7 +1147,14 @@ impl RenderOnce for Select {
                     .flex_col()
                     .justify_center()
                     .cursor_pointer()
+                    // The caret stays in the search field while one ticks.
+                    .when(several, |d| {
+                        d.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    })
                     .clicked(window, move |_, window, cx| {
+                        if let Some(tick) = &tick {
+                            return tick(index, window, cx);
+                        }
                         pick(false, window, cx);
                         if !is_chosen && let Some(on_choose) = &on_choose {
                             on_choose(index, window, cx);
@@ -1023,7 +1175,7 @@ impl RenderOnce for Select {
                         .medium()
                         .text_color(p.text)
                         .children(before)
-                        .child(option.title.clone())
+                        .child(div().min_w_0().child(option.title.clone()))
                         .into_any_element(),
                 ];
                 if let Some(line) = &option.line {
@@ -1054,6 +1206,15 @@ impl RenderOnce for Select {
                     )
                 })
                 .into_any_element();
+                // What means all is apart from the others.
+                let item = match several && index == 0 {
+                    true => div()
+                        .flex_none()
+                        .child(item)
+                        .child(div().my(px(4.)).h(look().border).bg(p.line))
+                        .into_any_element(),
+                    false => item,
+                };
                 let item = folding(format!("{}-fold", option.key), matches[index], item);
                 header.into_iter().chain([item])
             })
@@ -1146,6 +1307,7 @@ impl RenderOnce for Select {
         });
         let field_bounds = field_bounds.get();
         let drawn = scroll.bounds().size.width;
+        let compact = compact || adding;
         let list_width = if compact {
             Width::Fit(px(COMPACT_LIST))
         } else {
@@ -1196,7 +1358,7 @@ impl RenderOnce for Select {
         };
         root.child(list_overlay(
             &self.id,
-            height,
+            drawn_height,
             align,
             list_width,
             search.into_iter().chain([list]).collect(),

@@ -95,6 +95,10 @@ fn what_opens_by_a_gesture_is_drawn_open() {
         "components-subpage",
         "components-toasts-off-a-bar",
         "list-parts-open",
+        "form-parts-several",
+        "form-parts-add",
+        "form-parts-folder",
+        "form-parts-bubble",
         "code-editor-focused",
         "code-editor-given",
         "code-editor-gone-to",
@@ -102,10 +106,16 @@ fn what_opens_by_a_gesture_is_drawn_open() {
     for theme in ["dark", "light"] {
         for opened in opened {
             // The theme comes after the example's name.
-            let example = ["gallery", "components", "list-parts", "code-editor"]
-                .into_iter()
-                .find(|example| opened.starts_with(example))
-                .unwrap();
+            let example = [
+                "gallery",
+                "components",
+                "list-parts",
+                "form-parts",
+                "code-editor",
+            ]
+            .into_iter()
+            .find(|example| opened.starts_with(example))
+            .unwrap();
             let name = format!("{example}-{theme}{}", &opened[example.len()..]);
             let shot = shots.iter().find(|shot| shot.name == name).expect(&name);
             assert_eq!(shot.held, format!("opens:{example}-{theme}"), "{name}");

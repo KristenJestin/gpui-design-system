@@ -217,6 +217,31 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
+        "src/field_list.rs",
+        ".on_click(make)",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/field_list.rs",
+        ".on_click(remove);",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/field_list.rs",
+        ".on_click(one_more);",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/list_picker.rs",
+        ".on_click(take_out);",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/folder_picker.rs",
+        ".on_click(turn);",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/line.rs",
         ".on_mouse_down(MouseButton::Left, take)",
         "a line that is dragged, not clicked: what draws it shows the resize cursor",

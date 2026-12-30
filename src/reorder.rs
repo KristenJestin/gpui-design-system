@@ -19,6 +19,10 @@
 //! while a row is held too (the row held stays under the pointer). A row that is new to the list
 //! is the caller's to bring in (a row that unfolds), in a group or not.
 //!
+//! The rows of a list whose order is what matters (the steps of a recipe) are numbered
+//! ([`Reorderable::numbered`]): a number at the start of each row says its place, and is a stop of
+//! the Tab key whose up and down arrows move the row, which slides there.
+//!
 //! The drag is the list's own: the pointer is followed at the window's level (not only over the
 //! list), and while a row is held a transparent sheet lies over the window so that nothing under
 //! the pointer hovers, nor takes the click that ends the drag.
@@ -29,20 +33,20 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, ElementId, Entity, FocusHandle,
-    InteractiveElement, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement,
-    Pixels, Point, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, canvas, deferred, div, px,
+    AccessibleAction, AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, ElementId,
+    Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, deferred, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::ids::part;
-use crate::interact::{fade, hoverable};
+use crate::interact::{fade, focus_ring, hoverable};
 use crate::look::{Shaped as _, Side, Surface};
 use crate::menu::{Menu, with_menu};
 use crate::motion::{HOVER, Motion, PANEL};
-use crate::reveal::presence;
+use crate::reveal::{changed, presence};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
@@ -61,6 +65,8 @@ const MARK_SLOT: f32 = 14.;
 type OnMoveRow = Rc<dyn Fn(&RowMove, &mut Window, &mut App)>;
 type OnMoveGroup = Rc<dyn Fn(&str, usize, &mut Window, &mut App)>;
 type OnToggle = Rc<dyn Fn(&str, bool, &mut Window, &mut App)>;
+/// What the number of a row is called, from its place (from 1).
+type Numbered = Rc<dyn Fn(usize) -> SharedString>;
 /// What a heading draws, built again each time it is drawn: a heading that leaves is drawn once
 /// more after its group is gone, so it cannot be given as an element, which is drawn once.
 type Build = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -154,7 +160,8 @@ impl ReorderGroup {
 
 /// The list. Its parts, for a test: a row `<id>-row-<key>`, a group `<id>-group-<key>` with its
 /// header `-header`, its chevron `-chevron`, its name `-title`, its rule `-rule`, its count
-/// `-count`, its mark `-mark` in its slot `-mark-slot` and its rows `-body`, the slot a held row
+/// `-count`, its mark `-mark` in its slot `-mark-slot` and its rows `-body`, the number of a row
+/// `<id>-row-<key>-number`, the slot a held row
 /// lands in `<id>-slot` and the sheet that lies over the window while a row is held `<id>-sheet`.
 ///
 /// A row is a block of its own height: the `gap` is its own space below it, which counts in the
@@ -168,6 +175,7 @@ pub struct Reorderable {
     on_move_row: Option<OnMoveRow>,
     on_move_group: Option<OnMoveGroup>,
     on_toggle: Option<OnToggle>,
+    numbered: Option<Numbered>,
 }
 
 impl Reorderable {
@@ -180,7 +188,17 @@ impl Reorderable {
             on_move_row: None,
             on_move_group: None,
             on_toggle: None,
+            numbered: None,
         }
+    }
+
+    /// Each row starts with its number in its group, from 1, by which it is moved too: the up and
+    /// down arrows ask for the place before or after ([`on_move_row`](Self::on_move_row)), the
+    /// keyboard staying on the row. `named` is what a number is called to a screen reader, from
+    /// its place ("Step 2, moved by the arrows").
+    pub fn numbered<W: Into<SharedString>>(mut self, named: impl Fn(usize) -> W + 'static) -> Self {
+        self.numbered = Some(Rc::new(move |place| named(place).into()));
+        self
     }
 
     /// The space below each row.
@@ -1097,6 +1115,7 @@ impl RenderOnce for Reorderable {
             on_move_row,
             on_move_group,
             on_toggle,
+            numbered,
         } = self;
         let shape = Shape {
             groups: groups
@@ -1115,6 +1134,7 @@ impl RenderOnce for Reorderable {
             });
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
+        let move_row = on_move_row.clone();
         let memos = groups
             .iter()
             .map(|g| Memo {
@@ -1149,7 +1169,26 @@ impl RenderOnce for Reorderable {
         };
         let p = palette(cx);
 
-        let row_frame = |key: SharedString, content: AnyElement, cx: &mut App| {
+        let row_frame = |key: SharedString,
+                         content: AnyElement,
+                         place: (Option<SharedString>, usize, usize),
+                         window: &mut Window,
+                         cx: &mut App| {
+            let content = match &numbered {
+                Some(named) => {
+                    let id = part(&part(&id, &format!("row-{key}")), "number");
+                    let number = number(id, &key, place, named, &move_row, window, cx);
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(space::step(space::SM))
+                        .child(number)
+                        .child(div().flex_1().min_w_0().child(content))
+                        .into_any_element()
+                }
+                None => content,
+            };
             let unit = Unit::Row(key.clone());
             let press_state = state.clone();
             let press_unit = unit.clone();
@@ -1357,9 +1396,13 @@ impl RenderOnce for Reorderable {
             // The heading unfolds as it comes and folds away as it leaves, what is below with it.
             let head = presence(part(&gid, "presence"), !leaving, head)
                 .entering(plan.entering.contains(&key));
+            let count = rows.len();
             let rows: Vec<AnyElement> = rows
                 .into_iter()
-                .map(|(row, content)| row_frame(row, content, cx))
+                .enumerate()
+                .map(|(at, (row, content))| {
+                    row_frame(row, content, (Some(key.clone()), at, count), window, cx)
+                })
                 .collect();
             let body = presence(
                 part(&gid, "body"),
@@ -1375,8 +1418,9 @@ impl RenderOnce for Reorderable {
                 .into_any_element();
             column = column.child(placed(gid, &block_unit, &plan, block, cx));
         }
-        for (key, content) in rows {
-            column = column.child(row_frame(key, content, cx));
+        let count = rows.len();
+        for (at, (key, content)) in rows.into_iter().enumerate() {
+            column = column.child(row_frame(key, content, (None, at, count), window, cx));
         }
 
         if let Some((top, h, t)) = plan.slot {
@@ -1448,6 +1492,100 @@ impl RenderOnce for Reorderable {
             .size_full(),
         )
     }
+}
+
+/// The side of a row's number.
+const NUMBER: f32 = 26.;
+
+/// The number of the row `key`, which is at `place`: its group, its index in it and how many rows
+/// that has. It is what the arrows move the row by, and a drag of the row starts on it as anywhere.
+fn number(
+    id: ElementId,
+    key: &SharedString,
+    (group, at, count): (Option<SharedString>, usize, usize),
+    named: &Numbered,
+    on_move: &Option<OnMoveRow>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = palette(cx);
+    let focus = window
+        .use_keyed_state(part(&id, "focus"), cx, |_, cx| cx.focus_handle())
+        .read(cx)
+        .clone()
+        .tab_stop(true);
+    let (ring, ink) = focus_ring(&id, &focus, window, cx);
+    let text = SharedString::from((at + 1).to_string());
+    let shown = changed(&id, &text, window, cx);
+    // What goes to the place before (`up`) or after, when there is one.
+    let to = |up: bool| {
+        let index = if up {
+            at.checked_sub(1)
+        } else {
+            Some(at + 1).filter(|to| *to < count)
+        };
+        let (index, on_move) = index.zip(on_move.clone())?;
+        let mv = RowMove {
+            row: key.clone(),
+            group: group.clone(),
+            index,
+        };
+        Some(move |window: &mut Window, cx: &mut App| on_move(&mv, window, cx))
+    };
+    let (before, after) = (to(true), to(false));
+    let mut number = div()
+        .id(id.clone())
+        .named(Role::SpinButton, named(at + 1))
+        .aria_numeric_value((at + 1) as f64)
+        .aria_min_numeric_value(1.)
+        .aria_max_numeric_value(count as f64)
+        .relative()
+        .flex_none()
+        .size(room(px(NUMBER), FontRole::Mono, 12.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .mono(12.)
+        .cursor(CursorStyle::OpenHand)
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
+            }
+            let act = match event.keystroke.key.as_str() {
+                "up" => &before,
+                "down" => &after,
+                _ => return,
+            };
+            cx.stop_propagation();
+            if let Some(act) = act {
+                act(window, cx);
+            }
+        });
+    for (action, act) in [
+        (AccessibleAction::Decrement, to(true)),
+        (AccessibleAction::Increment, to(false)),
+    ] {
+        if let Some(act) = act {
+            number = number.asked(window, action, act);
+        }
+    }
+    let stop = crate::follow::stop(focus.is_focused(window));
+    let hover_id = part(&id, "hover");
+    hoverable(number, move |d, hover| {
+        seen::note(&hover_id, hover);
+        d.surface(Surface::new(Round::Small.or(px(7.))).fill(mix(p.card2, p.sel, hover)))
+            .text_color(mix(p.mute, p.text, hover))
+            .child(div().opacity(shown).child(text))
+            .children((ring > 0.).then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .surface(Surface::new(Round::Small.or(px(7.))).ring(ink.opacity(ring)))
+            }))
+            .children(stop)
+    })
+    .track_focus(Some(focus))
+    .into_any_element()
 }
 
 /// The mark a folded group's heading shows, in its slot: it fades in as the group folds, and out
