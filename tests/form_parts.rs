@@ -702,7 +702,8 @@ fn a_bubble_is_held_by_its_button_and_the_rest_steps_back(cx: &mut TestAppContex
     assert!(0. < part && part < 1., "the page steps back: {part}");
     advance(cx, PANEL * 2);
     let (button, panel) = (bounds("ask", cx).unwrap(), bounds("help-menu", cx).unwrap());
-    assert!(panel.top() > button.bottom(), "under it, off its edge");
+    let gap = panel.top() - button.bottom();
+    assert!(px(6.) < gap && gap < px(16.), "under it, close: {gap:?}");
     let tail = px(seen("help-tail").unwrap());
     assert!((tail - button.center().x).abs() < px(1.), "at its middle");
     press("escape", cx);

@@ -854,6 +854,7 @@ impl RenderOnce for Select {
                     .into_any_element()
             }
             _ => div()
+                .when(adding, |d| d.medium())
                 .when(!sized, |d| d.flex_1().min_w_0().overflow_hidden())
                 .whitespace_nowrap()
                 .text_ellipsis()

@@ -231,6 +231,9 @@ impl Render for Popover {
         let at = self.at.clone();
         let measure = canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
             .absolute()
+            // Over the trigger, not after it, where it would stand by itself.
+            .top_0()
+            .left_0()
             .size_full();
         let root = div()
             .id(ElementId::NamedChild(
