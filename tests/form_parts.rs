@@ -139,16 +139,16 @@ fn several_or_all_the_list_stays_open_while_one_ticks(cx: &mut TestAppContext) {
     assert_eq!(label("albums", cx), "Every album");
     click("albums", cx);
     advance(cx, ENTER * 2);
-    click("albums-1", cx);
-    click("albums-3", cx);
+    click("albums-option-1", cx);
+    click("albums-option-3", cx);
     advance(cx, PANEL * 2);
     assert!(there("albums-menu", cx), "it stays open");
     assert_eq!(*chosen.borrow(), [1, 3], "in the order they were ticked");
     assert_eq!(label("albums", cx), "Garden, Portraits");
 
-    click("albums-0", cx);
+    click("albums-option-0", cx);
     assert_eq!(label("albums", cx), "Garden, Portraits +1");
-    click("albums-3", cx);
+    click("albums-option-3", cx);
     assert_eq!(*chosen.borrow(), [1, 0], "a second click unticks");
     click("albums-all", cx);
     assert!(chosen.borrow().is_empty(), "the first line means all");
@@ -187,12 +187,12 @@ fn a_long_name_wraps_in_the_field_and_the_list_of_several(cx: &mut TestAppContex
     let one = height("albums", cx);
     click("albums", cx);
     advance(cx, ENTER * 2);
-    let (short, long) = (height("albums-1", cx), height("albums-2", cx));
+    let (short, long) = (height("albums-option-1", cx), height("albums-option-2", cx));
     assert!(long > short * 1.5, "{long:?} is several lines of {short:?}");
     let menu = bounds("albums-menu", cx).unwrap();
-    assert!(bounds("albums-2", cx).unwrap().right() <= menu.right());
+    assert!(bounds("albums-option-2", cx).unwrap().right() <= menu.right());
 
-    click("albums-2", cx);
+    click("albums-option-2", cx);
     advance(cx, PANEL / 3);
     let part = height("albums", cx);
     advance(cx, PANEL * 2);
@@ -397,33 +397,39 @@ fn a_list_one_adds_to_has_a_line_for_each(cx: &mut TestAppContext) {
     assert_eq!(label("guests-none", cx), "Nobody yet.");
     click("guests-add", cx);
     advance(cx, ENTER * 2);
-    click("guests-add-noor", cx);
+    click("guests-add-option-noor", cx);
     advance(cx, PANEL * 2);
     assert_eq!(*guests.borrow(), ["noor"]);
-    assert!(there("guests-noor", cx) && !there("guests-none", cx));
+    assert!(there("guests-line-noor", cx) && !there("guests-none", cx));
     let one = height("guests", cx);
 
     click("guests-add", cx);
     advance(cx, ENTER * 2);
     assert!(
-        !there("guests-add-noor", cx),
+        !there("guests-add-option-noor", cx),
         "only what is left is offered"
     );
-    click("guests-add-all", cx);
+    click("guests-add-option-all", cx);
     advance(cx, PANEL / 3);
     let part = height("guests", cx);
     advance(cx, PANEL * 2);
     let two = height("guests", cx);
     assert!(one < part && part < two, "it unfolds");
-    let (short, long) = (height("guests-noor", cx), height("guests-all", cx));
+    let (short, long) = (
+        height("guests-line-noor", cx),
+        height("guests-line-all", cx),
+    );
     assert!(long > short, "a long name wraps: {long:?} > {short:?}");
 
-    click("guests-all-remove", cx);
+    click("guests-line-all-remove", cx);
     advance(cx, PANEL / 3);
-    assert!(there("guests-all", cx), "it is still there as it folds");
+    assert!(
+        there("guests-line-all", cx),
+        "it is still there as it folds"
+    );
     advance(cx, PANEL * 2);
-    assert!(!there("guests-all", cx));
-    click("guests-noor-remove", cx);
+    assert!(!there("guests-line-all", cx));
+    click("guests-line-noor-remove", cx);
     advance(cx, PANEL * 2);
     assert!(guests.borrow().is_empty() && there("guests-none", cx));
     assert_eq!(pending_frames(cx), 0);

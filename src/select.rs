@@ -443,7 +443,8 @@ impl Select {
     /// Several of `options`, those at the indexes `chosen`, or all of them, which `all` says ("Every
     /// album") when none is: the field says the first two and how many more, on as many lines as
     /// they need. The list stays open while one ticks; its first line is `all`, which unticks the
-    /// others. [`on_change`](Self::on_change) is told the options ticked.
+    /// others. [`on_change`](Self::on_change) is told the options ticked. Each option is
+    /// `<id>-option-<key>`.
     pub fn several(
         id: impl Into<ElementId>,
         all: impl Into<SharedString>,
@@ -1116,6 +1117,12 @@ impl RenderOnce for Select {
                             .into_any_element();
                         folding(format!("group-{groups}-fold"), shown, name)
                     });
+                // A key of the application's never takes the id of a part.
+                let name = match several && index == 0 {
+                    true => "all".into(),
+                    false if several || adding => format!("option-{}", option.key),
+                    false => option.key.to_string(),
+                };
                 let is_chosen = match &self.several {
                     Some(chosen) if index == 0 => chosen.is_empty(),
                     Some(chosen) => chosen.contains(&(index - 1)),
@@ -1123,7 +1130,7 @@ impl RenderOnce for Select {
                 };
                 // The option the arrows are on: its fill moves over HOVER, as a hover's.
                 let active = fade(
-                    part(&self.id, &format!("{}-active", option.key)),
+                    part(&self.id, &format!("{name}-active")),
                     open && index == marked,
                     HOVER,
                     window,
@@ -1132,7 +1139,7 @@ impl RenderOnce for Select {
                 let (pick, on_choose) = (set_open.clone(), on_choose.clone());
                 let tick = tick.clone();
                 let item = div()
-                    .id(part(&self.id, &option.key))
+                    .id(part(&self.id, &name))
                     .named(Role::ListBoxOption, option.title.clone())
                     // The arrows' option is the selected one too, as in a menu; the chosen one is
                     // the one that is checked.
@@ -1161,7 +1168,7 @@ impl RenderOnce for Select {
                             on_choose(index, window, cx);
                         }
                     });
-                let before = option.before(part(&self.id, &format!("{}-leading", option.key)), &p);
+                let before = option.before(part(&self.id, &format!("{name}-leading")), &p);
                 let before = before.or_else(|| {
                     let room = div().flex_none().size(px(SWATCH));
                     has_swatches.then(|| room.into_any_element())
@@ -1182,7 +1189,7 @@ impl RenderOnce for Select {
                 if let Some(line) = &option.line {
                     content.push(
                         div()
-                            .id(part(&self.id, &format!("{}-line", option.key)))
+                            .id(part(&self.id, &format!("{name}-line")))
                             .says(line.clone())
                             .text_lines(FontRole::Ui, 11.5, 16.)
                             .text_color(p.faint)
@@ -1216,7 +1223,7 @@ impl RenderOnce for Select {
                         .into_any_element(),
                     false => item,
                 };
-                let item = folding(format!("{}-fold", option.key), matches[index], item);
+                let item = folding(format!("{name}-fold"), matches[index], item);
                 header.into_iter().chain([item])
             })
             .collect();

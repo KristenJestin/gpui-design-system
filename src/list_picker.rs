@@ -7,9 +7,9 @@
 //! frame does with the first and the last one, and a sentence takes its place while there is none.
 //! The button folds away once nothing is left to add.
 //!
-//! Its parts, for a test: the picker `<id>`, its lines `<id>-<key>` (each with `<id>-<key>-remove`),
+//! Its parts, for a test: the picker `<id>`, its lines `<id>-line-<key>` (each with `<id>-line-<key>-remove`),
 //! what is said while there is none `<id>-none`, and the button `<id>-add`, whose list is a
-//! [`Select`]'s: `<id>-add-menu`, its options `<id>-add-<key>`.
+//! [`Select`]'s: `<id>-add-menu`, its options `<id>-add-option-<key>`.
 
 use std::rc::Rc;
 
@@ -32,6 +32,7 @@ use crate::theme::{palette, radius};
 use crate::tokens::{Round, card_line};
 use crate::typography::{FontRole, Type as _};
 
+type Removes = Rc<dyn Fn(&str) -> SharedString>;
 type OnChange = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>;
 
 struct Picked {
@@ -47,6 +48,7 @@ pub struct ListPicker {
     chosen: Vec<SharedString>,
     add: SharedString,
     none: SharedString,
+    removes: Removes,
     on_change: Option<OnChange>,
 }
 
@@ -66,6 +68,7 @@ impl ListPicker {
             chosen: chosen.into_iter().collect(),
             add: "Add".into(),
             none: "None".into(),
+            removes: Rc::new(|name| format!("Remove {name}").into()),
             on_change: None,
         }
     }
@@ -79,6 +82,12 @@ impl ListPicker {
     /// What it means that there is none, in a sentence.
     pub fn none(mut self, words: impl Into<SharedString>) -> Self {
         self.none = words.into();
+        self
+    }
+
+    /// What the cross of a line says, from its name: "Remove <name>" unless told.
+    pub fn removes<W: Into<SharedString>>(mut self, words: impl Fn(&str) -> W + 'static) -> Self {
+        self.removes = Rc::new(move |name| words(name).into());
         self
     }
 
@@ -123,7 +132,7 @@ impl RenderOnce for ListPicker {
             .into_iter()
             .enumerate()
             .map(|(at, (option, placement))| {
-                let row = part(&id, &option.key());
+                let row = part(&id, &format!("line-{}", option.key()));
                 let (key, chosen) = (option.key(), chosen.clone());
                 let (on_change, focus) = (self.on_change.clone(), focus.clone());
                 let take_out = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -141,7 +150,7 @@ impl RenderOnce for ListPicker {
                 let remove = Button::icon(
                     part(&row, "remove"),
                     Icon::Close,
-                    format!("Remove {}", option.title),
+                    (self.removes)(&option.title),
                 )
                 .own_stop()
                 .on_click(take_out);
