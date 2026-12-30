@@ -193,18 +193,19 @@ impl RenderOnce for Progress {
 pub struct Usage {
     id: ElementId,
     words: SharedString,
-    share: f32,
+    share: Option<f32>,
     back: Option<SharedString>,
     near: f32,
 }
 
 impl Usage {
-    /// `share` (0 to 1) of a limit is used, which `words` say ("This month, 67 % used").
+    /// `share` (0 to 1) of a limit is used, which `words` say ("This month, 67 % used"). One that is
+    /// no number (the limit is 0) is not known: the bar is empty, and no share is told.
     pub fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, share: f32) -> Self {
         Self {
             id: id.into(),
             words: words.into(),
-            share,
+            share: share.is_finite().then(|| share.clamp(0., 1.)),
             back: None,
             near: 0.85,
         }
@@ -229,7 +230,7 @@ impl RenderOnce for Usage {
         let bar = part(&self.id, "bar");
         let near = fade(
             part(&bar, "near"),
-            self.share >= self.near,
+            self.share.is_some_and(|share| share >= self.near),
             PANEL,
             window,
             cx,
@@ -247,7 +248,7 @@ impl RenderOnce for Usage {
         div()
             .id(self.id)
             .named(Role::Meter, self.words.clone())
-            .share(self.share.clamp(0., 1.))
+            .when_some(self.share, |d, share| d.share(share))
             .w_full()
             .flex()
             .flex_col()
@@ -264,7 +265,7 @@ impl RenderOnce for Usage {
                     .child(div().max_w_full().child(self.words))
                     .children(back),
             )
-            .child(Progress::new(bar, self.share).level(ink))
+            .child(Progress::new(bar, self.share.unwrap_or(0.)).level(ink))
             .test_support()
     }
 }
