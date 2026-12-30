@@ -207,7 +207,7 @@ fn an_icon_keeps_its_name_in_the_set_that_draws_it_in_two_tones() {
         Icon::Settings,
         Icon::Trash,
         Icon::Ask,
-        Icon::Chevron,
+        Icon::Clock,
     ] {
         let tones = markup(&IconsTwoTones, &icon.path());
         assert!(
@@ -242,4 +242,13 @@ fn the_set_that_was_not_chosen_is_left_alone() {
         );
     }
     assert!(markup(&Icons, &Icon::Stopped.path()).contains("fill=\"none\""));
+}
+
+#[test]
+fn a_chevron_turned_keeps_its_name_and_its_single_tone() {
+    let down = markup(&IconsTwoTones, &Icon::Chevron.path());
+    assert!(down.contains("rotate(90 12 12)"));
+    let up = markup(&IconsTwoTones, &Icon::ChevronUp.path());
+    assert!(up.contains("rotate(-90 12 12)"));
+    assert!(!down.contains("opacity"));
 }
