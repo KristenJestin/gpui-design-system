@@ -384,7 +384,8 @@ changed them. `FieldListWords` holds what it says.
 
 **A list one adds to.** `ListPicker::new(id, label, options, chosen)` is a `ChipPicker` for what needs more
 than a word: a line for each thing picked, with its sentence and its cross, and a button that opens
-the list of the others. The value is the application's, a list of keys told to `.on_change(keys)`.
+the list of the others. The value is the application's, a list of keys told to `.on_change(keys)`; `.adds`,
+`.none` and `.removes` are its words.
 
 **A text.** `TextField::new(id, &input, label)` frames one line, `TextField::long(id, &textarea, label)` a
 long text, which grows with what is written: `.rows(least, most)`. The state is the caller's, styled with
@@ -407,7 +408,8 @@ FolderPlace::new("~/pictures").up("~", "Back to your home").folder("~/pictures/2
 ```
 
 A folder has a key, which is asked for, and a name, which is read: the picker never takes a path apart.
-Until the answer comes the list waits, dimmed. An answer that comes late, for a folder that is no longer the
+Until the answer comes the list waits, dimmed, and something else can be asked meanwhile. A folder that is
+refused as it is made keeps its name, the reason under it. An answer that comes late, for a folder that is no longer the
 one asked for, is the application's to drop. `.path(cx)` is the folder chosen.
 
 **Steps in an order.** `Reorderable::numbered(|place| format!("Step {place}"))` starts each row with its number, a
