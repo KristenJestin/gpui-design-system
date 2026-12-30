@@ -6,8 +6,8 @@
 //! With a line under each, and moved from the field over it ([`Subjects::moved_by`]), it is also the list
 //! of what a search found.
 //!
-//! Its parts, for a test: the list `<id>`, its subjects `<id>-<key>`, each with the word it says
-//! `<id>-<key>-word`, and the names of its groups `<id>-group-<n>` from 0.
+//! Its parts, for a test: the list `<id>`, its subjects `<id>-subject-<key>`, each with the word it
+//! says `<id>-subject-<key>-word`, and the names of its groups `<id>-group-<n>` from 0.
 
 use std::rc::Rc;
 
@@ -153,8 +153,8 @@ impl Subjects {
         self
     }
 
-    /// A click calls this one and an arrow [`on_choose`](Self::on_choose): in a list of results the
-    /// arrows go through them and a click goes to one.
+    /// A click and Enter call this one, and an arrow [`on_choose`](Self::on_choose): in a list of
+    /// results the arrows go through them. Enter does in the field that moves the list too.
     pub fn on_open(mut self, f: impl Fn(&SharedString, &mut Window, &mut App) + 'static) -> Self {
         self.on_open = Some(Rc::new(f));
         self
@@ -180,6 +180,11 @@ impl RenderOnce for Subjects {
             KeyList::new(id.clone(), self.label, &self.scroll, self.max_height).chosen(at);
         if let Some(moves) = &self.keys {
             list = list.moved_by(moves);
+        }
+        let keys = Rc::new(keys);
+        if let Some(on_open) = self.on_open.clone() {
+            let keys = keys.clone();
+            list = list.on_open(move |n, window, cx| on_open(&keys[n], window, cx));
         }
         if let Some(on_choose) = self.on_choose.clone() {
             list = list.on_choose(move |n, window, cx| on_choose(&keys[n], window, cx));
@@ -228,7 +233,7 @@ fn row(
     cx: &mut App,
 ) -> AnyElement {
     let p = palette(cx);
-    let id = part(list, &subject.key);
+    let id = part(list, &format!("subject-{}", subject.key));
     let word_id = part(&id, "word");
     let gone = fade(word_id.clone(), subject.off.is_some(), PANEL, window, cx);
     crate::seen::note(&word_id, gone);

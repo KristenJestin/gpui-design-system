@@ -92,6 +92,8 @@ const AROUND: usize = 2;
 #[derive(Clone, Default)]
 pub struct ListKeys(Rc<RefCell<Joined>>);
 
+type OnOpen = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 #[derive(Default)]
 struct Joined {
     /// The keys of the list last drawn, which are gone with it.
@@ -147,6 +149,7 @@ pub struct KeyList {
     band: Option<(Pixels, Pixels)>,
     band_heading: Option<BuildRow>,
     on_choose: Option<OnChoose>,
+    on_open: Option<OnOpen>,
     on_rename: Option<OnRename>,
     /// Whether the application is told of the keys pressed with Shift or Ctrl.
     modified: bool,
@@ -269,6 +272,7 @@ impl KeyList {
             band: None,
             band_heading: None,
             on_choose: None,
+            on_open: None,
             on_rename: None,
             modified: false,
         }
@@ -312,6 +316,14 @@ impl KeyList {
     ) -> Self {
         self.on_choose = Some(Rc::new(f));
         self.modified = true;
+        self
+    }
+
+    /// Called with the chosen row when Enter is pressed on the list, or in the field that moves it
+    /// ([`moved_by`](Self::moved_by)): the arrows go through a list of results, Enter goes to one. It
+    /// needs an [`on_choose`](Self::on_choose).
+    pub fn on_open(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open = Some(Rc::new(f));
         self
     }
 
@@ -1410,7 +1422,7 @@ impl RenderOnce for KeyList {
             .child(ScrollArea::new(part(&self.id, "area"), &scroll, self.max_height).children(rows))
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
-        let (on_choose, on_rename) = (self.on_choose, self.on_rename);
+        let (on_choose, on_open, on_rename) = (self.on_choose, self.on_open, self.on_rename);
         // One handling of the keys that move the choice, whether they are pressed on the list or
         // in the field over it.
         let tree = nodes.zip(tree.map(|tree| tree.on_fold));
@@ -1420,6 +1432,13 @@ impl RenderOnce for KeyList {
             let kept = kept.downgrade();
             Rc::new(
                 move |key: &str, held: Modifiers, window: &mut Window, cx: &mut App| {
+                    if let ("enter", Some(on_open)) = (key, &on_open) {
+                        cx.stop_propagation();
+                        if let Some(at) = chosen {
+                            on_open(at, window, cx);
+                        }
+                        return;
+                    }
                     let grid = match &lines {
                         Lines::Grid(grid) => Some(grid),
                         _ => None,

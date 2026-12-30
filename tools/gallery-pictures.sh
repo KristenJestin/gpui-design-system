@@ -64,7 +64,7 @@ shots() {
     echo "form-parts-$theme-own|$form|--own $light||whole:1100"
     setting="setting_parts|960x760"
     echo "setting-parts-$theme|$setting|$light||whole:960"
-    echo "setting-parts-$theme-unfolded|$setting|$light|click:subjects-heating|opens:setting-parts-$theme"
+    echo "setting-parts-$theme-unfolded|$setting|$light|click:subjects-subject-heating|opens:setting-parts-$theme"
     echo "setting-parts-$theme-found|$setting|--find water $light||opens:setting-parts-$theme"
     echo "setting-parts-$theme-own|$setting|--own $light||whole:960"
     code="code_editor|980x620"
