@@ -224,6 +224,37 @@ impl AssetSource for Assets {
 }
 ```
 
+### Lines or two tones
+
+The same icons are also drawn in two tones: the second tone is the first one let through at 20 %
+(a stroke at 45 % at least), one file each, under the same paths, so that no `Icon` is named
+differently. The application chooses its set when it registers its assets: `Icons` for the lines
+(the default), `IconsTwoTones` for two tones. What the two-tone set does not draw is served as
+lines, so every `Icon` is in both; and the set that was not chosen is never touched.
+
+```rust
+gpui_kit::application().with_assets(gpui_design_system::IconsTwoTones).run(|cx| {
+    // ...
+});
+```
+
+GPUI keeps only the transparency of an svg and colours it with the element's colour: the second
+tone is the alpha of the same picture, never a second picture over the first (`tests/icon_tones.rs`
+draws the files as GPUI does). The set is closed: a new icon is validated first, then added.
+`Icon::Stop` and `Icon::Ask` are drawn in both sets. The drawings are Keyline Icons (MIT), Lucide
+and Lucide Extended (ISC) and the kit's own; each file says its source and licence on its first
+line, and the texts are in `assets/licenses`. `cargo run --example icons` draws every icon at its
+sizes, in both sets, and every mark.
+
+### The marks of others
+
+`Mark::ALL` lists the marks of those who make the models and of the services an application runs
+or reaches (Lobe Icons, MIT, and Simple Icons, CC0), drawn in one colour and served by both sets
+under `marks/<id>.svg`. `mark(id, size)` is the svg, `mark_or_name(id, name, size, colour)` is the
+mark or, for a maker that is not listed, its name alone. A mark is added only after the
+publisher's own rules, read on its page, allow it in one colour (`assets/marks/NOTICE.md`): each
+mark belongs to its owner.
+
 ## Tokens in a text
 
 `TokenField` is a multi-line text field that holds tokens where they were put: a chip (an

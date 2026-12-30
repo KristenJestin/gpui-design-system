@@ -209,3 +209,14 @@ fn an_example_that_does_not_start_fails_the_run() {
     assert!(said.contains("ended before its picture"), "{said}");
     assert!(said.contains("no display"), "what it said is told: {said}");
 }
+
+#[test]
+fn the_sheet_of_the_icons_and_the_marks_is_drawn_whole_in_both_shades() {
+    let shots = shots();
+    for (name, light) in [("icons-dark", false), ("icons-light", true)] {
+        let shot = shots.iter().find(|shot| shot.name == name).expect(name);
+        assert_eq!(shot.example, "icons", "{name}");
+        assert_eq!(shot.arguments.contains(&"--light".into()), light, "{name}");
+        assert!(shot.held.starts_with("whole:"), "{name}: {}", shot.held);
+    }
+}

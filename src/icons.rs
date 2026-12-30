@@ -2,6 +2,9 @@
 //! that needs more declares them itself: another Lucide icon by its name ([`Icon::Lucide`]) or a
 //! glyph of its own ([`Icon::Asset`], [`Icon::Filled`]), and serves their files from the assets it
 //! registers (compose [`Icons`] with them).
+//!
+//! The same icons are also drawn in two tones, as [`IconsTwoTones`](crate::IconsTwoTones): the
+//! application chooses which of the two it registers, and no icon is named differently.
 
 use std::borrow::Cow;
 
@@ -57,19 +60,46 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-/// The assets of the components: the Lucide icons the base set of [`Icon`] uses. An application
-/// registers its own assets, which serve [`Icons`] first or last, with the files of the icons it
-/// adds.
+/// The two icons the base set adds to Lucide's, as lines, by their path in the assets.
+const LINES: [(&str, &[u8]); 2] = [
+    (
+        "icons/stop.svg",
+        include_bytes!("../assets/icons/lines/stop.svg"),
+    ),
+    (
+        "icons/ask.svg",
+        include_bytes!("../assets/icons/lines/ask.svg"),
+    ),
+];
+
+/// The assets of the components: the Lucide icons the base set of [`Icon`] uses, drawn as lines,
+/// and the marks of others ([`crate::marks`]). An application registers its own assets, which
+/// serve [`Icons`] first or last, with the files of the icons it adds.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, bytes)) = LINES.iter().find(|(file, _)| *file == path) {
+            return Ok(Some(Cow::Borrowed(*bytes)));
+        }
+        if let Some(mark) = crate::marks::file(path) {
+            return Ok(Some(mark));
+        }
         Lucide.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Lucide.list(path)
+        let mut listed = Lucide.list(path)?;
+        listed.extend(
+            LINES
+                .iter()
+                .map(|(file, _)| *file)
+                .filter(|file| file.starts_with(path))
+                .map(SharedString::from),
+        );
+        listed.extend(crate::marks::listed(path));
+        Ok(listed)
     }
 }
 
@@ -172,10 +202,14 @@ pub enum Icon {
     Change,
     /// A passage taken from a text: a quote to answer.
     Quote,
+    /// Stops what runs: a filled square.
+    Stop,
+    /// A message with a question in it: something is asked of the person.
+    Ask,
 }
 
 impl Icon {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 46] = [
         Self::Folder,
         Self::Branch,
         Self::Repository,
@@ -220,6 +254,8 @@ impl Icon {
         Self::Trash,
         Self::Change,
         Self::Quote,
+        Self::Stop,
+        Self::Ask,
     ];
 
     /// The path of the icon's file in the assets.
@@ -227,6 +263,8 @@ impl Icon {
         match self {
             Self::Lucide(name) => return format!("icons/{name}.svg").into(),
             Self::Asset(path) | Self::Filled(path) => return path.into(),
+            Self::Stop => return "icons/stop.svg".into(),
+            Self::Ask => return "icons/ask.svg".into(),
             _ => {}
         }
         match self {
@@ -274,8 +312,8 @@ impl Icon {
             Self::Trash => IconName::Trash,
             Self::Change => IconName::Replace,
             Self::Quote => IconName::Quote,
-            Self::Lucide(_) | Self::Asset(_) | Self::Filled(_) => {
-                unreachable!("an icon of the application, returned above")
+            Self::Lucide(_) | Self::Asset(_) | Self::Filled(_) | Self::Stop | Self::Ask => {
+                unreachable!("an icon of the application or a file of its own, returned above")
             }
         }
         .path()

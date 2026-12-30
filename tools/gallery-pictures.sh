@@ -51,6 +51,7 @@ shots() {
     parts="list_parts|760x900"
     echo "list-parts-$theme|$parts|$light||whole:760"
     echo "list-parts-$theme-open|$parts|--open $light||opens:list-parts-$theme"
+    echo "icons-$theme|icons|900x800|$light||whole:900"
     code="code_editor|980x620"
     echo "code-editor-$theme|$code|$light||whole:980"
     echo "code-editor-$theme-focused|$code|$light|click:written-text|opens:code-editor-$theme"
