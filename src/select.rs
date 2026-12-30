@@ -453,7 +453,9 @@ impl Select {
     ) -> Self {
         let all = SelectOption::new("all", all);
         let mut select = Self::new(id, [all].into_iter().chain(options), 0);
-        select.several = Some(chosen.into_iter().collect());
+        // One the list no longer has is neither shown nor given back.
+        let there = 0..select.options.len() - 1;
+        select.several = Some(chosen.into_iter().filter(|at| there.contains(at)).collect());
         select
     }
 
@@ -841,7 +843,7 @@ impl RenderOnce for Select {
             window,
             cx,
         );
-        let words = match (&said, several) {
+        let words = match (&said, several && !compact) {
             // Two names may need a second line, which the field makes room for.
             (Some(said), true) => {
                 let id = part(&self.id, "words");
@@ -851,7 +853,11 @@ impl RenderOnce for Select {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(growing(id, words))
+                    // A field as wide as its words is measured by them.
+                    .map(|d| match self.fit && self.width.is_none() {
+                        true => d.child(words.id(id).test_support()),
+                        false => d.child(growing(id, words)),
+                    })
                     .into_any_element()
             }
             _ => div()
@@ -892,8 +898,8 @@ impl RenderOnce for Select {
             .when(focus.is_focused(window), |d| d.aria_active_descendant())
             .relative()
             .map(|d| match several {
-                true => d.min_h(px(height)),
-                false => d.h(px(height)),
+                true if !compact => d.min_h(px(height)),
+                _ => d.h(px(height)),
             })
             .px(if compact {
                 sizes.pill_padding
@@ -911,7 +917,7 @@ impl RenderOnce for Select {
         field = match (self.width, self.fit) {
             (Some(width), _) => field.w(width),
             _ if compact || adding => field.flex_none(),
-            (None, true) => field.min_w(px(220.)),
+            (None, true) => field.min_w(px(220.)).max_w_full(),
             (None, false) => field.w_full(),
         };
         if enabled < 1.0 {
