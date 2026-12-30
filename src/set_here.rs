@@ -7,19 +7,17 @@
 //! tag, always there, and the way back beside it while the value is set.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, canvas, div, px,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::interact::hoverable;
 use crate::look::{Radius, Shaped as _};
-use crate::motion::Motion;
-use crate::reveal::{Shown, drive, presence};
+use crate::reveal::{presence, sideways};
 use crate::space;
 use crate::tag::Tag;
 use crate::theme::palette;
@@ -135,9 +133,8 @@ impl RenderOnce for SetHere {
     }
 }
 
-/// `tag` and, while `set`, `back` beside it on one line: the way back unfolds sideways to its
-/// own measured width over [`PANEL`](crate::motion::PANEL) and fades in, with the room before it,
-/// so the tag (at the right end of a line) slides instead of jumping.
+/// `tag` and, while `set`, `back` beside it on one line: the way back unfolds sideways with the room
+/// before it, so the tag (at the right end of a line) slides instead of jumping.
 fn on_the_label_line(
     id: ElementId,
     tag: Tag,
@@ -146,42 +143,14 @@ fn on_the_label_line(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let key = ElementId::NamedChild(Arc::new(id.clone()), "presence".into());
-    let state = window.use_keyed_state(key, cx, move |_, _| {
-        Shown::new(Motion::settled(if set { 1.0 } else { 0.0 }))
-    });
-    let at = drive(&state, set, window, cx);
-    let line = div().flex().items_baseline().child(tag);
-    if !set && !at.running {
-        return line.into_any_element();
-    }
-    // The way back is measured whole, with the room before it: that is what it unfolds from.
-    let measured = at.width.clone();
-    let measure = canvas(
-        move |bounds: Bounds<Pixels>, _, _| measured.set(bounds.size.width),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .size_full();
-    let whole = div()
-        .relative()
-        .flex_none()
+    let back = div()
         .whitespace_nowrap()
         .pl(space::step(space::SM))
-        .child(back)
-        .child(measure);
-    // A flex box, so the way back keeps its own width inside the clamped one: a block would hand it
-    // the clamped width, and it would measure (and unfold to) a few pixels.
-    let outer = div().flex().flex_none();
-    if set && !at.running {
-        return line.child(outer.child(whole)).into_any_element();
-    }
-    line.child(
-        outer
-            .w(at.width.get() * at.t)
-            .overflow_hidden()
-            .opacity(at.t)
-            .child(whole),
-    )
-    .into_any_element()
+        .child(back);
+    div()
+        .flex()
+        .items_baseline()
+        .child(tag)
+        .children(sideways(id, set, back, window, cx))
+        .into_any_element()
 }

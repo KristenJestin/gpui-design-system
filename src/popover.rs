@@ -8,6 +8,9 @@
 //! trigger again (its click lands on the backdrop). The focus goes into it as it opens and back to
 //! the trigger as it closes. Its width is its content's, at most the width a menu has.
 //!
+//! One that is [`held`](Popover::held) is a bubble its trigger holds: a tail goes from the panel back to
+//! the trigger, which stays as it is while the rest of the window steps back, dimmed.
+//!
 //! At rest, open or closed, nothing is redrawn.
 
 use std::cell::Cell;
@@ -22,7 +25,7 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
-use crate::dropdown::{Align, Dismissal, Handler, Width, list_overlay_with};
+use crate::dropdown::{Align, Dismissal, Handler, Width, held_overlay, list_overlay_with};
 use crate::ids::part;
 use crate::look::look;
 use crate::motion::{Motion, PANEL};
@@ -89,6 +92,7 @@ pub struct Popover {
     at: Rc<Cell<Bounds<Pixels>>>,
     shape: Shape,
     label: Option<SharedString>,
+    held: bool,
 }
 
 impl Popover {
@@ -118,7 +122,15 @@ impl Popover {
             at: Rc::default(),
             shape: Rc::default(),
             label: None,
+            held: false,
         }
+    }
+
+    /// A bubble held by its trigger: a tail points at it, and the rest of the window is dimmed while
+    /// the panel is open, over the same time. How far is noted in `seen` under `<id>-veil`.
+    pub fn held(mut self) -> Self {
+        self.held = true;
+        self
     }
 
     /// Which edge of the trigger the panel lines up with: the right one unless told otherwise.
@@ -217,9 +229,22 @@ impl Render for Popover {
             shape: self.shape.clone(),
         };
         let at = self.at.clone();
-        let measure = canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
-            .absolute()
-            .size_full();
+        // A held panel is placed by where the trigger was in the frame before: one that moved is drawn
+        // again.
+        let follows = self.held && self.open;
+        let measure = canvas(
+            move |bounds, window, _| {
+                if at.replace(bounds) != bounds && follows {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        // Over the trigger, not after it, where it would stand by itself.
+        .top_0()
+        .left_0()
+        .size_full();
         let root = div()
             .id(ElementId::NamedChild(
                 Arc::new(self.id.clone()),
@@ -269,11 +294,28 @@ impl Render for Popover {
             .child((self.content)(window, cx))
             .focus_trap(part(&self.id, "content"), &self.focus)
             .into_any_element();
+        let width = Width::Fit(self.shape.get().width);
+        if self.held {
+            let at = self.at.get();
+            return root
+                .child(held_overlay(
+                    &self.id,
+                    at,
+                    self.align,
+                    width,
+                    vec![panel],
+                    dismiss,
+                    t,
+                    window,
+                    cx,
+                ))
+                .test_support();
+        }
         root.child(list_overlay_with(
             &self.id,
             height,
             self.align,
-            Width::Fit(self.shape.get().width),
+            width,
             vec![panel],
             None,
             dismiss,

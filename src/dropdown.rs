@@ -13,9 +13,9 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas, deferred, div,
-    point, px,
+    MouseDownEvent, ParentElement, PathBuilder, Pixels, PlatformInput, Point, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, canvas,
+    deferred, div, point, px,
 };
 
 use crate::a11y::Says as _;
@@ -404,12 +404,127 @@ pub(crate) fn list_overlay_at(
     )
 }
 
+/// How far a held panel is from what holds it, and how far its tail goes back to it.
+const HELD_GAP: f32 = 12.;
+const TAIL: f32 = 7.;
+/// The room around what holds a panel that the veil leaves clear.
+const CLEAR: f32 = 6.;
+
+/// [`list_overlay_with`] for a panel held by what is at `at` in the window: a tail goes back to it,
+/// and a veil lies over the rest of the window, which steps back.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn held_overlay(
+    id: &ElementId,
+    at: Bounds<Pixels>,
+    align: Align,
+    width: Width,
+    items: Vec<AnyElement>,
+    dismiss: Option<Dismissal>,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    overlay(
+        id,
+        Place::Held(at, align),
+        width,
+        items,
+        None,
+        dismiss,
+        fade,
+        window,
+        cx,
+    )
+}
+
+/// What dims the window around `at`, as far as `fade`: it takes no pointer.
+fn veil(
+    id: &ElementId,
+    at: Bounds<Pixels>,
+    fade: f32,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let viewport = window.viewport_size();
+    let (left, top) = (at.left() - px(CLEAR), at.top() - px(CLEAR));
+    let (right, bottom) = (at.right() + px(CLEAR), at.bottom() + px(CLEAR));
+    let dim = palette(cx).scrim.opacity(fade);
+    crate::seen::note(
+        &ElementId::Name(format!("{}-veil", id_text(id)).into()),
+        fade,
+    );
+    let piece = |x: Pixels, y: Pixels, to_x: Pixels, to_y: Pixels| {
+        div()
+            .absolute()
+            .left(x)
+            .top(y)
+            .w((to_x - x).max(px(0.)))
+            .h((to_y - y).max(px(0.)))
+            .bg(dim)
+    };
+    let zero = px(0.);
+    anchored().position(point(zero, zero)).child(
+        div()
+            .relative()
+            .w(viewport.width)
+            .h(viewport.height)
+            .child(piece(zero, zero, viewport.width, top))
+            .child(piece(zero, bottom, viewport.width, viewport.height))
+            .child(piece(zero, top, left, bottom))
+            .child(piece(right, top, viewport.width, bottom)),
+    )
+}
+
+/// The tail of a panel held by what is at `at`: a triangle on the side of the panel it is on, which
+/// covers the panel's border there.
+fn tail(id: &ElementId, at: Bounds<Pixels>, fill: Hsla, line: Hsla) -> impl IntoElement {
+    let id = ElementId::Name(format!("{}-tail", id_text(id)).into());
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let border = look().border;
+            let reach = px(TAIL) + border;
+            // From the inside of the border out.
+            let (base, tip) = match bounds.top() >= at.bottom() {
+                true => (bounds.top(), bounds.top() - reach),
+                false => (bounds.bottom(), bounds.bottom() + reach),
+            };
+            let room = px(2. * TAIL);
+            let most = (bounds.right() - room).max(bounds.left() + room);
+            let x = at.center().x.clamp(bounds.left() + room, most);
+            crate::seen::note(&id, f32::from(x));
+            let corners = [
+                point(x - reach, base),
+                point(x, tip),
+                point(x + reach, base),
+            ];
+            let mut inside = PathBuilder::fill();
+            let mut edge = PathBuilder::stroke(border);
+            for path in [&mut inside, &mut edge] {
+                path.move_to(corners[0]);
+                path.line_to(corners[1]);
+                path.line_to(corners[2]);
+            }
+            inside.close();
+            for (path, ink) in [(inside, fill), (edge, line)] {
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, ink);
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 /// Where a list hangs from: below a button `.0` high, lined up with its `.1` edge, or from a
 /// point of the window.
 #[derive(Clone, Copy)]
 enum Place {
     Below(f32, Align),
     At(Point<Pixels>),
+    /// Held by what is there in the window, lined up with its edge.
+    Held(Bounds<Pixels>, Align),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -427,6 +542,11 @@ fn overlay(
     let (trigger, align) = match place {
         Place::Below(trigger, align) => (trigger, align),
         Place::At(_) => (0., Align::Start),
+        Place::Held(_, align) => (0., align),
+    };
+    let held = match place {
+        Place::Held(at, _) => Some(at),
+        _ => None,
     };
     let p = palette(cx);
     let viewport = window.viewport_size();
@@ -461,6 +581,7 @@ fn overlay(
                 navigate(window, cx)
             }))
     });
+    let veil = held.map(|at| veil(id, at, fade, window, cx));
     let menu = ElementId::Name(format!("{}-menu", id_text(id)).into());
     let panel = div()
         .id(menu)
@@ -487,6 +608,7 @@ fn overlay(
         .text_color(p.text)
         .flex()
         .flex_col()
+        .children(held.map(|at| tail(id, at, p.card, p.line2)))
         .children(items)
         .test_support();
     let panel = match panel_dismiss {
@@ -502,12 +624,25 @@ fn overlay(
         .when_some(
             match place {
                 Place::At(at) => Some(at),
-                Place::Below(..) => None,
+                Place::Below(..) | Place::Held(..) => None,
             },
             |list, at| list.position(at),
         )
-        .offset(point(px(0.), px(trigger - GAP)))
+        .map(|list| match held {
+            // On the other side when it has no room, its gap with it.
+            Some(at) => list
+                .attach(
+                    at,
+                    match align {
+                        Align::Start => Anchor::BottomLeft,
+                        Align::End => Anchor::BottomRight,
+                    },
+                )
+                .offset(point(px(0.), px(HELD_GAP))),
+            None => list.offset(point(px(0.), px(trigger - GAP))),
+        })
         .child(match width {
+            _ if held.is_some() => panel.into_any_element(),
             Width::Room(room) => div()
                 .w(room.min(viewport.width - px(16.)))
                 .py(px(GAP))
@@ -527,7 +662,7 @@ fn overlay(
             Align::Start => d.left_0(),
             Align::End => d.right_0(),
         })
-        .child(deferred(div().children(backdrop).child(list)).priority(layer::LIST))
+        .child(deferred(div().children(veil).children(backdrop).child(list)).priority(layer::LIST))
 }
 
 fn id_text(id: &ElementId) -> String {

@@ -8,7 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, InteractiveElement, IntoElement,
@@ -19,16 +19,31 @@ use crate::ids::part;
 use crate::motion::{Motion, PANEL};
 use crate::space;
 use crate::through::Through;
+use crate::tokens::lasting;
 
 thread_local! {
     /// Where the stop that has the focus is, once it is laid out, until the column it is in is.
-    static AT: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
+    static AT: Cell<Option<Stop>> = const { Cell::new(None) };
+}
+
+/// A stop that has the focus.
+#[derive(Clone, Copy)]
+struct Stop {
+    bounds: Bounds<Pixels>,
+    /// Its place in a list whose order it changes: it goes to another with the focus on it.
+    place: Option<usize>,
 }
 
 /// Says where the element it is a child of is, while `focused`: drawn as nothing.
 pub(crate) fn stop(focused: bool) -> Option<AnyElement> {
+    stop_at(focused, None)
+}
+
+/// [`stop`] for one that is moved while it has the focus, by its `place`: it is followed there.
+pub(crate) fn stop_at(focused: bool, place: Option<usize>) -> Option<AnyElement> {
     focused.then(|| {
-        canvas(|bounds, _, _| AT.set(Some(bounds)), |_, _, _, _| {})
+        let said = move |bounds| AT.set(Some(Stop { bounds, place }));
+        canvas(move |bounds, _, _| said(bounds), |_, _, _, _| {})
             .absolute()
             .inset_0()
             .into_any_element()
@@ -45,7 +60,7 @@ pub(crate) fn told_stop(
         let around = AT.take();
         element.prepaint(window, cx);
         let stop = AT.get();
-        f(stop, window, cx);
+        f(stop.map(|stop| stop.bounds), window, cx);
         AT.set(stop.or(around));
     })
 }
@@ -93,10 +108,11 @@ impl FollowFocus {
     }
 }
 
-/// The column going to the stop that has the focus.
+/// A column on its way to what it shows: the stop that has the focus.
 struct Glide {
-    /// What had the focus when the column was last laid out.
+    /// What had the focus when the column was last laid out, and its place.
     focus: Option<FocusHandle>,
+    place: Option<usize>,
     /// The focus moved, and where it went was not said yet.
     waits: bool,
     running: bool,
@@ -105,28 +121,88 @@ struct Glide {
     /// Where it last put the column: anywhere else, the user scrolled.
     at: Pixels,
     to: Pixels,
+    /// What it goes to is still on its own way, or what it is in unfolds: until when it is looked at,
+    /// and for how many frames at least.
+    until: Option<Instant>,
+    frames: usize,
 }
 
 impl Glide {
+    fn new() -> Self {
+        Self {
+            focus: None,
+            place: None,
+            waits: false,
+            running: false,
+            motion: Motion::settled(1.0),
+            from: px(0.),
+            at: px(0.),
+            to: px(0.),
+            until: None,
+            frames: 0,
+        }
+    }
+
     /// Moves the column on, and says whether another frame is needed.
     fn step(&mut self, scroll: &ScrollHandle, cx: &App) -> bool {
         let here = scroll.offset();
-        if !self.running || (here.y - self.at).abs() > px(1.) {
-            self.running = false;
+        if !self.running {
+            return false;
+        }
+        if (here.y - self.at).abs() > px(1.) {
+            // The user has it.
+            (self.running, self.until, self.frames) = (false, None, 0);
             return false;
         }
         let now = cx.background_executor().now();
+        let before = self.at;
         self.at = self.from + (self.to - self.from) * self.motion.value(now);
         scroll.set_offset(point(here.x, self.at));
-        self.running = self.motion.is_running(now);
+        // The layout that follows may still move its end: it is over once a frame changed nothing.
+        self.running = self.motion.is_running(now) || self.at != before;
         self.running
     }
 
-    /// The column is laid out, `stop` being where the stop in it that has the focus is. Whether it
-    /// starts to move.
+    fn start(&mut self, here: Pixels, cx: &App) {
+        (self.from, self.at, self.running) = (here, here, true);
+        let now = cx.background_executor().now();
+        let reduce = cx.reduce_motion();
+        self.motion
+            .play(0.0, 1.0, Duration::ZERO, PANEL, now, reduce);
+    }
+
+    /// What it goes to may not be where it ends for as long as a panel moves: [`aim`](Self::aim) is
+    /// then told of it in each layout.
+    fn watch(&mut self, cx: &App) {
+        let now = cx.background_executor().now();
+        self.until = (!cx.reduce_motion()).then(|| now + lasting(PANEL));
+        (self.frames, self.running) = (3, false);
+    }
+
+    /// The column is laid out, and what is watched is shown at the offset `to` now: the column goes
+    /// there. Whether another frame is needed.
+    fn aim(&mut self, to: Pixels, scroll: &ScrollHandle, cx: &App) -> bool {
+        self.to = to;
+        let here = scroll.offset().y;
+        let watched = self.is_watching();
+        self.frames = self.frames.saturating_sub(1);
+        let now = cx.background_executor().now();
+        self.until = self.until.filter(|until| now < *until);
+        if watched && !self.running && (to - here).abs() > px(0.5) {
+            self.start(here, cx);
+        }
+        self.running || self.is_watching()
+    }
+
+    fn is_watching(&self) -> bool {
+        self.frames > 0 || self.until.is_some()
+    }
+
+    /// The column is laid out, `stop` being the one in it that has the focus. Whether another frame
+    /// is needed.
     fn look(
         &mut self,
-        stop: Option<Bounds<Pixels>>,
+        stop: Option<Stop>,
         scroll: &ScrollHandle,
         window: &Window,
         cx: &App,
@@ -134,24 +210,30 @@ impl Glide {
         let focus = window.focused(cx);
         if focus != self.focus {
             (self.focus, self.waits, self.running) = (focus, true, false);
+            (self.until, self.frames) = (None, 0);
+            self.place = stop.and_then(|stop| stop.place);
+        } else if let Some(stop) = stop
+            && stop.place != self.place
+        {
+            self.place = stop.place;
+            self.watch(cx);
         }
-        let Some(stop) = stop.filter(|_| self.waits || self.running) else {
+        let looks = self.waits || self.running || self.is_watching();
+        let Some(stop) = stop.filter(|_| looks) else {
             return false;
         };
         // One that unfolds moves its own end.
-        self.to = in_sight(stop, scroll, window.last_input_was_keyboard());
-        if !std::mem::take(&mut self.waits) {
-            return false;
+        let to = in_sight(stop.bounds, scroll, window.last_input_was_keyboard());
+        if self.is_watching() {
+            self.waits = false;
+            return self.aim(to, scroll, cx);
         }
+        self.to = to;
         let here = scroll.offset().y;
-        if self.to == here {
+        if !std::mem::take(&mut self.waits) || to == here {
             return false;
         }
-        (self.from, self.at, self.running) = (here, here, true);
-        let now = cx.background_executor().now();
-        let reduce = cx.reduce_motion();
-        self.motion
-            .play(0.0, 1.0, Duration::ZERO, PANEL, now, reduce);
+        self.start(here, cx);
         true
     }
 }
@@ -174,15 +256,7 @@ impl RenderOnce for FollowFocus {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let glide = window
             .use_keyed_state(part(&self.id, "follow"), cx, |_, _| {
-                Rc::new(RefCell::new(Glide {
-                    focus: None,
-                    waits: false,
-                    running: false,
-                    motion: Motion::settled(1.0),
-                    from: px(0.),
-                    at: px(0.),
-                    to: px(0.),
-                }))
+                Rc::new(RefCell::new(Glide::new()))
             })
             .read(cx)
             .clone();

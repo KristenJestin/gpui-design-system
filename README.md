@@ -359,6 +359,68 @@ are `ChipOption::new(key, label).detail(..)`; `input` is an `InputState` the cal
   Backspace in an empty field removes the last chip.
 - `MenuItem::marked(bool)` is the row the keys are on: its fill fades over `HOVER`.
 
+## The parts of a form
+
+What a form asks beyond a word or a choice. Each says its own name to a screen reader and is used by the
+keyboard; a `Field` draws its label. `cargo run --example form_parts` shows them.
+
+**Several, or all.** `Select::several(id, all, options, chosen)` keeps its list open while one ticks:
+
+```rust
+Select::several("albums", "Every album", options, self.albums.clone())   // the indexes ticked
+    .track_focus(&self.albums_focus)
+    .on_change(|albums, _, _| { /* none of them means all */ })
+```
+
+The first line of the list, `<id>-all`, is all of them. The field says the first two names and how many
+more, on as many lines as they need.
+
+**Words that each turn on.** `ToggleChips::new(id, label).word(key, words, on)…` with
+`.on_turn(|index, on, ..|)`: the days of a week. `FilterChips` stays the choice of one.
+
+**Several values of one field.** `FieldList` is an entity: a line for each value, the first being the main
+one. `.values(cx)` gives those that are not empty, in order, and `FieldListEvent::Changed` says the user
+changed them. `FieldListWords` holds what it says.
+
+**A list one adds to.** `ListPicker::new(id, label, options, chosen)` is a `ChipPicker` for what needs more
+than a word: a line for each thing picked, with its sentence and its cross, and a button that opens
+the list of the others. The value is the application's, a list of keys told to `.on_change(keys)`; `.adds`,
+`.none` and `.removes` are its words.
+
+**A text.** `TextField::new(id, &input, label)` frames one line, `TextField::long(id, &textarea, label)` a
+long text, which grows with what is written: `.rows(least, most)`. The state is the caller's, styled with
+`follow_theme`.
+
+**A folder.** `FolderPicker` is walked through, typed in, and makes a folder. It reads no disk, which may be
+another computer's: it asks, and draws the answer.
+
+```rust
+let folder = cx.new(|cx| FolderPicker::new("folder", start, window, cx));
+cx.subscribe_in(&folder, window, |form, folder, event, window, cx| match event {
+    FolderEvent::Open(key) => { /* ask for it, then: */
+        folder.update(cx, |folder, cx| folder.show(place, window, cx)); // or `.refuse(why, cx)`
+    }
+    FolderEvent::Typed(path) => { /* what it holds, once it is a folder */ }
+    FolderEvent::Make(name) => { /* make it where one is, and show it */ }
+}).detach();
+
+FolderPlace::new("~/pictures").up("~", "Back to your home").folder("~/pictures/2026", "2026")
+```
+
+A folder has a key, which is asked for, and a name, which is read: the picker never takes a path apart.
+Until the answer comes the list waits, dimmed, and something else can be asked meanwhile. A folder that is
+refused as it is made keeps its name, the reason under it. An answer that comes late, for a folder that is no longer the
+one asked for, is the application's to drop. `.path(cx)` is the folder chosen.
+
+**Steps in an order.** `Reorderable::numbered(|place| format!("Step {place}"))` starts each row with its number, a
+stop of the Tab key whose up and down arrows ask for the move, as a drag does.
+
+**A bubble held by its button.** `Popover::held()` gives the panel a tail that points at its trigger, and
+dims the rest of the window while it is open.
+
+**The line of a card.** `SettingRow::new(id, name).line(sentence).control(element)` is what a card of settings
+is made of, one in each `Block`: the words wrap, and the control goes under them where there is no room.
+
 ## A select and the keyboard
 
 `Select::new(..).track_focus(&focus)` is a stop of the Tab key, as a `Button` given one is, with
@@ -1387,6 +1449,8 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
 | `Stepper` | spin button, its two buttons | value, limits, step; a button off at its limit is disabled; it takes `Increment` and `Decrement` |
+| The number of a `Reorderable`'s row | spin button | its place and how many there are; it takes `Increment` and `Decrement` |
+| `ToggleChips` | button | pressed |
 | `GridCell` | check box | in or not |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
@@ -1405,7 +1469,8 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `PointedList` | dialog, list box, option | an option: checked when it is the current one, selected too when it is pointed at, its second line as its description |
 | `Toast` | alert for a failure, status otherwise | read out as it comes |
 | `Progress`, `ProgressRing` | progress indicator | percentage |
-| `Field`, `SearchField` | group, holding its control | |
+| `Field`, `SearchField`, `TextField`, `SettingRow` | group, holding its control | |
+| `FolderPicker` | group: a text input, a list, buttons | that it waits is a status, why it was refused an alert |
 
 What unfolds takes `Expand` and `Collapse`, a text field `SetValue` and `Focus`, a row with a menu
 `ShowContextMenu`; the rest takes `Click`. What a row draws only under the pointer
@@ -1467,7 +1532,7 @@ The tests run on GPUI's test platform and open no window.
 
 ## Pictures of the examples
 
-A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the four examples,
+A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the five examples,
 in both themes: each page whole, and what only shows itself after a gesture drawn open. The `gallery`
 job of the run makes them in a compositor without a screen, and keeps them for 14 days:
 

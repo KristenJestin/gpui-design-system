@@ -13,7 +13,8 @@
 use std::sync::Arc;
 
 use gpui_kit::base::input::{
-    Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp, MoveUp,
+    Input, InputBaseState, InputEvent, InputModeKind, InputState, MoveDown, MovePageDown,
+    MovePageUp, MoveUp,
 };
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, EntityId, Focusable, InteractiveElement,
@@ -42,7 +43,7 @@ const GAP: f32 = 8.;
 /// notifies only itself, and a keyed state notifies the view that drew it). The input notifies on
 /// every blink of its caret too, which must not redraw the caller twice a second: only a change
 /// of the text or of the focus is passed on.
-struct Watch {
+pub(crate) struct Watch {
     input: EntityId,
     text: SharedString,
     focused: bool,
@@ -50,7 +51,11 @@ struct Watch {
 }
 
 impl Watch {
-    fn new(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new<M: InputModeKind>(
+        input: &Entity<InputBaseState<M>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             input: input.entity_id(),
             text: input.read(cx).value(),
@@ -64,7 +69,30 @@ impl Watch {
         }
     }
 
-    fn check(&mut self, input: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Watches `input` for the field `id`, and says whether it holds text and has the focus.
+    pub(crate) fn over<M: InputModeKind>(
+        id: &ElementId,
+        input: &Entity<InputBaseState<M>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (bool, bool) {
+        let watch = window.use_keyed_state(part(id, "watch"), cx, |window, cx| {
+            Self::new(input, window, cx)
+        });
+        // The caller may hand the same id another input: it is the one to watch from now on.
+        if watch.read(cx).input != input.entity_id() {
+            watch.update(cx, |watch, cx| *watch = Self::new(input, window, cx));
+        }
+        let focused = input.focus_handle(cx).contains_focused(window, cx);
+        (!input.read(cx).value().is_empty(), focused)
+    }
+
+    fn check<M: InputModeKind>(
+        &mut self,
+        input: Entity<InputBaseState<M>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let text = input.read(cx).value();
         let focused = input.focus_handle(cx).contains_focused(window, cx);
         if text != self.text || focused != self.focused {
@@ -127,13 +155,7 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
 impl RenderOnce for SearchField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
-        let watch = window.use_keyed_state(part(&self.id, "watch"), cx, |window, cx| {
-            Watch::new(&self.input, window, cx)
-        });
-        // The caller may hand the same id another input: it is the one to watch from now on.
-        if watch.read(cx).input != self.input.entity_id() {
-            watch.update(cx, |watch, cx| *watch = Watch::new(&self.input, window, cx));
-        }
+        let (filled, focused) = Watch::over(&self.id, &self.input, window, cx);
         if let Some(placeholder) = self.placeholder
             && self.input.read(cx).presentation().placeholder() != &placeholder
         {
@@ -141,8 +163,6 @@ impl RenderOnce for SearchField {
                 input.set_placeholder(placeholder, window, cx)
             });
         }
-        let filled = !self.input.read(cx).value().is_empty();
-        let focused = self.input.focus_handle(cx).contains_focused(window, cx);
         let ring = fade(part(&self.id, "focus"), focused, HOVER, window, cx);
         // Present while there is text, and while it folds away after it has gone.
         let shown = fade(part(&self.id, "clear-shown"), filled, PANEL, window, cx);
