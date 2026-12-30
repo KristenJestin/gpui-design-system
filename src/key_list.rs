@@ -18,7 +18,9 @@
 //! comes fades in.
 //!
 //! Or they are a [`tree`](KeyList::tree), whose branches the right and left arrows unfold and fold:
-//! what a branch holds unfolds and folds away over [`PANEL`], and what is under it slides.
+//! what a branch holds unfolds and folds away over [`PANEL`], and what is under it slides. A tree
+//! in tiles is one level: what a tile holds is in a band under its line, as smaller tiles, which
+//! Space unfolds and folds.
 //!
 //! A field over the list moves it too, the keyboard staying in the field: the screen keeps a
 //! [`ListKeys`], which the list takes ([`moved_by`](KeyList::moved_by)) and the field too
@@ -28,7 +30,8 @@
 //!
 //! Its parts, for a test: the list `<id>`, its [`ScrollArea`] `<id>-area`, the ring around the chosen
 //! row `<id>-ring-<n>` and around the list `<id>-ring`, each drawn only while it shows, the heading
-//! of a group `<id>-heading-<n>`; how far a row of a long list has faded in is `<id>-in-<n>`, for
+//! of a group `<id>-heading-<n>`, the band of the tile `<n>` of a tree in tiles `<id>-band-<n>` and
+//! its notch `<id>-notch-<n>`; how far a row of a long list has faded in is `<id>-in-<n>`, for
 //! [`seen`](crate::seen).
 
 use std::cell::RefCell;
@@ -39,11 +42,13 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    Modifiers, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, point, px, size,
+    Modifiers, ParentElement, PathBuilder, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, TestSupportExt, Window, canvas, div, point, px,
+    size,
 };
 
 use crate::a11y::Says as _;
+use crate::bands::{Grid, NOTCH, Opened, PAD, Sizes};
 use crate::branches::{Branches, InTree, Node, Rows, Strips, TreeNode, What, placed};
 use crate::cut::tipped_when_cut;
 use crate::ids::part;
@@ -70,6 +75,11 @@ type BuildHeading = Box<dyn Fn(usize, &mut Window, &mut App) -> GroupHeading>;
 
 /// How tall the heading of a group is.
 const HEADING: Pixels = px(32.);
+/// How tall the heading of a band is.
+const BAND_HEADING: Pixels = px(22.);
+/// How wide and how tall the notch of a band is.
+const NOTCH_WIDE: Pixels = px(14.);
+const NOTCH_TALL: Pixels = px(7.);
 
 /// How many lines out of sight are built on each side of a long list's view: the one a key moves to
 /// is there already, and its ring fades in.
@@ -132,6 +142,9 @@ pub struct KeyList {
     tiles: Option<Tiles>,
     groups: Option<Groups>,
     tree: Option<Tree>,
+    /// The least width and the height of the tiles of a band.
+    band: Option<(Pixels, Pixels)>,
+    band_heading: Option<BuildRow>,
     on_choose: Option<OnChoose>,
     on_rename: Option<OnRename>,
     /// Whether the application is told of the keys pressed with Shift or Ctrl.
@@ -252,6 +265,8 @@ impl KeyList {
             tiles: None,
             groups: None,
             tree: None,
+            band: None,
+            band_heading: None,
             on_choose: None,
             on_rename: None,
             modified: false,
@@ -397,7 +412,17 @@ impl KeyList {
     ///
     /// A [`TreeRow`](crate::TreeRow) in it is told its level, whether it is unfolded, its place
     /// among its siblings and what its chevron does. It needs [`uniform_rows`](Self::uniform_rows);
-    /// [`groups`](Self::groups) and [`tiles`](Self::tiles) are then left out.
+    /// [`groups`](Self::groups) are then left out.
+    ///
+    /// With [`tiles`](Self::tiles), it is one level, from the same rows: those of the first level
+    /// are the tiles, and what one holds, deeper rows included, is in a band as wide as the list,
+    /// under the line of that tile, with a notch at it: smaller tiles ([`band`](Self::band)), on
+    /// as many lines as they need, under a heading if [`band_heading`](Self::band_heading) gives
+    /// one. Several bands under one line follow each other in the order of their tiles. The arrows
+    /// go from tile to tile as they are seen, into a band and out of it; Space unfolds and folds a
+    /// tile, and folds the band a small tile is in. A band unfolds and folds over [`PANEL`], what
+    /// is under it slides, and what is looked at stays in place. The application draws each tile
+    /// in a [`TreeTile`](crate::TreeTile), which a screen reader is told of as of a row.
     pub fn tree(
         mut self,
         node: impl Fn(usize) -> TreeNode + 'static,
@@ -407,6 +432,24 @@ impl KeyList {
             node: Rc::new(node),
             on_fold: Rc::new(on_fold),
         });
+        self
+    }
+
+    /// The tiles of a band of a [`tree`](Self::tree) in tiles: as many columns as fit, each `least`
+    /// wide or more, `height` tall. Without it, they are as the other tiles.
+    pub fn band(mut self, least: Pixels, height: Pixels) -> Self {
+        self.band = Some((least, height));
+        self
+    }
+
+    /// What stands at the top of the band of a tile, built from its row: a name, a count.
+    pub fn band_heading<E: IntoElement>(
+        mut self,
+        heading: impl Fn(usize, &mut Window, &mut App) -> E + 'static,
+    ) -> Self {
+        self.band_heading = Some(Box::new(move |n, window, cx| {
+            heading(n, window, cx).into_any_element()
+        }));
         self
     }
 }
@@ -447,6 +490,10 @@ struct Kept {
     step: Option<Rc<Step>>,
     /// The branches of a tree, on their way or not.
     branches: Option<Branches>,
+    /// The bands of a tree in tiles, on their way or not.
+    opened: Option<Opened>,
+    /// Where across up and down keep to in a tree in tiles, and the row they left the choice on.
+    across: Option<(usize, Pixels)>,
 }
 
 type Places = HashMap<ElementId, Bounds<Pixels>>;
@@ -569,6 +616,8 @@ enum Lines {
     Planned(Plan),
     /// Those of a tree, the branches on their way included.
     Tree(Strips),
+    /// Those of a tree in tiles, its bands on their way included.
+    Grid(Grid),
 }
 
 impl Lines {
@@ -578,6 +627,7 @@ impl Lines {
             Self::Measured(slots) => slots.len(),
             Self::Planned(plan) => plan.count,
             Self::Tree(strips) => strips.count,
+            Self::Grid(grid) => grid.count,
         }
     }
 
@@ -586,6 +636,7 @@ impl Lines {
             Self::Measured(slots) => slots.len(),
             Self::Planned(plan) => plan.lines,
             Self::Tree(strips) => strips.count,
+            Self::Grid(grid) => grid.lines(),
         }
     }
 
@@ -594,6 +645,7 @@ impl Lines {
         match self {
             Self::Measured(_) | Self::Tree(_) => (row, 0),
             Self::Planned(plan) => (plan.line(row), plan.column(row)),
+            Self::Grid(grid) => grid.of(row),
         }
     }
 
@@ -602,6 +654,7 @@ impl Lines {
         match self {
             Self::Measured(_) | Self::Tree(_) => line,
             Self::Planned(plan) => plan.item(line, column),
+            Self::Grid(grid) => grid.row(line, column),
         }
     }
 
@@ -621,13 +674,14 @@ impl Lines {
                 let top = strips.top(line);
                 Some((top, top + strips.height))
             }
+            Self::Grid(grid) => Some(grid.span(line)),
         }
     }
 
     /// What the heading that stays at the top hides of the view.
     fn heading(&self) -> Pixels {
         match self {
-            Self::Measured(_) | Self::Tree(_) => px(0.),
+            Self::Measured(_) | Self::Tree(_) | Self::Grid(_) => px(0.),
             Self::Planned(plan) => plan.heading,
         }
     }
@@ -638,6 +692,7 @@ impl Lines {
             Self::Measured(_) => scroll.max_offset().y,
             Self::Planned(plan) => plan.length - scroll.bounds().size.height,
             Self::Tree(strips) => strips.length - scroll.bounds().size.height,
+            Self::Grid(grid) => grid.length - scroll.bounds().size.height,
         };
         room.max(px(0.))
     }
@@ -705,8 +760,10 @@ impl RenderOnce for KeyList {
         let uniform = self.uniform.map(Rc::new);
         let tree = self.tree.filter(|_| uniform.is_some());
         let groups = self.groups.filter(|_| tree.is_none());
-        let tiles = self.tiles.filter(|_| tree.is_none());
+        let tiles = self.tiles;
         let tiled = tiles.is_some();
+        // A tree in tiles: one level, what a tile holds in a band under its line.
+        let banded = tree.is_some() && tiled;
         // How wide the last layout made the list: one never laid out has no columns yet, and builds
         // no tile.
         let measured = self.scroll.bounds().size;
@@ -736,6 +793,8 @@ impl RenderOnce for KeyList {
             column: None,
             step: None,
             branches: None,
+            opened: None,
+            across: None,
         });
         let scroll = self.scroll;
         // What the rows are in the tree, and where they are in it.
@@ -746,28 +805,74 @@ impl RenderOnce for KeyList {
                 uniform: rows.clone(),
                 node: tree.node.clone(),
             });
-        let (strips, folded) = kept.update(cx, |kept, _| match &nodes {
-            Some(nodes) => {
+        let band_heading = self.band_heading;
+        let sizes = tiles
+            .filter(|_| banded && known)
+            .zip(uniform.as_ref())
+            .map(|(tiles, rows)| {
+                let heading = match band_heading.is_some() {
+                    true => room(BAND_HEADING, FontRole::Ui, 11.5),
+                    false => px(0.),
+                };
+                Sizes::new(width, tiles, rows.height, self.band, heading)
+            });
+        let (strips, grid, folded) = kept.update(cx, |kept, _| match (&nodes, sizes) {
+            (Some(nodes), Some(sizes)) => {
                 kept.anchor = None;
+                kept.branches = None;
+                // From lines to tiles, the chosen row is brought into sight again.
+                if kept.opened.is_none() {
+                    kept.chosen = None;
+                }
+                let was = scroll.offset();
+                let opened = kept.opened.get_or_insert_default();
+                let moved = opened.update(nodes.clone(), sizes, was.y, tall, now, reduce);
+                if moved.by != px(0.) {
+                    let to = (was.y - moved.by).min(px(0.));
+                    scroll.set_offset(point(was.x, to));
+                    kept.from = (kept.from + to - was.y).min(px(0.));
+                    kept.at = (kept.at + to - was.y).min(px(0.));
+                }
+                if moved.turned {
+                    // What is in sight glides to its new place, down the column.
+                    (kept.column, kept.across) = (None, None);
+                    kept.glide.play(0., 1., Duration::ZERO, PANEL, now, reduce);
+                    kept.old = std::mem::take(&mut kept.drawn);
+                    let to = scroll.offset().y;
+                    for place in kept.old.values_mut() {
+                        place.origin.y -= to;
+                    }
+                }
+                let grid = kept.opened.as_ref().and_then(|opened| opened.grid(now));
+                (None, grid, moved.over_chosen)
+            }
+            // Not measured yet: nothing is built.
+            (Some(_), None) if banded => (None, None, None),
+            (Some(nodes), None) => {
+                kept.anchor = None;
+                if kept.opened.take().is_some() {
+                    kept.chosen = None;
+                }
                 let folded = kept.unfold(nodes.clone(), &scroll, tall, now, reduce);
                 let strips = kept.branches.as_ref().map(|tree| tree.strips(now));
-                (strips, folded)
+                (strips, None, folded)
             }
-            None => {
-                kept.branches = None;
-                (None, None)
+            (None, _) => {
+                (kept.branches, kept.opened) = (None, None);
+                (None, None, None)
             }
         });
-        let lines = match (&uniform, strips) {
-            (_, Some(strips)) => Lines::Tree(strips),
-            (Some(rows), None) => {
+        let lines = match (&uniform, strips, grid) {
+            (_, Some(strips), _) => Lines::Tree(strips),
+            (_, None, Some(grid)) => Lines::Grid(grid),
+            (Some(rows), None, None) => {
                 let heading = room(HEADING, FontRole::Ui, 12.5);
                 let groups = groups
                     .as_ref()
                     .map(|groups| (heading, groups.sizes.as_slice()));
                 Lines::Planned(Plan::new(rows.count, rows.height, width, tiles, groups))
             }
-            (None, None) => Lines::Measured(
+            (None, None, None) => Lines::Measured(
                 self.rows
                     .iter()
                     .enumerate()
@@ -778,7 +883,7 @@ impl RenderOnce for KeyList {
         };
         let plan = match &lines {
             Lines::Planned(plan) => Some(plan),
-            Lines::Measured(_) | Lines::Tree(_) => None,
+            _ => None,
         };
         let long = uniform.as_ref().zip(plan);
         let strips = match &lines {
@@ -914,157 +1019,335 @@ impl RenderOnce for KeyList {
                 .child(row)
                 .children(mark)
         };
-        let rows: Vec<AnyElement> = match (long, nodes.as_ref().zip(strips)) {
-            (_, Some((nodes, strips))) => {
-                // The layout brings back an offset past the end.
-                let top = (-here).min(strips.length - tall).max(px(0.));
-                let around = strips.height * AROUND;
-                let drawn = strips.drawn(top - around, top + tall + around);
-                let moving = kept.update(cx, |kept, _| {
-                    let branches = kept.branches.get_or_insert_default();
-                    branches.drew(&drawn, chosen);
-                    branches.is_moving()
-                });
-                if moving {
-                    window.request_animation_frame();
-                }
-                // Only a client is told them, and all the rows are gone through for it.
-                let sets = window.is_a11y_active().then(|| nodes.sets());
-                let on_fold = tree.as_ref().map(|tree| tree.on_fold.clone());
-                let parts = drawn.into_iter().map(|drawn| {
-                    let (rows, n, given) = match &drawn.what {
-                        What::Row(n) => (nodes, *n, true),
-                        What::Gone(rows, n) => (rows, *n, false),
-                    };
-                    let node = (rows.node)(n);
-                    let on_fold = on_fold.clone().filter(|_| given);
-                    let place = InTree {
-                        node,
-                        set: sets.as_ref().filter(|_| given).map(|sets| sets[n]),
-                        turn: Rc::new(move |window: &mut Window, cx: &mut App| {
-                            if let Some((on_fold, unfolded)) = on_fold.as_ref().zip(node.unfolded) {
-                                on_fold(n, !unfolded, window, cx);
-                            }
-                        }),
-                    };
-                    let row = placed((rows.uniform.row)(n, window, cx), place);
-                    let row = match given {
-                        true => {
-                            seen::note(&part(&self.id, &format!("in-{n}")), drawn.shown);
-                            framed(Some(n), row, window, cx)
-                        }
-                        // It answers no more, under what takes the pointer.
-                        false => framed(None, row, window, cx)
-                            .child(div().absolute().inset_0().block_mouse_except_scroll()),
-                    };
-                    let whole = drawn.shown >= 1. && drawn.height >= strips.height;
-                    row.absolute()
-                        .left_0()
-                        .top(drawn.top)
-                        .h(drawn.height)
-                        .when(!whole, |row| row.overflow_hidden().opacity(drawn.shown))
-                        .into_any_element()
-                });
-                let column = div()
-                    .relative()
-                    .flex_none()
-                    .w_full()
-                    .h(strips.length)
-                    .children(parts.collect::<Vec<_>>());
-                vec![column.into_any_element()]
+        let grid = match &lines {
+            Lines::Grid(grid) => Some(grid),
+            _ => None,
+        };
+        let rows: Vec<AnyElement> = if let Some((grid, nodes)) = grid.zip(nodes.as_ref()) {
+            let (glide, old) =
+                kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
+            let gliding = glide.is_running(now);
+            // The layout brings back an offset past the end.
+            let top = (-here).min(grid.length - tall).max(px(0.));
+            let around = grid.sizes.height * AROUND;
+            let (top, bottom) = (top - around, top + tall + around);
+            let moving = kept.update(cx, |kept, _| {
+                let opened = kept.opened.get_or_insert_default();
+                opened.drew(chosen);
+                opened.is_moving(now)
+            });
+            if moving || gliding {
+                window.request_animation_frame();
             }
-            (Some((rows, plan)), None) => {
-                let (glide, old) =
-                    kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
-                let gliding = glide.is_running(now);
-                if gliding {
-                    window.request_animation_frame();
-                }
-                // The layout brings back an offset past the end.
-                let top = (-here).min(plan.length - tall).max(px(0.));
-                let mut drawn = Places::new();
-                // Where to draw what goes to `to`, and how far it is in: what was in sight glides
-                // there, the others fade in.
-                let mut placed = |key: ElementId, to: Bounds<Pixels>| {
-                    let from = old.get(&key).filter(|_| gliding);
-                    let place = from.map_or(to, |from| between(*from, to, glide.value(now)));
-                    let mut seen = place;
-                    seen.origin.y -= top;
-                    drawn.insert(key, seen);
-                    let shown = match from {
+            // Only a client is told them, and all the rows are gone through for it.
+            let sets = window.is_a11y_active().then(|| nodes.sets());
+            let on_fold = tree.as_ref().map(|tree| tree.on_fold.clone());
+            let view = (-here).min(grid.length - tall).max(px(0.));
+            let mut drawn = Places::new();
+            // Where the tiles of the bands are drawn, which their notches point at.
+            let mut tiles_at: HashMap<usize, Bounds<Pixels>> = HashMap::new();
+            let mut parts = Vec::new();
+            for tile in grid.drawn(top, bottom) {
+                let (rows, n, given) = match &tile.what {
+                    What::Row(n) => (nodes, *n, true),
+                    What::Gone(rows, n) => (rows, *n, false),
+                };
+                // What was in sight glides to its new place, the others fade in.
+                let to = tile.place;
+                let key = rows.key(n);
+                let from = old.get(&key).filter(|_| gliding);
+                let at = from.map_or(to, |from| between(*from, to, glide.value(now)));
+                let shown = tile.shown
+                    * match from {
                         None if gliding => glide.value(now),
                         _ => 1.,
                     };
-                    (place, shown)
-                };
-                let shown = plan.lines_in(top, top + tall);
-                let built =
-                    shown.start.saturating_sub(AROUND)..(shown.end + AROUND).min(plan.lines);
-                let mut parts = Vec::new();
-                for n in plan.items_of(built).filter(|_| known) {
-                    let (place, shown) = placed(key(n), plan.place(n));
-                    seen::note(&part(&self.id, &format!("in-{n}")), shown);
-                    let row = (rows.row)(n, window, cx);
-                    let row = framed(Some(n), row, window, cx)
-                        .absolute()
-                        .left(place.origin.x)
-                        .top(place.origin.y)
-                        .h(place.size.height)
-                        // A row at rest is as wide as the list, whatever the last layout made it.
-                        .when(tiled || gliding, |row| row.w(place.size.width))
-                        .when(gliding, |row| row.overflow_hidden().opacity(shown));
-                    parts.push(row.into_any_element());
+                if given {
+                    let mut seen = at;
+                    seen.origin.y -= view;
+                    drawn.insert(key, seen);
+                    tiles_at.insert(n, at);
                 }
-                for groups in groups.iter().filter(|_| known) {
-                    for (n, y) in plan.headings_in(top, top + tall) {
-                        let id = part(&self.id, &format!("heading-{n}"));
-                        let to = Bounds::new(point(px(0.), y), size(width, plan.heading));
-                        let (place, shown) = placed(id.clone(), to);
-                        let heading = (groups.heading)(n, window, cx)
-                            .draw(id, groups.sizes[n], groups.surface, window, cx)
-                            .absolute()
-                            .top(place.origin.y)
-                            .left_0()
-                            .right_0()
-                            .h(place.size.height)
-                            .opacity(shown)
-                            .test_support();
-                        parts.push(heading.into_any_element());
-                    }
-                }
-                kept.update(cx, |kept, _| {
-                    kept.drawn = drawn;
-                    if gliding {
-                        kept.old = old;
-                    }
-                });
-                let column = div()
-                    .relative()
-                    .flex_none()
-                    .w_full()
-                    .h(plan.length)
-                    .children(parts);
-                vec![column.into_any_element()]
-            }
-            (None, None) => {
-                let mut index = 0;
-                self.rows
-                    .into_iter()
-                    .map(|(item, row)| {
-                        let gone = item.as_ref().is_some_and(|(_, at)| at.is_gone());
-                        let mine = (!gone).then(|| {
-                            index += 1;
-                            index - 1
-                        });
-                        let row = framed(mine, row, window, cx);
-                        match item {
-                            Some((id, placement)) => {
-                                Item::new(id, placement, row).into_any_element()
-                            }
-                            None => row.into_any_element(),
+                let node = (rows.node)(n);
+                let on_fold = on_fold.clone().filter(|_| given);
+                let place = InTree {
+                    node,
+                    set: sets.as_ref().filter(|_| given).map(|sets| sets[n]),
+                    turn: Rc::new(move |window: &mut Window, cx: &mut App| {
+                        if let Some((on_fold, unfolded)) = on_fold.as_ref().zip(node.unfolded) {
+                            on_fold(n, !unfolded, window, cx);
                         }
+                    }),
+                };
+                let row = placed((rows.uniform.row)(n, window, cx), place);
+                let row = match given {
+                    true => {
+                        seen::note(&part(&self.id, &format!("in-{n}")), shown);
+                        framed(Some(n), row, window, cx)
+                    }
+                    // It answers no more, under what takes the pointer.
+                    false => framed(None, row, window, cx)
+                        .child(div().absolute().inset_0().block_mouse_except_scroll()),
+                };
+                let height = tile.height.min(at.size.height);
+                let cell = div()
+                    .absolute()
+                    .left(at.origin.x)
+                    .top(at.origin.y)
+                    .w(at.size.width)
+                    .h(height)
+                    .when(height < at.size.height || shown < 1., |cell| {
+                        cell.overflow_hidden().opacity(shown)
                     })
-                    .collect()
+                    .child(row.h(at.size.height));
+                parts.push(cell.into_any_element());
+            }
+            let p = palette(cx);
+            let mut frames = Vec::new();
+            for band in grid.bands_in(top, bottom) {
+                let tall = band.frame.min(band.height - NOTCH);
+                if tall <= px(0.) {
+                    continue;
+                }
+                let heading = band_heading.as_ref().map(|heading| {
+                    div()
+                        .absolute()
+                        .top(PAD)
+                        .left(PAD)
+                        .right(PAD)
+                        .h(grid.sizes.heading)
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .text_color(p.faint)
+                        .text_in(FontRole::Ui, 11.5)
+                        .child(heading(band.row, window, cx))
+                });
+                let frame = div()
+                    .id(part(&self.id, &format!("band-{}", band.row)))
+                    .absolute()
+                    .left_0()
+                    .top(band.top + NOTCH)
+                    .w(grid.sizes.width)
+                    .h(tall)
+                    .overflow_hidden()
+                    .opacity(band.shown)
+                    .surface(Surface::new(radius::CARD).fill(p.card).line(p.line))
+                    .children(heading)
+                    .test_support();
+                // At the middle of its tile, wherever that is on its way.
+                let x = tiles_at
+                    .get(&band.row)
+                    .map_or_else(|| grid.place(band.row).center().x, |at| at.center().x);
+                let (fill, line) = (p.card, p.line);
+                let notch = canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        let at = |x: f32, y: f32| {
+                            point(bounds.origin.x + px(x), bounds.origin.y + px(y))
+                        };
+                        let (wide, high) = (f32::from(NOTCH_WIDE), f32::from(NOTCH_TALL));
+                        // Over the line of the frame, which it opens.
+                        let mut inside = PathBuilder::fill();
+                        inside.move_to(at(0., high));
+                        inside.line_to(at(wide / 2., 0.));
+                        inside.line_to(at(wide, high));
+                        inside.close();
+                        if let Ok(path) = inside.build() {
+                            window.paint_path(path, fill);
+                        }
+                        let mut edge = PathBuilder::stroke(px(1.));
+                        edge.move_to(at(0., high - 1.));
+                        edge.line_to(at(wide / 2., 0.5));
+                        edge.line_to(at(wide, high - 1.));
+                        if let Ok(path) = edge.build() {
+                            window.paint_path(path, line);
+                        }
+                    },
+                )
+                .size_full();
+                let notch = div()
+                    .id(part(&self.id, &format!("notch-{}", band.row)))
+                    .absolute()
+                    .left(x - NOTCH_WIDE / 2.)
+                    .top(band.top + NOTCH - NOTCH_TALL + px(1.))
+                    .w(NOTCH_WIDE)
+                    .h(NOTCH_TALL)
+                    .opacity(band.shown)
+                    .child(notch)
+                    .test_support();
+                frames.push(frame.into_any_element());
+                frames.push(notch.into_any_element());
+            }
+            kept.update(cx, |kept, _| {
+                kept.drawn = drawn;
+                if gliding {
+                    kept.old = old;
+                }
+            });
+            let column = div()
+                .relative()
+                .flex_none()
+                .w_full()
+                .h(grid.length)
+                .children(frames)
+                .children(parts);
+            vec![column.into_any_element()]
+        } else {
+            match (long, nodes.as_ref().zip(strips)) {
+                (_, Some((nodes, strips))) => {
+                    // The layout brings back an offset past the end.
+                    let top = (-here).min(strips.length - tall).max(px(0.));
+                    let around = strips.height * AROUND;
+                    let drawn = strips.drawn(top - around, top + tall + around);
+                    let moving = kept.update(cx, |kept, _| {
+                        let branches = kept.branches.get_or_insert_default();
+                        branches.drew(&drawn, chosen);
+                        branches.is_moving()
+                    });
+                    if moving {
+                        window.request_animation_frame();
+                    }
+                    // Only a client is told them, and all the rows are gone through for it.
+                    let sets = window.is_a11y_active().then(|| nodes.sets());
+                    let on_fold = tree.as_ref().map(|tree| tree.on_fold.clone());
+                    let parts = drawn.into_iter().map(|drawn| {
+                        let (rows, n, given) = match &drawn.what {
+                            What::Row(n) => (nodes, *n, true),
+                            What::Gone(rows, n) => (rows, *n, false),
+                        };
+                        let node = (rows.node)(n);
+                        let on_fold = on_fold.clone().filter(|_| given);
+                        let place = InTree {
+                            node,
+                            set: sets.as_ref().filter(|_| given).map(|sets| sets[n]),
+                            turn: Rc::new(move |window: &mut Window, cx: &mut App| {
+                                if let Some((on_fold, unfolded)) =
+                                    on_fold.as_ref().zip(node.unfolded)
+                                {
+                                    on_fold(n, !unfolded, window, cx);
+                                }
+                            }),
+                        };
+                        let row = placed((rows.uniform.row)(n, window, cx), place);
+                        let row = match given {
+                            true => {
+                                seen::note(&part(&self.id, &format!("in-{n}")), drawn.shown);
+                                framed(Some(n), row, window, cx)
+                            }
+                            // It answers no more, under what takes the pointer.
+                            false => framed(None, row, window, cx)
+                                .child(div().absolute().inset_0().block_mouse_except_scroll()),
+                        };
+                        let whole = drawn.shown >= 1. && drawn.height >= strips.height;
+                        row.absolute()
+                            .left_0()
+                            .top(drawn.top)
+                            .h(drawn.height)
+                            .when(!whole, |row| row.overflow_hidden().opacity(drawn.shown))
+                            .into_any_element()
+                    });
+                    let column = div()
+                        .relative()
+                        .flex_none()
+                        .w_full()
+                        .h(strips.length)
+                        .children(parts.collect::<Vec<_>>());
+                    vec![column.into_any_element()]
+                }
+                (Some((rows, plan)), None) => {
+                    let (glide, old) =
+                        kept.update(cx, |kept, _| (kept.glide, std::mem::take(&mut kept.old)));
+                    let gliding = glide.is_running(now);
+                    if gliding {
+                        window.request_animation_frame();
+                    }
+                    // The layout brings back an offset past the end.
+                    let top = (-here).min(plan.length - tall).max(px(0.));
+                    let mut drawn = Places::new();
+                    // Where to draw what goes to `to`, and how far it is in: what was in sight glides
+                    // there, the others fade in.
+                    let mut placed = |key: ElementId, to: Bounds<Pixels>| {
+                        let from = old.get(&key).filter(|_| gliding);
+                        let place = from.map_or(to, |from| between(*from, to, glide.value(now)));
+                        let mut seen = place;
+                        seen.origin.y -= top;
+                        drawn.insert(key, seen);
+                        let shown = match from {
+                            None if gliding => glide.value(now),
+                            _ => 1.,
+                        };
+                        (place, shown)
+                    };
+                    let shown = plan.lines_in(top, top + tall);
+                    let built =
+                        shown.start.saturating_sub(AROUND)..(shown.end + AROUND).min(plan.lines);
+                    let mut parts = Vec::new();
+                    for n in plan.items_of(built).filter(|_| known) {
+                        let (place, shown) = placed(key(n), plan.place(n));
+                        seen::note(&part(&self.id, &format!("in-{n}")), shown);
+                        let row = (rows.row)(n, window, cx);
+                        let row = framed(Some(n), row, window, cx)
+                            .absolute()
+                            .left(place.origin.x)
+                            .top(place.origin.y)
+                            .h(place.size.height)
+                            // A row at rest is as wide as the list, whatever the last layout made it.
+                            .when(tiled || gliding, |row| row.w(place.size.width))
+                            .when(gliding, |row| row.overflow_hidden().opacity(shown));
+                        parts.push(row.into_any_element());
+                    }
+                    for groups in groups.iter().filter(|_| known) {
+                        for (n, y) in plan.headings_in(top, top + tall) {
+                            let id = part(&self.id, &format!("heading-{n}"));
+                            let to = Bounds::new(point(px(0.), y), size(width, plan.heading));
+                            let (place, shown) = placed(id.clone(), to);
+                            let heading = (groups.heading)(n, window, cx)
+                                .draw(id, groups.sizes[n], groups.surface, window, cx)
+                                .absolute()
+                                .top(place.origin.y)
+                                .left_0()
+                                .right_0()
+                                .h(place.size.height)
+                                .opacity(shown)
+                                .test_support();
+                            parts.push(heading.into_any_element());
+                        }
+                    }
+                    kept.update(cx, |kept, _| {
+                        kept.drawn = drawn;
+                        if gliding {
+                            kept.old = old;
+                        }
+                    });
+                    let column = div()
+                        .relative()
+                        .flex_none()
+                        .w_full()
+                        .h(plan.length)
+                        .children(parts);
+                    vec![column.into_any_element()]
+                }
+                (None, None) => {
+                    let mut index = 0;
+                    self.rows
+                        .into_iter()
+                        .map(|(item, row)| {
+                            let gone = item.as_ref().is_some_and(|(_, at)| at.is_gone());
+                            let mine = (!gone).then(|| {
+                                index += 1;
+                                index - 1
+                            });
+                            let row = framed(mine, row, window, cx);
+                            match item {
+                                Some((id, placement)) => {
+                                    Item::new(id, placement, row).into_any_element()
+                                }
+                                None => row.into_any_element(),
+                            }
+                        })
+                        .collect()
+                }
             }
         };
         let none = fade(
@@ -1105,8 +1388,24 @@ impl RenderOnce for KeyList {
             let kept = kept.downgrade();
             Rc::new(
                 move |key: &str, held: Modifiers, window: &mut Window, cx: &mut App| {
-                    if let (Some((rows, on_fold)), "left" | "right", Some(at)) =
-                        (&tree, key, chosen)
+                    let grid = match &lines {
+                        Lines::Grid(grid) => Some(grid),
+                        _ => None,
+                    };
+                    // In tiles, Space unfolds and folds a tile, and folds the band of a small one.
+                    if let (Some((rows, on_fold)), true, "space", Some(at)) =
+                        (&tree, tiled, key, chosen)
+                    {
+                        cx.stop_propagation();
+                        match ((rows.node)(at).unfolded, rows.parent(at)) {
+                            (Some(unfolded), _) => on_fold(at, !unfolded, window, cx),
+                            (None, Some(parent)) => on_fold(parent, false, window, cx),
+                            (None, None) => {}
+                        }
+                        return;
+                    }
+                    if let (Some((rows, on_fold)), false, "left" | "right", Some(at)) =
+                        (&tree, tiled, key, chosen)
                     {
                         cx.stop_propagation();
                         let to = match (key, (rows.node)(at).unfolded) {
@@ -1120,8 +1419,8 @@ impl RenderOnce for KeyList {
                         }
                         return;
                     }
-                    let last = count - 1;
-                    let mut kept_column = None;
+                    let last = grid.map_or(count - 1, Grid::last);
+                    let (mut kept_column, mut kept_across) = (None, None);
                     let to = match (key, chosen) {
                         ("up" | "down" | "pageup" | "pagedown", Some(at)) => {
                             let (line, own) = lines.of(at);
@@ -1135,9 +1434,31 @@ impl RenderOnce for KeyList {
                                 "down" => (line + 1).min(lines.count() - 1),
                                 _ => page(&scroll, &lines, line, key == "pageup"),
                             };
-                            let to = lines.row(line, column);
-                            kept_column = Some((to, column));
-                            to
+                            match grid {
+                                // Near the same place across, whatever the line.
+                                Some(grid) => {
+                                    let x = kept
+                                        .upgrade()
+                                        .and_then(|kept| kept.read(cx).across)
+                                        .filter(|(row, _)| *row == at)
+                                        .map_or_else(|| grid.across(at), |(_, x)| x);
+                                    let to = grid.near(line, x);
+                                    kept_across = Some((to, x));
+                                    to
+                                }
+                                None => {
+                                    let to = lines.row(line, column);
+                                    kept_column = Some((to, column));
+                                    to
+                                }
+                            }
+                        }
+                        ("left" | "right", _) if grid.is_some() => {
+                            grid.map_or(0, |grid| match chosen {
+                                Some(at) => grid.next(at, key == "left"),
+                                None if key == "left" => last,
+                                None => 0,
+                            })
                         }
                         ("left", _) if tiled => chosen.map_or(last, |at| at.saturating_sub(1)),
                         ("right", _) if tiled => chosen.map_or(0, |at| (at + 1).min(last)),
@@ -1145,7 +1466,10 @@ impl RenderOnce for KeyList {
                         ("down" | "pageup" | "pagedown", None) | ("home", _) => 0,
                         _ => return,
                     };
-                    kept.update(cx, |kept, _| kept.column = kept_column).ok();
+                    kept.update(cx, |kept, _| {
+                        (kept.column, kept.across) = (kept_column, kept_across);
+                    })
+                    .ok();
                     // The key is the list's, also at an end of it: the page behind stays put.
                     cx.stop_propagation();
                     if modified || chosen != Some(to) {

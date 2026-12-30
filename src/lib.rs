@@ -8,6 +8,7 @@
 mod a11y;
 pub mod appearance;
 pub mod asked_name;
+mod bands;
 mod branches;
 pub mod bulk_bar;
 pub mod button;
@@ -100,6 +101,7 @@ pub mod theme;
 mod through;
 pub mod toast;
 pub mod token_field;
+pub mod tree_tile;
 pub mod typography;
 pub mod unfolding;
 
@@ -197,6 +199,7 @@ pub use tag::Tag;
 pub use theme::{Palette, Theme, palette};
 pub use toast::{Toast, ToastKind, ToastStack, toast};
 pub use token_field::{Piece, Token, TokenEvent, TokenField, TokenLook, TokenText};
+pub use tree_tile::TreeTile;
 pub use typography::{FontRole, Type};
 pub use unfolding::{Summary, Unfolding};
 
