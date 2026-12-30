@@ -229,12 +229,22 @@ impl Render for Popover {
             shape: self.shape.clone(),
         };
         let at = self.at.clone();
-        let measure = canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
-            .absolute()
-            // Over the trigger, not after it, where it would stand by itself.
-            .top_0()
-            .left_0()
-            .size_full();
+        // A held panel is placed by where the trigger was in the frame before: one that moved is drawn
+        // again.
+        let follows = self.held && self.open;
+        let measure = canvas(
+            move |bounds, window, _| {
+                if at.replace(bounds) != bounds && follows {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        // Over the trigger, not after it, where it would stand by itself.
+        .top_0()
+        .left_0()
+        .size_full();
         let root = div()
             .id(ElementId::NamedChild(
                 Arc::new(self.id.clone()),
