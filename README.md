@@ -438,7 +438,7 @@ time, and the one asked for glides into sight, is lit for a moment, and has the 
 ```rust
 // `request` is a counter of the screen's: each search has a new one.
 let request = self.asked.filter(|(line, _)| *line == name).map(|(_, request)| request);
-Lit::new(id, request, row).scrolled_by(&self.scroll)
+Lit::new(id, name, request, row).scrolled_by(&self.scroll)
 ```
 
 What unfolds around it meanwhile is followed: unfold the group it is in as you ask. Give `None` again once
@@ -447,11 +447,11 @@ another page is shown, so that coming back lights nothing.
 **The list of subjects.** `Subjects::new(id, label, &scroll, max_height)` is a `KeyList` of `Subject`s in groups
 (`.group(name)`), the chosen one told by its key. `Subject::inside()` sets one in under another, and
 `.off(Some("Off"))` says in a word that it is turned off. With a `.line(..)` under each, `.moved_by(&keys)`
-and `.on_open(f)` for the click, it is also the list of what a search found.
+and `.on_open(f)` for a click and for Enter, in the field too, it is also the list of what a search found.
 
 **How much is used.** `Usage::new(id, words, share).back(words)` is a sentence over a bar. Unlike a
 `Progress` it comes back down, and it takes the colour of what waits for the user from 85 % on
-(`.near(share)`).
+(`.near(share)`). A share that is no number, of a limit of 0, is not known.
 
 **Nothing in it yet.** `EmptyLine::in_card()` is the one line of a card, whose frame it takes: what goes
 there, in a sentence, and the button that starts it.

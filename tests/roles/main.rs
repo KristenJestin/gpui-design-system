@@ -2218,7 +2218,13 @@ fn settings_page(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<Any
             .unfolds(page.on, [SettingRow::new("from", "From")])
             .into_any_element(),
         Excerpt::new("rules", "The rules", "One\nTwo\nThree\nFour\nFive").into_any_element(),
-        Lit::new("lit", None, SettingRow::new("found", "Found")).into_any_element(),
+        Lit::new(
+            "lit",
+            "The line found",
+            None,
+            SettingRow::new("found", "Found"),
+        )
+        .into_any_element(),
         Subjects::new("pages", "Pages", &page.scroll, px(200.))
             .group("The house")
             .subject(Subject::new("rooms", "Rooms"))
@@ -2241,6 +2247,7 @@ fn the_parts_of_a_page_of_settings_say_what_they_are_and_a_client_uses_them() {
     assert!(client.try_find(Role::Group, "From").is_none());
     client.find(Role::Group, "The rules");
     client.find(Role::Label, "One\nTwo\nThree\nFour\nFive");
+    client.find(Role::Group, "The line found");
     client.find(Role::List, "Pages");
     client.find(Role::Heading, "The house");
     let rooms = client.find(Role::ListItem, "Rooms").node;

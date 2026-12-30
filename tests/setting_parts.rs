@@ -13,7 +13,7 @@ use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::seen::{colour, seen};
 use gpui_design_system::{
     Button, EmptyLine, Excerpt, Icon, ListKeys, Lit, SearchField, SettingRow, Subject, Subjects,
-    Switch, Usage, follow_theme, palette,
+    Switch, Usage, follow_theme, palette, presence,
 };
 use gpui_kit::base::Root;
 use gpui_kit::base::input::InputState;
@@ -22,7 +22,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled, TestAppContext, VisualTestContext,
-    Window, div, px, size,
+    Window, div, point, px, size,
 };
 
 /// A long name of invented words, longer than any column of these tests.
@@ -227,7 +227,7 @@ fn long(page: &Long, _: Kept<Long>, _: &mut Window, _: &mut App) -> AnyElement {
             .map(|(_, asked)| asked);
         let row = SettingRow::new(format!("row-{n}"), format!("Line {n}"))
             .control(Button::quiet(format!("set-{n}"), "Set").dashed());
-        Lit::new(format!("lit-{n}"), request, row).scrolled_by(&page.scroll)
+        Lit::new(format!("lit-{n}"), format!("Line {n}"), request, row).scrolled_by(&page.scroll)
     });
     div()
         .id("column")
@@ -333,33 +333,36 @@ fn pages(_: &mut Window, _: &mut App) -> Pages {
 fn the_list_of_subjects_has_groups_and_a_subject_inside_another(cx: &mut TestAppContext) {
     let (page, cx) = page(cx, pages, subjects);
     assert_eq!(label("pages-group-0", cx), "The house");
-    let (look, group) = (bounds("pages-look", cx), height("pages-group-0", cx));
+    let (look, group) = (
+        bounds("pages-subject-look", cx),
+        height("pages-group-0", cx),
+    );
     assert!(
         group > px(30.),
         "apart from what is above: {group:?}, {look:?}"
     );
     let (rooms, heating) = (
-        bounds("pages-rooms", cx).unwrap(),
-        bounds("pages-heating", cx).unwrap(),
+        bounds("pages-subject-rooms", cx).unwrap(),
+        bounds("pages-subject-heating", cx).unwrap(),
     );
     assert!(heating.left() > rooms.left() && heating.right() <= rooms.right());
     assert!(
-        height("pages-long", cx) > height("pages-look", cx) * 1.5,
+        height("pages-subject-long", cx) > height("pages-subject-look", cx) * 1.5,
         "wraps"
     );
-    click("pages-heating", cx);
+    click("pages-subject-heating", cx);
     assert_eq!(page.borrow().chosen, "heating");
     advance(cx, PANEL * 2);
 
     set(&page, |page| page.off = true, cx);
     advance(cx, PANEL / 3);
-    let part = seen("pages-heating-word").unwrap();
+    let part = seen("pages-subject-heating-word").unwrap();
     assert!(0. < part && part < 1., "the word fades in: {part}");
     advance(cx, PANEL * 2);
-    assert!(there("pages-heating-word", cx));
+    assert!(there("pages-subject-heating-word", cx));
     set(&page, |page| page.off = false, cx);
     advance(cx, PANEL * 2);
-    assert!(!there("pages-heating-word", cx));
+    assert!(!there("pages-subject-heating-word", cx));
     assert_eq!(pending_frames(cx), 0);
 }
 
@@ -428,8 +431,14 @@ fn what_a_search_found_is_gone_through_from_the_field(cx: &mut TestAppContext) {
     press("down", cx);
     assert_eq!(page.borrow().at, "b");
     assert!(page.borrow().opened.is_empty(), "an arrow opens nothing");
-    click("found-a", cx);
-    assert_eq!(page.borrow().opened, ["a"]);
+    press("enter", cx);
+    assert_eq!(page.borrow().opened, ["b"], "Enter in the field does");
+    press("tab", cx);
+    press("up", cx);
+    press("enter", cx);
+    assert_eq!(page.borrow().opened, ["b", "a"], "and on the list");
+    click("found-subject-a", cx);
+    assert_eq!(page.borrow().opened, ["b", "a", "a"]);
 }
 
 // ── How much is used ───────────────────────────────────────────────────────────────────────────
@@ -492,4 +501,144 @@ fn nothing_in_it_yet_says_what_goes_there_inside_a_card(cx: &mut TestAppContext)
     let (line, add) = (bounds("none", cx).unwrap(), bounds("add", cx).unwrap());
     assert!(line.size.height > px(50.), "a long sentence wraps");
     assert!(add.right() <= line.right());
+}
+
+// ── What the first reading of these parts found ────────────────────────────────────────────────
+
+/// A column whose last line is in a group that unfolds.
+struct Folded {
+    scroll: ScrollHandle,
+    above: usize,
+    open: bool,
+    asked: Option<usize>,
+}
+
+fn folded(page: &Folded, _: Kept<Folded>, _: &mut Window, _: &mut App) -> AnyElement {
+    let line = |n: usize| SettingRow::new(format!("line-{n}"), format!("Line {n}"));
+    let found = Lit::new(
+        "lit",
+        "Found",
+        page.asked,
+        SettingRow::new("found", "Found"),
+    );
+    let group = div()
+        .children((100..106).map(line))
+        .child(found.scrolled_by(&page.scroll));
+    div()
+        .id("column")
+        .h(px(300.))
+        .overflow_y_scroll()
+        .track_scroll(&page.scroll)
+        .children((0..page.above).map(line))
+        .child(presence("group", page.open, group))
+        .into_any_element()
+}
+
+fn unfolds_and_finds(above: usize, reduced: bool, cx: &mut TestAppContext) {
+    let (page, cx) = page(
+        cx,
+        move |_, _| Folded {
+            scroll: ScrollHandle::new(),
+            above,
+            open: false,
+            asked: None,
+        },
+        folded,
+    );
+    cx.update(|_, cx| cx.set_reduce_motion(reduced));
+    let scroll = page.borrow().scroll.clone();
+    let end = scroll.max_offset().y;
+    scroll.set_offset(point(px(0.), -end));
+    frame(cx);
+    set(&page, |page| (page.open, page.asked) = (true, Some(1)), cx);
+    advance(cx, PANEL * 4);
+    let row = bounds("found", cx).unwrap();
+    assert!(
+        row.top() >= px(30.) && row.bottom() <= px(331.),
+        "in sight: {row:?}"
+    );
+    assert_eq!(seen("lit-light"), Some(1.));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_line_under_a_group_that_unfolds_is_found_where_nothing_scrolled(cx: &mut TestAppContext) {
+    unfolds_and_finds(2, false, cx);
+}
+
+#[gpui_kit::test]
+fn a_line_under_a_group_that_unfolds_is_found_at_the_end_of_a_column(cx: &mut TestAppContext) {
+    unfolds_and_finds(12, false, cx);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_line_under_a_group_that_unfolds_is_found(cx: &mut TestAppContext) {
+    unfolds_and_finds(2, true, cx);
+}
+
+#[gpui_kit::test]
+fn a_second_request_as_it_glides_goes_to_the_second_line_alone(cx: &mut TestAppContext) {
+    for (first, second) in [(12, 25), (25, 12)] {
+        let (page, cx) = page(cx, new_long, long);
+        set(&page, |page| page.asked = Some((first, 1)), cx);
+        advance(cx, PANEL / 2);
+        set(&page, |page| page.asked = Some((second, 2)), cx);
+        advance(cx, PANEL * 2);
+        let row = bounds(&format!("row-{second}"), cx).unwrap();
+        assert!((row.center().y - px(180.)).abs() < px(3.), "{row:?}");
+        assert_eq!(seen(format!("lit-{second}-light")), Some(1.));
+        assert_eq!(seen(format!("lit-{first}-light")), Some(0.));
+        advance(cx, LIT);
+        assert_eq!(seen(format!("lit-{second}-light")), Some(0.));
+    }
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_blank_part_of_a_line_leaves_the_caret_where_it_is(cx: &mut TestAppContext) {
+    let (input, cx) = page(
+        cx,
+        |window, cx| {
+            cx.new(|cx| {
+                let mut input = InputState::new(window, cx);
+                follow_theme(&mut input, cx);
+                input
+            })
+        },
+        |input, _, _, _| {
+            div()
+                .child(SearchField::new("find", input, "Find"))
+                .child(Lit::new(
+                    "lit",
+                    "A line",
+                    None,
+                    SettingRow::new("row", "A line"),
+                ))
+                .into_any_element()
+        },
+    );
+    let focus = cx.update(|_, cx| input.borrow().focus_handle(cx));
+    cx.update(|window, cx| window.focus(&focus, cx));
+    frame(cx);
+    click("row", cx);
+    assert!(cx.update(|window, _| focus.is_focused(window)));
+}
+
+#[gpui_kit::test]
+fn how_much_is_used_of_a_limit_of_nothing_is_not_known(cx: &mut TestAppContext) {
+    let (share, cx) = page(
+        cx,
+        |_, _| f32::INFINITY,
+        |share, _, _, _| Usage::new("disk", "No limit", *share).into_any_element(),
+    );
+    let wait = cx.update(|_, cx| palette(cx).wait);
+    let value = |cx: &mut VisualTestContext| {
+        assert_ne!(colour("disk-bar-ink"), Some(wait));
+        let filled = bounds("disk-bar-fill", cx).map_or(px(0.), |fill| fill.size.width);
+        assert_eq!(filled, px(0.));
+        cx.update(|window, _| window.find("disk").numeric_value())
+    };
+    assert_eq!(value(cx), None);
+    set(&share, |share| *share = f32::NAN, cx);
+    advance(cx, PANEL * 2);
+    assert_eq!(value(cx), None);
 }
