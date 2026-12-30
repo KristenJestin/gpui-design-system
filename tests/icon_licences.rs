@@ -1,4 +1,4 @@
-//! A licence for each file: every icon and every mark says where it comes from and under which
+//! A licence for each file: every icon says where it comes from and under which
 //! licence, in its first line, and the text of that licence is kept beside the files.
 
 use std::fs;
@@ -9,7 +9,7 @@ fn root() -> &'static Path {
 }
 
 /// A source, its licence (SPDX), the file that holds the text and what that text starts with.
-const SOURCES: [(&str, &str, &str, &str); 6] = [
+const SOURCES: [(&str, &str, &str, &str); 4] = [
     (
         "kit",
         "AGPL-3.0-only",
@@ -56,13 +56,11 @@ fn files(dir: &Path, found: &mut Vec<PathBuf>) {
 
 fn pictures() -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for folder in ["assets/icons", "assets/marks"] {
-        files(&root().join(folder), &mut found);
-    }
+    files(&root().join("assets/icons"), &mut found);
     found
 }
 
-/// What the first line of \`svg\` says: its source and its licence.
+/// What the first line of `svg` says: its source and its licence.
 fn origin(svg: &str) -> Option<(&str, &str)> {
     let line = svg.lines().next()?.strip_prefix("<!-- ")?;
     let (source, rest) = line.split_once(" · ")?;
@@ -95,27 +93,4 @@ fn the_text_of_each_licence_is_kept_beside_the_files() {
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         assert!(text.trim_start().starts_with(start), "{source}: {start}");
     }
-}
-
-#[test]
-fn a_mark_comes_from_the_makers_or_the_services_collection() {
-    let mut found = Vec::new();
-    files(&root().join("assets/marks"), &mut found);
-    assert!(!found.is_empty());
-    for path in found {
-        let svg = fs::read_to_string(&path).unwrap();
-        let (source, _) = origin(&svg).unwrap();
-        assert!(
-            ["lobe-icons", "simple-icons"].contains(&source),
-            "{}: {source}",
-            path.display()
-        );
-    }
-}
-
-#[test]
-fn the_marks_say_they_belong_to_their_owners() {
-    let notice = fs::read_to_string(root().join("assets/marks/NOTICE.md")).unwrap();
-    assert!(notice.contains("belongs to its owner"));
-    assert!(notice.contains("trademark"));
 }

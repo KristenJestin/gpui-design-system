@@ -1,6 +1,5 @@
-//! Every icon of the kit and every mark of others on one page, still, at the sizes the kit draws
-//! them: the lines (`Icons`), the same icons in two tones (`IconsTwoTones`), and the marks, in the
-//! text colour of the shade shown.
+//! Every icon of the kit on one page, still, at the sizes the kit draws them: the lines (`Icons`)
+//! and the same icons in two tones (`IconsTwoTones`), in the text colour of the shade shown.
 //!
 //! ```text
 //! cargo run --example icons [-- --light]
@@ -11,16 +10,15 @@ mod shot;
 use std::borrow::Cow;
 
 use gpui_design_system::{
-    Icon, Icons, IconsTwoTones, Identity, Mark, Type, icon, mark, palette, section_label,
+    Icon, Icons, IconsTwoTones, Identity, Type, icon, palette, section_label,
 };
 use gpui_kit::{
     AppContext as _, AssetSource, Bounds, Context, IntoElement, ParentElement, Render, Result,
     SharedString, Styled, TaskExt as _, Window, WindowBounds, WindowOptions, div, px, size, svg,
 };
 
-/// The sizes the components draw an icon at, and a mark at.
+/// The sizes the components draw an icon at.
 const ICON_SIZES: [f32; 3] = [14., 16., 18.];
-const MARK_SIZES: [f32; 2] = [16., 22.];
 
 /// The page serves both sets: the two-tone icons under `tones/`, beside the lines.
 struct Sheet;
@@ -114,26 +112,6 @@ impl Render for Page {
                             .size(px(size))
                             .flex_none()
                             .text_color(p.text)
-                    })),
-            );
-        }
-        page = page.child(section_label("Marks", cx));
-        for size in MARK_SIZES {
-            page = page.child(
-                wrap()
-                    .child(
-                        div()
-                            .w(px(40.))
-                            .text_color(p.faint)
-                            .child(format!("{size} px")),
-                    )
-                    .children(Mark::ALL.map(|one| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .children(mark(one.id, px(size)).map(|svg| svg.text_color(p.text)))
-                            .child(div().text_color(p.mute).child(one.name))
                     })),
             );
         }

@@ -244,16 +244,7 @@ draws the files as GPUI does). The set is closed: a new icon is validated first,
 `Icon::Stop` and `Icon::Ask` are drawn in both sets. The drawings are Keyline Icons (MIT), Lucide
 and Lucide Extended (ISC) and the kit's own; each file says its source and licence on its first
 line, and the texts are in `assets/licenses`. `cargo run --example icons` draws every icon at its
-sizes, in both sets, and every mark.
-
-### The marks of others
-
-`Mark::ALL` lists the marks of those who make the models and of the services an application runs
-or reaches (Lobe Icons, MIT, and Simple Icons, CC0), drawn in one colour and served by both sets
-under `marks/<id>.svg`. `mark(id, size)` is the svg, `mark_or_name(id, name, size, colour)` is the
-mark or, for a maker that is not listed, its name alone. A mark is added only after the
-publisher's own rules, read on its page, allow it in one colour (`assets/marks/NOTICE.md`): each
-mark belongs to its owner.
+sizes, in both sets.
 
 ## Tokens in a text
 

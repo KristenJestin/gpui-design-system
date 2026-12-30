@@ -72,8 +72,8 @@ const LINES: [(&str, &[u8]); 2] = [
     ),
 ];
 
-/// The assets of the components: the Lucide icons the base set of [`Icon`] uses, drawn as lines,
-/// and the marks of others ([`crate::marks`]). An application registers its own assets, which
+/// The assets of the components: the Lucide icons the base set of [`Icon`] uses, drawn as lines.
+/// An application registers its own assets, which
 /// serve [`Icons`] first or last, with the files of the icons it adds.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Icons;
@@ -82,9 +82,6 @@ impl AssetSource for Icons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some((_, bytes)) = LINES.iter().find(|(file, _)| *file == path) {
             return Ok(Some(Cow::Borrowed(*bytes)));
-        }
-        if let Some(mark) = crate::marks::file(path) {
-            return Ok(Some(mark));
         }
         Lucide.load(path)
     }
@@ -98,7 +95,6 @@ impl AssetSource for Icons {
                 .filter(|file| file.starts_with(path))
                 .map(SharedString::from),
         );
-        listed.extend(crate::marks::listed(path));
         Ok(listed)
     }
 }
