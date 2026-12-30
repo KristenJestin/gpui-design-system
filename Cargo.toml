@@ -33,6 +33,9 @@ tempfile = "3.27.0"
 # What GPUI's platform traits name: `tests/roles` is a platform with an accessibility client.
 futures = "0.3"
 raw-window-handle = "0.6"
+# What GPUI rasterises an svg with (already in the tree through it): `tests/icon_tones.rs` draws
+# the icons as GPUI does and reads the alpha of what comes out.
+resvg = { version = "0.49", default-features = false }
 
 # The GPUI dependencies are most of every test binary's debug info; line tables keep a panic's
 # file and line, and the kit keeps the full debug info.
