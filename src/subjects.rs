@@ -186,12 +186,12 @@ impl RenderOnce for Subjects {
         }
         let on_click = self.on_open.or(self.on_choose);
         let mut groups = 0;
-        for part_of in self.parts {
+        for (at, part_of) in self.parts.into_iter().enumerate() {
             list = match part_of {
                 Part::Group(name) => {
                     groups += 1;
                     let id = part(&id, &format!("group-{}", groups - 1));
-                    list.heading(heading(id, name, groups == 1, cx))
+                    list.heading(heading(id, name, at == 0, cx))
                 }
                 Part::Subject(subject) => {
                     let on = self.chosen.as_ref() == Some(&subject.key);

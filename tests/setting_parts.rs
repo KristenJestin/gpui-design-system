@@ -333,6 +333,11 @@ fn pages(_: &mut Window, _: &mut App) -> Pages {
 fn the_list_of_subjects_has_groups_and_a_subject_inside_another(cx: &mut TestAppContext) {
     let (page, cx) = page(cx, pages, subjects);
     assert_eq!(label("pages-group-0", cx), "The house");
+    let (look, group) = (bounds("pages-look", cx), height("pages-group-0", cx));
+    assert!(
+        group > px(30.),
+        "apart from what is above: {group:?}, {look:?}"
+    );
     let (rooms, heating) = (
         bounds("pages-rooms", cx).unwrap(),
         bounds("pages-heating", cx).unwrap(),
