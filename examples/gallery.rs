@@ -32,9 +32,9 @@ use gpui_design_system::{
     PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
     Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
     SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
-    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, Type, Typeset,
-    carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable,
-    text_input, tree_children, typography,
+    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, TreeTile,
+    Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
+    section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -232,6 +232,11 @@ struct Gallery {
     entry: usize,
     folded: HashSet<usize>,
     contents_at: ScrollHandle,
+    /// The recipes as tiles: the recipe or step the keys are on, those whose steps are unfolded and
+    /// where they are scrolled.
+    recipe: (usize, Option<usize>),
+    recipes_open: HashSet<usize>,
+    recipes_at: ScrollHandle,
     /// The albums the photographs are carried to, and how many each has.
     carried_to: Vec<(SharedString, usize)>,
 }
@@ -606,6 +611,9 @@ impl Gallery {
             entry: 0,
             folded: (0..PARTS).map(|part| part * PART).skip(1).collect(),
             contents_at: ScrollHandle::new(),
+            recipe: (1, None),
+            recipes_open: HashSet::from([1, 2]),
+            recipes_at: ScrollHandle::new(),
             short_list: cx.new(|cx| short_list::ShortList::new("g-short", cx)),
             carried_to: vec![
                 ("Beach".into(), 12),
@@ -652,6 +660,13 @@ fn landscape(n: usize) -> Arc<Image> {
 </svg>"#
     );
     Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.into_bytes()))
+}
+
+/// How many recipes there are, and how many steps one has.
+const RECIPES: usize = 60;
+
+fn steps(recipe: usize) -> usize {
+    3 + recipe % 5
 }
 
 /// How many photographs each month has.
@@ -1073,6 +1088,115 @@ impl Gallery {
             .child(list)
             .child(div().flex().child(turn))
             .child(self.album_places(cx))
+    }
+
+    /// Recipes as tiles, the steps of those unfolded in a band under their line.
+    fn recipes(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        // Each recipe, followed by its steps when it is unfolded.
+        let rows: Rc<Vec<(usize, Option<usize>)>> = Rc::new(
+            (0..RECIPES)
+                .flat_map(|r| {
+                    let shown = match self.recipes_open.contains(&r) {
+                        true => steps(r),
+                        false => 0,
+                    };
+                    std::iter::once((r, None)).chain((0..shown).map(move |s| (r, Some(s))))
+                })
+                .collect(),
+        );
+        let (chosen, open) = (self.recipe, self.recipes_open.clone());
+        let (ids, nodes, shown, folds, named) = (
+            rows.clone(),
+            rows.clone(),
+            rows.clone(),
+            rows.clone(),
+            rows.clone(),
+        );
+        let (this, clicked, turned) = (
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+            cx.entity().downgrade(),
+        );
+        let key = |(r, s): (usize, Option<usize>)| r * 100 + s.map_or(0, |s| s + 1);
+        let list = KeyList::new("g-recipes", "Recipes", &self.recipes_at, px(300.))
+            .chosen(rows.iter().position(|row| *row == chosen))
+            .on_choose({
+                let rows = rows.clone();
+                move |n, _, cx| {
+                    this.update(cx, |gallery, cx| {
+                        gallery.recipe = rows[n];
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })
+            .tiles(px(96.), px(4.))
+            .band(px(72.), px(64.))
+            .band_heading(move |n, _, cx| {
+                meta(format!("{} steps", steps(named[n].0)), cx).into_any_element()
+            })
+            .uniform_rows(
+                rows.len(),
+                px(88.),
+                move |n| key(ids[n]).into(),
+                move |n, _, cx| {
+                    let p = palette(cx);
+                    let (r, s) = shown[n];
+                    let picked = (r, s) == chosen;
+                    let name = SharedString::from(match s {
+                        None => format!("Recipe {}", r + 1),
+                        Some(s) => format!("Step {}", s + 1),
+                    });
+                    let shade = hsla((r * 47 % 360) as f32 / 360., 0.3, 0.45, 1.);
+                    let clicked = clicked.clone();
+                    let tile = div()
+                        .id(("g-recipe-tile", key((r, s))))
+                        .size_full()
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            clicked
+                                .update(cx, |gallery, cx| {
+                                    gallery.recipe = (r, s);
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .p(px(5.))
+                        .child(div().w_full().flex_1().rounded(px(5.)).bg(shade))
+                        .child(div().text_in(FontRole::Ui, 12.).child(name.clone()));
+                    let tile = selectable(tile, picked, move |tile, hover, chosen| {
+                        tile.rounded(px(8.))
+                            .bg(p.hover.opacity(hover * (1. - chosen)))
+                            .when(chosen > 0., |tile| tile.bg(p.card2.opacity(chosen)))
+                    });
+                    TreeTile::new(("g-recipe", key((r, s))), name)
+                        .selected(picked)
+                        .size_full()
+                        .child(tile)
+                },
+            )
+            .tree(
+                move |n| match nodes[n] {
+                    (r, None) => TreeNode::branch(1, open.contains(&r)),
+                    (_, Some(_)) => TreeNode::leaf(2),
+                },
+                move |n, unfold, _, cx| {
+                    turned
+                        .update(cx, |gallery, cx| {
+                            let r = folds[n].0;
+                            match unfold {
+                                true => gallery.recipes_open.insert(r),
+                                false => gallery.recipes_open.remove(&r),
+                            };
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            );
+        panel("Recipes and their steps: Space unfolds them", cx).child(list)
     }
 
     /// What the photographs are carried to. A new album is there only while some are.
@@ -2008,6 +2132,7 @@ impl Render for Gallery {
             .child(letters)
             .child(div().flex().child(more_letters))
             .child(photographs)
+            .child(self.recipes(cx))
             .child(
                 div().h(px(260.)).child(
                     EmptyState::new("g-empty", Icon::File, "No document yet")

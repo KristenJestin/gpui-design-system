@@ -47,7 +47,7 @@ struct Host {
     chosen: Option<usize>,
     /// Whether several may be chosen.
     several: bool,
-    /// Whether it is also given groups and tiles.
+    /// Whether it is also given groups.
     mixed: bool,
     chose: Vec<(usize, Modifiers)>,
     folds: Vec<(usize, bool)>,
@@ -127,8 +127,7 @@ impl Render for Host {
         let list = match self.mixed {
             true => {
                 let surface = palette(cx).bg;
-                list.tiles(px(130.), px(4.))
-                    .groups(surface, [rows.len()], |_, _, _| GroupHeading::new("All"))
+                list.groups(surface, [rows.len()], |_, _, _| GroupHeading::new("All"))
             }
             false => list,
         };
@@ -544,7 +543,7 @@ fn with_reduced_motion_a_branch_unfolds_and_folds_at_once(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn a_tree_is_neither_in_groups_nor_tiles(cx: &mut TestAppContext) {
+fn a_tree_is_never_in_groups(cx: &mut TestAppContext) {
     let (view, cx) = small([1, 4, 7, 10, 20], Some(0), cx);
     change(&view, cx, |host| host.mixed = true);
     advance(cx, PANEL * 2);

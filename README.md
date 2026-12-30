@@ -904,7 +904,41 @@ KeyList::new("contents", "Contents", &scroll, px(400.))
   does, is indented with a guide line for each level, and keeps the place of the chevron when it holds
   nothing. `.cut_middle()` cuts a long title in its middle. A button given to `.trailing(..)` calls
   `cx.stop_propagation()`, or its click is the row's too.
-- It needs `.uniform_rows(..)`. `.groups(..)` and `.tiles(..)` are left out of a tree.
+- It needs `.uniform_rows(..)`. `.groups(..)` are left out of a tree.
+
+### A tree in tiles
+
+With `.tiles(..)`, the same rows are one level of a grid: folders of photographs, recipes and their
+steps. Going from lines to tiles changes nothing for the application but `.tiles(..)`.
+
+```rust
+KeyList::new("recipes", "Recipes", &scroll, px(400.))
+    .chosen(chosen)
+    .on_choose(f)
+    .tiles(px(96.), px(4.))
+    .band(px(72.), px(64.))                              // the small tiles of a band
+    .band_heading(|n, _, cx| meta(format!("{} steps", count(n)), cx))
+    .uniform_rows(rows.len(), px(88.), key, move |n, _, _| {
+        TreeTile::new(ids[n], names[n].clone())
+            .selected(picked(n))
+            .size_full()
+            .child(tile(n))                              // the application's own drawing
+    })
+    .tree(node, on_fold)
+```
+
+- **A tile that holds others unfolds in a band** as wide as the grid, just under its line, with a notch
+  that points at it; what it holds, deeper rows included, is in it as smaller tiles on as many lines
+  as they need. Several bands under one line follow each other in the order of their tiles.
+- **The keys go by what is seen**: Left and Right to the tile before or after, into a band and out of
+  it; Up and Down to the next line near the same place across, Down from a tile into the band under
+  it; Home, End, Page Up and Page Down, Shift and Ctrl as in any list. **Space** unfolds and folds a
+  tile, and folds the band a small tile is in, whose tile then takes the choice.
+- **A band unfolds and folds** over `PANEL`, the rows under it slide and what is looked at stays in
+  place, also when the width changes the number of columns: the tiles glide and the notch with them.
+- **`TreeTile` is its tile**: it says what a `TreeRow` says to a screen reader and draws nothing of
+  its own. The same item may be in two bands: each row has its key, and several rows may be drawn
+  chosen while the keys are on one.
 
 ### Moved from a field over it
 
@@ -1280,6 +1314,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 |---|---|---|
 | `Button`, `Chip` clicked, a remove button | button | disabled, pressed (`choice`, held by `on_hold`), expanded (`.expanded(open)`) |
 | `TreeRow` | tree item | level (`.level(n)`: 1 for a `top` row, 2 otherwise), expanded, selected |
+| `TreeTile` in a `KeyList` tree in tiles | tree item | level, place, expanded, selected; it takes `Expand` and `Collapse` |
 | `ListCard`, `ListRow`, `FlatRow`, `RemovableChip` | list, list item | selected |
 | `ScrollStrip` given a `.role(role, name)`, `ScrollArea` given a `.role(role)` | that role | |
 | `TokenField`, `CodeEditor`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |

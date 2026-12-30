@@ -92,11 +92,11 @@ pub(crate) struct Rows {
 }
 
 impl Rows {
-    fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.uniform.count
     }
 
-    fn key(&self, n: usize) -> ElementId {
+    pub fn key(&self, n: usize) -> ElementId {
         (self.uniform.key)(n)
     }
 
@@ -105,7 +105,7 @@ impl Rows {
     }
 
     /// How many rows are under row `n`: those after it that are deeper.
-    fn under(&self, n: usize) -> usize {
+    pub fn under(&self, n: usize) -> usize {
         let level = self.level(n);
         (n + 1..self.count())
             .take_while(|next| self.level(*next) > level)
