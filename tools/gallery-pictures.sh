@@ -21,9 +21,9 @@ shots() {
     if [ "$theme" = light ]; then light=--light; fi
     gallery="gallery|2100x2600"
     echo "gallery-$theme|$gallery|$light||whole:2100"
-    # An application's own look: taller, and only a person says whether it is right.
-    echo "gallery-$theme-own|gallery|2100x3400|--own $light||"
-    echo "gallery-$theme-own-menu|gallery|2100x3400|--own --menu $light||opens:gallery-$theme-own"
+    # An application's own look, invented.
+    echo "gallery-$theme-own|gallery|2100x2600|--own $light||whole:2100"
+    echo "gallery-$theme-own-menu|gallery|2100x2600|--own --menu $light||opens:gallery-$theme-own"
     echo "gallery-$theme-drawer|$gallery|--drawer $light||opens:gallery-$theme"
     echo "gallery-$theme-popover|$gallery|--popover $light||opens:gallery-$theme"
     echo "gallery-$theme-chip-menu|$gallery|--menu $light||opens:gallery-$theme"

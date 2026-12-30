@@ -1444,7 +1444,7 @@ impl Render for Gallery {
                             [
                                 TreeRow::new("t-s2", "Tokens expire too early")
                                     .selected(true)
-                                    .trailing(icon(Icon::Bell).text_color(p.wait))
+                                    .trailing(icon(Icon::Bell).text_color(p.wait_ink()))
                                     .into_any_element(),
                                 TreeRow::new("t-s3", "CSV export by tenant")
                                     .trailing(icon(Icon::Running).text_color(p.run))
@@ -1463,7 +1463,7 @@ impl Render for Gallery {
                     TreeRow::new("t-notes", "notes-app")
                         .top()
                         .expanded(false)
-                        .trailing(icon(Icon::Bell).text_color(p.wait)),
+                        .trailing(icon(Icon::Bell).text_color(p.wait_ink())),
                 )
                 .child(section_label("Ten thousand entries", cx))
                 .child(self.contents(cx)),
@@ -1633,7 +1633,7 @@ impl Render for Gallery {
                             .items_center()
                             .gap(px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(icon(Icon::Bell).text_color(p.wait))
+                            .child(icon(Icon::Bell).text_color(p.wait_ink()))
                             .child("Run npm run e2e?"),
                     )
                     .child(
