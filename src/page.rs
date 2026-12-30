@@ -378,6 +378,7 @@ pub struct EmptyLine {
     glyph: Icon,
     text: SharedString,
     action: Option<AnyElement>,
+    in_card: bool,
 }
 
 impl EmptyLine {
@@ -387,7 +388,14 @@ impl EmptyLine {
             glyph,
             text: text.into(),
             action: None,
+            in_card: false,
         }
+    }
+
+    /// The only line of a card, which is its frame: it has none of its own.
+    pub fn in_card(mut self) -> Self {
+        self.in_card = true;
+        self
     }
 
     pub fn action(mut self, button: Button) -> Self {
@@ -405,8 +413,15 @@ impl RenderOnce for EmptyLine {
             .flex()
             .items_center()
             .gap(px(12.))
-            .p(px(16.))
-            .surface(Surface::new(Round::Card.or(px(12.))).line(p.line2).dashed())
+            .map(|d| match self.in_card {
+                true => d
+                    .min_h(tokens().height().setting.unwrap_or(px(52.)))
+                    .px(px(14.))
+                    .py(px(10.)),
+                false => d
+                    .p(px(16.))
+                    .surface(Surface::new(Round::Card.or(px(12.))).line(p.line2).dashed()),
+            })
             .ui_text()
             .text_in(FontRole::Ui, 13.)
             .text_color(p.mute)

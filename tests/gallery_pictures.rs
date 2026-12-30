@@ -99,6 +99,8 @@ fn what_opens_by_a_gesture_is_drawn_open() {
         "form-parts-add",
         "form-parts-folder",
         "form-parts-bubble",
+        "setting-parts-unfolded",
+        "setting-parts-found",
         "code-editor-focused",
         "code-editor-given",
         "code-editor-gone-to",
@@ -111,6 +113,7 @@ fn what_opens_by_a_gesture_is_drawn_open() {
                 "components",
                 "list-parts",
                 "form-parts",
+                "setting-parts",
                 "code-editor",
             ]
             .into_iter()

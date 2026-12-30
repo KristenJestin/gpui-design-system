@@ -108,8 +108,8 @@ impl FollowFocus {
     }
 }
 
-/// A column on its way to what it shows: the stop that has the focus.
-struct Glide {
+/// A column on its way to what it shows: the stop that has the focus, a line that was found.
+pub(crate) struct Glide {
     /// What had the focus when the column was last laid out, and its place.
     focus: Option<FocusHandle>,
     place: Option<usize>,
@@ -128,7 +128,7 @@ struct Glide {
 }
 
 impl Glide {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             focus: None,
             place: None,
@@ -144,7 +144,7 @@ impl Glide {
     }
 
     /// Moves the column on, and says whether another frame is needed.
-    fn step(&mut self, scroll: &ScrollHandle, cx: &App) -> bool {
+    pub(crate) fn step(&mut self, scroll: &ScrollHandle, cx: &App) -> bool {
         let here = scroll.offset();
         if !self.running {
             return false;
@@ -173,7 +173,7 @@ impl Glide {
 
     /// What it goes to may not be where it ends for as long as a panel moves: [`aim`](Self::aim) is
     /// then told of it in each layout.
-    fn watch(&mut self, cx: &App) {
+    pub(crate) fn watch(&mut self, cx: &App) {
         let now = cx.background_executor().now();
         self.until = (!cx.reduce_motion()).then(|| now + lasting(PANEL));
         (self.frames, self.running) = (3, false);
@@ -181,7 +181,7 @@ impl Glide {
 
     /// The column is laid out, and what is watched is shown at the offset `to` now: the column goes
     /// there. Whether another frame is needed.
-    fn aim(&mut self, to: Pixels, scroll: &ScrollHandle, cx: &App) -> bool {
+    pub(crate) fn aim(&mut self, to: Pixels, scroll: &ScrollHandle, cx: &App) -> bool {
         self.to = to;
         let here = scroll.offset().y;
         let watched = self.is_watching();
@@ -192,6 +192,10 @@ impl Glide {
             self.start(here, cx);
         }
         self.running || self.is_watching()
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
+        self.running
     }
 
     fn is_watching(&self) -> bool {

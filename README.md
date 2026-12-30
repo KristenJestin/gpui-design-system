@@ -421,6 +421,41 @@ dims the rest of the window while it is open.
 **The line of a card.** `SettingRow::new(id, name).line(sentence).control(element)` is what a card of settings
 is made of, one in each `Block`: the words wrap, and the control goes under them where there is no room.
 
+## The parts of a page of settings
+
+What a page of settings is made of beside its controls. `cargo run --example setting_parts` shows one.
+
+**A switch and what it unfolds.** `SettingRow::unfolds(open, lines)` draws under a line the ones that only
+mean something while its switch is on: they unfold and fold away, a line over each.
+`Switch::tab_stop()` makes the switch a stop of the Tab key, with the ring of the others.
+
+**A text edited elsewhere.** `Excerpt::new(id, label, text).none(words).action(button)` shows four lines of it
+at most and the button that opens its form.
+
+**Finding, then lighting.** A `SearchField` finds and `Lit` shows: what can be found is drawn in one, all the
+time, and the one asked for glides into sight, is lit for a moment, and has the keyboard.
+
+```rust
+// `request` is a counter of the screen's: each search has a new one.
+let request = self.asked.filter(|(line, _)| *line == name).map(|(_, request)| request);
+Lit::new(id, name, request, row).scrolled_by(&self.scroll)
+```
+
+What unfolds around it meanwhile is followed: unfold the group it is in as you ask. Give `None` again once
+another page is shown, so that coming back lights nothing.
+
+**The list of subjects.** `Subjects::new(id, label, &scroll, max_height)` is a `KeyList` of `Subject`s in groups
+(`.group(name)`), the chosen one told by its key. `Subject::inside()` sets one in under another, and
+`.off(Some("Off"))` says in a word that it is turned off. With a `.line(..)` under each, `.moved_by(&keys)`
+and `.on_open(f)` for a click and for Enter, in the field too, it is also the list of what a search found.
+
+**How much is used.** `Usage::new(id, words, share).back(words)` is a sentence over a bar. Unlike a
+`Progress` it comes back down, and it takes the colour of what waits for the user from 85 % on
+(`.near(share)`). A share that is no number, of a limit of 0, is not known.
+
+**Nothing in it yet.** `EmptyLine::in_card()` is the one line of a card, whose frame it takes: what goes
+there, in a sentence, and the button that starts it.
+
 ## A select and the keyboard
 
 `Select::new(..).track_focus(&focus)` is a stop of the Tab key, as a `Button` given one is, with
@@ -1451,6 +1486,9 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `Stepper` | spin button, its two buttons | value, limits, step; a button off at its limit is disabled; it takes `Increment` and `Decrement` |
 | The number of a `Reorderable`'s row | spin button | its place and how many there are; it takes `Increment` and `Decrement` |
 | `ToggleChips` | button | pressed |
+| `Subjects` | list, list item, the name of a group a heading | selected; the word of one that is off is its description |
+| `Usage` | meter | percentage |
+| `Lit`, `Excerpt` | group; the whole text is told | |
 | `GridCell` | check box | in or not |
 | `NumberField` | spin button (its unit in its name), its buttons and its text | value, limits, step, disabled; it takes `Increment`, `Decrement` and `SetValue` |
 | `Tabs` | tab list, tab, the cross a button | selected; what is not kept, in the tab's description |
@@ -1532,7 +1570,7 @@ The tests run on GPUI's test platform and open no window.
 
 ## Pictures of the examples
 
-A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the five examples,
+A pull request that touches what is drawn (`tools/drawn.sh`) gives pictures of the six examples,
 in both themes: each page whole, and what only shows itself after a gesture drawn open. The `gallery`
 job of the run makes them in a compositor without a screen, and keeps them for 14 days:
 

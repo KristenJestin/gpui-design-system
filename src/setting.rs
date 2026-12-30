@@ -3,10 +3,14 @@
 //! control goes under them. A sentence that changes fades to the new one over
 //! [`HOVER`](crate::motion::HOVER).
 //!
+//! A switch may unfold the lines that only mean something while it is on
+//! ([`SettingRow::unfolds`]), under it.
+//!
 //! It is a part of a [`Card`](crate::Card): one in each of its [`Block`](crate::Block)s, which draw
 //! the lines between them.
 //!
-//! Its parts, for a test: the row `<id>`, its name `<id>-name` and its sentence `<id>-line`.
+//! Its parts, for a test: the row `<id>`, its name `<id>-name`, its sentence `<id>-line` and
+//! what it unfolds `<id>-body`.
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
@@ -15,7 +19,8 @@ use gpui_kit::{
 
 use crate::a11y::Says as _;
 use crate::ids::part;
-use crate::reveal::changing;
+use crate::look::look;
+use crate::reveal::{changing, presence};
 use crate::theme::palette;
 use crate::tokens::tokens;
 use crate::typography::{FontRole, Type as _};
@@ -30,6 +35,7 @@ pub struct SettingRow {
     line: Option<SharedString>,
     leading: Option<AnyElement>,
     controls: Vec<AnyElement>,
+    under: Option<(bool, Vec<AnyElement>)>,
 }
 
 impl SettingRow {
@@ -41,6 +47,7 @@ impl SettingRow {
             line: None,
             leading: None,
             controls: Vec::new(),
+            under: None,
         }
     }
 
@@ -60,6 +67,18 @@ impl SettingRow {
     /// screen reader, as a [`Switch`](crate::Switch) that is `unlabelled` does.
     pub fn control(mut self, element: impl IntoElement) -> Self {
         self.controls.push(element.into_any_element());
+        self
+    }
+
+    /// The `lines` under it while `open` (its switch is on): they unfold and fold away over
+    /// [`PANEL`](crate::motion::PANEL), a line drawn over each. Give them all the time.
+    pub fn unfolds(
+        mut self,
+        open: bool,
+        lines: impl IntoIterator<Item = impl IntoElement>,
+    ) -> Self {
+        let lines = lines.into_iter().map(IntoElement::into_any_element);
+        self.under = Some((open, lines.collect()));
         self
     }
 }
@@ -98,7 +117,15 @@ impl RenderOnce for SettingRow {
                 .gap(px(6.))
                 .children(self.controls)
         });
-        div()
+        let under = self.under.map(|(open, lines)| {
+            let lines = lines.into_iter().map(|line| {
+                let over = div().h(look().border).mx(px(14.)).bg(p.line);
+                div().flex().flex_col().child(over).child(line)
+            });
+            let lines = div().flex().flex_col().children(lines);
+            presence(part(&self.id, "body"), open, lines)
+        });
+        let row = div()
             .id(self.id)
             .named(Role::Group, self.name)
             .w_full()
@@ -124,6 +151,7 @@ impl RenderOnce for SettingRow {
                     .children(line),
             )
             .children(controls)
-            .test_support()
+            .test_support();
+        div().w_full().flex().flex_col().child(row).children(under)
     }
 }

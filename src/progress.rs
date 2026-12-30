@@ -1,6 +1,9 @@
 //! How far a transfer has come: a [`Progress`] bar whose fill eases to each new share over
 //! [`PANEL`] and never goes back, or, when no share is known, a stripe that travels along it.
 //!
+//! [`Usage`]: how much of a limit is used, a sentence over a bar. It goes up and comes back down as the
+//! limit is given back, and its bar takes the colour of what waits for the user near its end.
+//!
 //! At rest a bar draws no frame: only a fill that is on its way, or a stripe, asks for the next
 //! one. With reduced motion the fill jumps and the stripe stands still.
 
@@ -9,15 +12,18 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
     SharedString, Styled, TestSupportExt, Window, div, px, relative,
 };
 
 use crate::a11y::Says as _;
+use crate::color::mix;
 use crate::ids::part;
+use crate::interact::fade;
 use crate::look::{Radius, Shaped as _, Surface};
 use crate::motion::{Motion, PANEL};
 use crate::theme::palette;
+use crate::typography::{FontRole, Type as _};
 
 /// How long the stripe takes to cross the bar.
 const SWEEP: Duration = Duration::from_millis(1400);
@@ -51,6 +57,8 @@ pub struct Progress {
     share: Option<f32>,
     width: Option<Pixels>,
     label: Option<SharedString>,
+    /// A share of a limit, which comes back down: its ink.
+    level: Option<Hsla>,
 }
 
 impl Progress {
@@ -66,7 +74,14 @@ impl Progress {
             share: Some(share),
             width: None,
             label: None,
+            level: None,
         }
+    }
+
+    /// The bar of a [`Usage`], filled in `ink`: 4 px high, it goes back too.
+    fn level(mut self, ink: Hsla) -> Self {
+        self.level = Some(ink);
+        self
     }
 
     /// A bar of a transfer whose size is not known: a stripe moves along it.
@@ -76,6 +91,7 @@ impl Progress {
             share: None,
             width: None,
             label: None,
+            level: None,
         }
     }
 
@@ -104,7 +120,10 @@ impl RenderOnce for Progress {
             Some(share) => {
                 let motion = state.update(cx, |motion, _| {
                     // Never back: a reading below the one shown is a late or stale one.
-                    let target = share.max(motion.target());
+                    let target = match self.level {
+                        Some(_) => share,
+                        None => share.max(motion.target()),
+                    };
                     if motion.target() != target {
                         motion.animate(target, PANEL, now, reduce);
                     }
@@ -120,7 +139,7 @@ impl RenderOnce for Progress {
                     .h_full()
                     .w(relative(motion.value(now)))
                     .corners(Radius::Full)
-                    .bg(p.acc)
+                    .bg(self.level.unwrap_or(p.acc))
                     .test_support()
             }
             None => {
@@ -146,10 +165,13 @@ impl RenderOnce for Progress {
         };
         let track = div()
             .id(self.id)
-            .maybe_named(Role::ProgressIndicator, self.label)
-            .when_some(self.share, |d, share| d.share(share))
+            // What a level is of says it.
+            .when(self.level.is_none(), |d| {
+                d.maybe_named(Role::ProgressIndicator, self.label)
+                    .when_some(self.share, |d, share| d.share(share))
+            })
             .relative()
-            .h(px(6.))
+            .h(px(if self.level.is_some() { 4. } else { 6. }))
             .overflow_hidden();
         match self.width {
             Some(width) => track.w(width),
@@ -158,6 +180,93 @@ impl RenderOnce for Progress {
         .surface(Surface::full().fill(p.line2))
         .child(fill)
         .test_support()
+    }
+}
+
+/// How much of a limit is used: what it says, when it is given back, and a bar under them. Past
+/// [`near`](Self::near) the bar takes the colour of what waits for the user, over [`PANEL`]; the
+/// words say how much, never the colour alone.
+///
+/// Its parts, for a test: `<id>`, its bar `<id>-bar` and the fill of it `<id>-bar-fill`, whose colour is
+/// noted under `<id>-bar-ink`.
+#[derive(IntoElement)]
+pub struct Usage {
+    id: ElementId,
+    words: SharedString,
+    share: Option<f32>,
+    back: Option<SharedString>,
+    near: f32,
+}
+
+impl Usage {
+    /// `share` (0 to 1) of a limit is used, which `words` say ("This month, 67 % used"). One that is
+    /// no number (the limit is 0) is not known: the bar is empty, and no share is told.
+    pub fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, share: f32) -> Self {
+        Self {
+            id: id.into(),
+            words: words.into(),
+            share: share.is_finite().then(|| share.clamp(0., 1.)),
+            back: None,
+            near: 0.85,
+        }
+    }
+
+    /// When it is given back, at the end of the line ("Back on Monday"), or under it without the room.
+    pub fn back(mut self, words: impl Into<SharedString>) -> Self {
+        self.back = Some(words.into());
+        self
+    }
+
+    /// The share from which it is near its end: 0.85.
+    pub fn near(mut self, share: f32) -> Self {
+        self.near = share;
+        self
+    }
+}
+
+impl RenderOnce for Usage {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = palette(cx);
+        let bar = part(&self.id, "bar");
+        let near = fade(
+            part(&bar, "near"),
+            self.share.is_some_and(|share| share >= self.near),
+            PANEL,
+            window,
+            cx,
+        );
+        let ink = mix(p.mute, p.wait, near);
+        crate::seen::note_colour(&part(&bar, "ink"), ink);
+        let back = self.back.map(|back| {
+            div()
+                .id(part(&self.id, "back"))
+                .says(back.clone())
+                .text_color(p.faint)
+                .child(back)
+                .test_support()
+        });
+        div()
+            .id(self.id)
+            .named(Role::Meter, self.words.clone())
+            .when_some(self.share, |d, share| d.share(share))
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .ui_text()
+            .text_lines(FontRole::Ui, 12.5, 18.)
+            .text_color(p.text)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_x(px(12.))
+                    .child(div().max_w_full().child(self.words))
+                    .children(back),
+            )
+            .child(Progress::new(bar, self.share.unwrap_or(0.)).level(ink))
+            .test_support()
     }
 }
 

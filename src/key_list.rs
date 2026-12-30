@@ -92,6 +92,8 @@ const AROUND: usize = 2;
 #[derive(Clone, Default)]
 pub struct ListKeys(Rc<RefCell<Joined>>);
 
+type OnOpen = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 #[derive(Default)]
 struct Joined {
     /// The keys of the list last drawn, which are gone with it.
@@ -138,7 +140,7 @@ pub struct KeyList {
     focus: Option<FocusHandle>,
     keys: Option<ListKeys>,
     chosen: Option<usize>,
-    rows: Vec<(Option<(ElementId, Placement)>, AnyElement)>,
+    rows: Vec<(Child, AnyElement)>,
     uniform: Option<Uniform>,
     tiles: Option<Tiles>,
     groups: Option<Groups>,
@@ -147,6 +149,7 @@ pub struct KeyList {
     band: Option<(Pixels, Pixels)>,
     band_heading: Option<BuildRow>,
     on_choose: Option<OnChoose>,
+    on_open: Option<OnOpen>,
     on_rename: Option<OnRename>,
     /// Whether the application is told of the keys pressed with Shift or Ctrl.
     modified: bool,
@@ -269,6 +272,7 @@ impl KeyList {
             band: None,
             band_heading: None,
             on_choose: None,
+            on_open: None,
             on_rename: None,
             modified: false,
         }
@@ -315,6 +319,14 @@ impl KeyList {
         self
     }
 
+    /// Called with the chosen row when Enter is pressed on the list, or in the field that moves it
+    /// ([`moved_by`](Self::moved_by)): the arrows go through a list of results, Enter goes to one. It
+    /// needs an [`on_choose`](Self::on_choose).
+    pub fn on_open(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_open = Some(Rc::new(f));
+        self
+    }
+
     /// Called with the chosen row when F2 asks to rename it: give that row a
     /// [`Rename`](crate::Rename) that is editing.
     pub fn on_rename(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
@@ -331,7 +343,14 @@ impl KeyList {
         row: impl IntoElement,
     ) -> Self {
         self.rows
-            .push((Some((id.into(), placement)), row.into_any_element()));
+            .push((Child::Item(id.into(), placement), row.into_any_element()));
+        self
+    }
+
+    /// A heading among the rows given one by one: it scrolls with them, and is none of them. The keys
+    /// go over it and nothing counts it.
+    pub fn heading(mut self, heading: impl IntoElement) -> Self {
+        self.rows.push((Child::Heading, heading.into_any_element()));
         self
     }
 
@@ -458,7 +477,7 @@ impl KeyList {
 impl ParentElement for KeyList {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.rows
-            .extend(elements.into_iter().map(|row| (None, row)));
+            .extend(elements.into_iter().map(|row| (Child::Row, row)));
     }
 }
 
@@ -606,6 +625,25 @@ impl Kept {
             self.at = (self.at + to - was.y).min(px(0.));
         }
         turned.over_chosen
+    }
+}
+
+/// What a child given to the list is.
+enum Child {
+    Row,
+    /// A row of a [`Listing`](crate::Listing).
+    Item(ElementId, Placement),
+    Heading,
+}
+
+impl Child {
+    /// Whether it is one of the rows the keys go to.
+    fn is_row(&self) -> bool {
+        match self {
+            Self::Row => true,
+            Self::Item(_, placement) => !placement.is_gone(),
+            Self::Heading => false,
+        }
     }
 }
 
@@ -877,7 +915,7 @@ impl RenderOnce for KeyList {
                 self.rows
                     .iter()
                     .enumerate()
-                    .filter(|(_, (item, _))| item.as_ref().is_none_or(|(_, at)| !at.is_gone()))
+                    .filter(|(_, (child, _))| child.is_row())
                     .map(|(slot, _)| slot)
                     .collect(),
             ),
@@ -1339,18 +1377,17 @@ impl RenderOnce for KeyList {
                     let mut index = 0;
                     self.rows
                         .into_iter()
-                        .map(|(item, row)| {
-                            let gone = item.as_ref().is_some_and(|(_, at)| at.is_gone());
-                            let mine = (!gone).then(|| {
+                        .map(|(child, row)| {
+                            let mine = child.is_row().then(|| {
                                 index += 1;
                                 index - 1
                             });
                             let row = framed(mine, row, window, cx);
-                            match item {
-                                Some((id, placement)) => {
+                            match child {
+                                Child::Item(id, placement) => {
                                     Item::new(id, placement, row).into_any_element()
                                 }
-                                None => row.into_any_element(),
+                                Child::Row | Child::Heading => row.into_any_element(),
                             }
                         })
                         .collect()
@@ -1385,7 +1422,7 @@ impl RenderOnce for KeyList {
             .child(ScrollArea::new(part(&self.id, "area"), &scroll, self.max_height).children(rows))
             .children(around_list)
             .children(crate::follow::stop(focus.is_focused(window)));
-        let (on_choose, on_rename) = (self.on_choose, self.on_rename);
+        let (on_choose, on_open, on_rename) = (self.on_choose, self.on_open, self.on_rename);
         // One handling of the keys that move the choice, whether they are pressed on the list or
         // in the field over it.
         let tree = nodes.zip(tree.map(|tree| tree.on_fold));
@@ -1395,6 +1432,13 @@ impl RenderOnce for KeyList {
             let kept = kept.downgrade();
             Rc::new(
                 move |key: &str, held: Modifiers, window: &mut Window, cx: &mut App| {
+                    if let ("enter", Some(on_open)) = (key, &on_open) {
+                        cx.stop_propagation();
+                        if let Some(at) = chosen {
+                            on_open(at, window, cx);
+                        }
+                        return;
+                    }
                     let grid = match &lines {
                         Lines::Grid(grid) => Some(grid),
                         _ => None,

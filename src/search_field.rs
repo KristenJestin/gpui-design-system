@@ -137,7 +137,8 @@ impl SearchField {
     }
 
     /// Up, Down, Page Up and Page Down move the choice of the list that takes `keys`
-    /// ([`KeyList::moved_by`](crate::KeyList::moved_by)), and the keyboard stays here. Every other
+    /// ([`KeyList::moved_by`](crate::KeyList::moved_by)), and the keyboard stays here; Enter opens it
+    /// when the list has an [`on_open`](crate::KeyList::on_open). Every other
     /// key is the text's, Left, Right, Home, End and the arrows with Shift included.
     pub fn moves(mut self, keys: &ListKeys) -> Self {
         self.keys = Some(keys.clone());
@@ -185,7 +186,7 @@ impl RenderOnce for SearchField {
                         }),
                 )
         });
-        let input = self.input.clone();
+        let (input, opens) = (self.input.clone(), self.keys.clone());
         // The parts go in after the surface, whose border the hover paints.
         let content: Vec<AnyElement> = [
             icon(Icon::Search)
@@ -228,6 +229,10 @@ impl RenderOnce for SearchField {
                 if event.keystroke.key == "escape" && !input.read(cx).value().is_empty() {
                     cx.stop_propagation();
                     input.update(cx, |input, cx| input.clean(window, cx));
+                }
+                // The list's, when it opens its chosen row.
+                if let ("enter", Some(keys)) = (event.keystroke.key.as_str(), &opens) {
+                    keys.press("enter", window, cx);
                 }
             });
         // Taken on the way down to the input, which binds them to its caret.
