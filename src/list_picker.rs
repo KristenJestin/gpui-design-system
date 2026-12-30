@@ -13,6 +13,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div,
@@ -38,6 +39,8 @@ type OnChange = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>;
 struct Picked {
     lines: Listing<SelectOption>,
     add: FocusHandle,
+    /// The cross of the line that was added last, which has the keyboard once nothing is left to add.
+    last: FocusHandle,
 }
 
 #[derive(IntoElement)]
@@ -108,6 +111,7 @@ impl RenderOnce for ListPicker {
         let state = window.use_keyed_state(part(&id, "picked"), cx, |_, cx| Picked {
             lines: Listing::default().at_rest(),
             add: cx.focus_handle(),
+            last: cx.focus_handle(),
         });
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
@@ -119,20 +123,22 @@ impl RenderOnce for ListPicker {
                 .unwrap_or_else(|| SelectOption::new(key.clone(), key.clone()));
             (key.to_string(), option)
         });
-        let (lines, focus) = state.update(cx, |state, _| {
+        let (lines, focus, last) = state.update(cx, |state, _| {
             state.lines.sync(picked, now, reduce);
             let lines: Vec<_> = state
                 .lines
                 .rows()
                 .map(|row| (row.value.clone(), row.placement))
                 .collect();
-            (lines, state.add.clone())
+            (lines, state.add.clone(), state.last.clone())
         });
+        let last_key = chosen.last().cloned();
         let rows: Vec<_> = lines
             .into_iter()
             .enumerate()
             .map(|(at, (option, placement))| {
                 let row = part(&id, &format!("line-{}", option.key()));
+                let is_last = last_key.as_ref() == Some(&option.key());
                 let (key, chosen) = (option.key(), chosen.clone());
                 let (on_change, focus) = (self.on_change.clone(), focus.clone());
                 let take_out = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -153,6 +159,7 @@ impl RenderOnce for ListPicker {
                     (self.removes)(&option.title),
                 )
                 .own_stop()
+                .when(is_last, |button| button.track_focus(&last))
                 .on_click(take_out);
                 let mut line = SettingRow::new(row.clone(), option.title.clone()).control(remove);
                 if let Some(sentence) = option.line.clone() {
@@ -196,6 +203,11 @@ impl RenderOnce for ListPicker {
             .on_choose(move |at, window, cx| {
                 if let (Some(key), Some(on_change)) = (keys.get(at), &on_change) {
                     let next = chosen.iter().cloned().chain([key.clone()]).collect();
+                    // The button goes with the last one: the keyboard goes to the cross of its line.
+                    if keys.len() == 1 {
+                        let last = last.clone();
+                        window.defer(cx, move |window, cx| window.focus(&last, cx));
+                    }
                     on_change(next, window, cx);
                 }
             });
