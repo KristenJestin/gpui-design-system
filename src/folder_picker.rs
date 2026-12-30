@@ -14,7 +14,7 @@
 //! Its parts, for a test: the picker `<id>`, the field `<id>-path`, the list `<id>-list`, the folders
 //! in it `<id>-folder-<n>` from 0, the way back `<id>-up`, what is said of an empty folder
 //! `<id>-empty`, that it waits `<id>-waiting`, why it was refused `<id>-where-error`, the button
-//! `<id>-make` and its field `<id>-name`.
+//! `<id>-make`, its field `<id>-name` and why it was not made `<id>-name-field-error`.
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -131,8 +131,11 @@ pub struct FolderPicker {
     path: Entity<InputState>,
     /// What the picker wrote in the field itself, which is not the user's writing.
     written: SharedString,
-    /// Whether the application is asked and has not answered.
-    waits: bool,
+    /// Whether the user wrote in the field since a folder was last opened from the list.
+    typed: bool,
+    /// What the application is asked and has not answered. Something else can be asked meanwhile,
+    /// so that an answer that never comes stops nothing.
+    asked: Option<FolderEvent>,
     refused: Option<SharedString>,
     /// The row the keys are on, the way back being the first when there is one.
     at: Option<usize>,
@@ -140,7 +143,9 @@ pub struct FolderPicker {
     scroll: ScrollHandle,
     naming: bool,
     name: Entity<InputState>,
-    _changes: Subscription,
+    /// Why no folder of that name was made, until the name is written in.
+    refused_name: Option<SharedString>,
+    _changes: [Subscription; 2],
 }
 
 impl EventEmitter<FolderEvent> for FolderPicker {}
@@ -169,8 +174,15 @@ impl FolderPicker {
             let text = path.read(cx).value();
             if matches!(event, InputEvent::Change) && text != picker.written {
                 picker.written = text.clone();
+                picker.typed = true;
+                picker.asked = None;
                 picker.refused = None;
                 cx.emit(FolderEvent::Typed(text.trim().to_owned().into()));
+                cx.notify();
+            }
+        });
+        let named = cx.subscribe(&name, |picker, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) && picker.refused_name.take().is_some() {
                 cx.notify();
             }
         });
@@ -181,14 +193,16 @@ impl FolderPicker {
             shown: 0,
             path,
             written,
-            waits: false,
+            typed: false,
+            asked: None,
             refused: None,
             at: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             naming: false,
             name,
-            _changes: changes,
+            refused_name: None,
+            _changes: [changes, named],
         }
     }
 
@@ -203,12 +217,20 @@ impl FolderPicker {
     }
 
     /// The answer to what was asked: one is at `place` now. The field says its path, unless the
-    /// caret is in it: what is being written is left alone.
+    /// user is writing in it: that is left alone while the caret is there.
     pub fn show(&mut self, place: FolderPlace, window: &mut Window, cx: &mut Context<Self>) {
-        self.waits = false;
+        let made = matches!(self.asked.take(), Some(FolderEvent::Make(_)));
         self.refused = None;
-        let typing = self.path.focus_handle(cx).contains_focused(window, cx);
-        if !typing {
+        if made && self.naming {
+            let named = self.name.focus_handle(cx).contains_focused(window, cx);
+            self.naming = false;
+            if named {
+                window.focus(&self.focus, cx);
+            }
+        }
+        let has_caret = self.path.focus_handle(cx).contains_focused(window, cx);
+        if !(self.typed && has_caret) {
+            self.typed = false;
             self.written = place.path.clone();
             let path = place.path.clone();
             self.path
@@ -226,10 +248,12 @@ impl FolderPicker {
     }
 
     /// The answer to what was asked, when it cannot be: `why` is said under the field, and one stays
-    /// where one is.
+    /// where one is. A folder that cannot be made says it under its name, which stays to be changed.
     pub fn refuse(&mut self, why: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.waits = false;
-        self.refused = Some(why.into());
+        match self.asked.take() {
+            Some(FolderEvent::Make(_)) if self.naming => self.refused_name = Some(why.into()),
+            _ => self.refused = Some(why.into()),
+        }
         cx.notify();
     }
 
@@ -239,22 +263,28 @@ impl FolderPicker {
     }
 
     fn ask(&mut self, event: FolderEvent, cx: &mut Context<Self>) {
-        self.waits = true;
+        if self.asked.as_ref() == Some(&event) {
+            return;
+        }
+        self.asked = Some(event.clone());
         self.refused = None;
+        self.refused_name = None;
         cx.emit(event);
         cx.notify();
     }
 
     fn open(&mut self, row: usize, cx: &mut Context<Self>) {
         let key = self.rows().nth(row).map(|(key, _)| key.clone());
-        if let Some(key) = key.filter(|_| !self.waits) {
+        if let Some(key) = key {
             self.at = Some(row);
+            self.typed = false;
             self.ask(FolderEvent::Open(key), cx);
         }
     }
 
     fn name_one(&mut self, naming: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.naming = naming;
+        self.refused_name = None;
         match naming {
             true => {
                 self.name
@@ -266,10 +296,9 @@ impl FolderPicker {
         cx.notify();
     }
 
-    fn make(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn make(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
-        if !name.is_empty() && !self.waits {
-            self.name_one(false, window, cx);
+        if !name.is_empty() {
             self.ask(FolderEvent::Make(name.into()), cx);
         }
     }
@@ -363,7 +392,7 @@ impl Render for FolderPicker {
                 .test_support();
             enter(part(&id, &format!("enter-{}-empty", self.shown)), 1, said)
         });
-        let waiting = fade(part(&id, "waits"), self.waits, HOVER, window, cx);
+        let waiting = fade(part(&id, "waits"), self.asked.is_some(), HOVER, window, cx);
         let waiting_id = part(&id, "waiting");
         crate::seen::note(&waiting_id, waiting);
         let list = div()
@@ -414,15 +443,18 @@ impl Render for FolderPicker {
             .on_key_down(
                 cx.listener(|picker, event: &gpui_kit::KeyDownEvent, window, cx| {
                     match event.keystroke.key.as_str() {
-                        "enter" => picker.make(window, cx),
+                        "enter" => picker.make(cx),
                         "escape" => picker.name_one(false, window, cx),
                         _ => return,
                     }
                     cx.stop_propagation();
                 }),
             )
-            .child(Field::new(part(&id, "name-field"), words.name, name));
-        let waits = self.waits.then(|| words.waiting.clone());
+            .child(
+                Field::new(part(&id, "name-field"), words.name, name)
+                    .error(self.refused_name.clone()),
+            );
+        let waits = self.asked.is_some().then(|| words.waiting.clone());
         let waiting = (waiting > 0.).then(|| {
             div()
                 .id(waiting_id)
