@@ -1119,3 +1119,78 @@ fn with_reduced_motion_a_bubble_is_there_at_once(cx: &mut TestAppContext) {
     press("escape", cx);
     assert!(!there("help-menu", cx));
 }
+
+#[gpui_kit::test]
+fn with_reduced_motion_the_field_of_several_is_as_tall_as_its_words_at_once(
+    cx: &mut TestAppContext,
+) {
+    let (_, _, cx) = albums(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let one = height("albums", cx);
+    click("albums", cx);
+    click("albums-option-2", cx);
+    frame(cx);
+    frame(cx);
+    let whole = height("albums", cx);
+    assert!(whole > one);
+    advance(cx, PANEL * 2);
+    assert_eq!(height("albums", cx), whole);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_long_text_grows_at_once(cx: &mut TestAppContext) {
+    let mut built = None;
+    let (_, cx) = page(cx, |window, cx| {
+        let input = cx.new(|cx| {
+            let mut input = TextareaState::new(window, cx);
+            follow_theme(&mut input, cx);
+            input
+        });
+        built = Some(input.clone());
+        Box::new(move |_, _| {
+            TextField::long("about", &input, "About")
+                .rows(2, 9)
+                .into_any_element()
+        })
+    });
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    advance(cx, PANEL * 2);
+    let empty = height("about", cx);
+    let input = built.unwrap();
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| input.set_value("a\nb\nc\nd\ne", window, cx))
+    });
+    for _ in 0..3 {
+        frame(cx);
+    }
+    let grown = height("about", cx);
+    assert!(grown > empty);
+    advance(cx, PANEL * 2);
+    assert_eq!(height("about", cx), grown);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_a_step_is_at_its_place_at_once(cx: &mut TestAppContext) {
+    let steps = Rc::new(RefCell::new(vec!["soak", "serve"]));
+    let kept = steps.clone();
+    let (_, cx) = page(cx, |_, _| {
+        Box::new(move |_, _| {
+            let told = kept.clone();
+            let list = kept.borrow().iter().fold(Reorderable::new("l"), |list, s| {
+                list.row(*s, SettingRow::new(*s, *s))
+            });
+            list.numbered(|place| format!("Step {place}"))
+                .on_move_row(move |_, window, _| {
+                    told.borrow_mut().reverse();
+                    window.refresh();
+                })
+                .into_any_element()
+        })
+    });
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let second = bounds("l-row-serve", cx).unwrap().top();
+    press("tab", cx);
+    press("down", cx);
+    frame(cx);
+    assert_eq!(bounds("l-row-soak", cx).unwrap().top(), second);
+}
