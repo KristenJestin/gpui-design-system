@@ -1569,7 +1569,7 @@ fn number(
             number = number.asked(window, action, act);
         }
     }
-    let stop = crate::follow::stop(focus.is_focused(window));
+    let stop = crate::follow::stop_at(focus.is_focused(window), Some(at));
     let hover_id = part(&id, "hover");
     hoverable(number, move |d, hover| {
         seen::note(&hover_id, hover);
