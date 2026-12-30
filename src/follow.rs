@@ -93,8 +93,8 @@ impl FollowFocus {
     }
 }
 
-/// The column going to the stop that has the focus.
-struct Glide {
+/// A column on its way to what it shows: the stop that has the focus, a line that was found.
+pub(crate) struct Glide {
     /// What had the focus when the column was last laid out.
     focus: Option<FocusHandle>,
     /// The focus moved, and where it went was not said yet.
@@ -108,8 +108,20 @@ struct Glide {
 }
 
 impl Glide {
+    pub(crate) fn new() -> Self {
+        Self {
+            focus: None,
+            waits: false,
+            running: false,
+            motion: Motion::settled(1.0),
+            from: px(0.),
+            at: px(0.),
+            to: px(0.),
+        }
+    }
+
     /// Moves the column on, and says whether another frame is needed.
-    fn step(&mut self, scroll: &ScrollHandle, cx: &App) -> bool {
+    pub(crate) fn step(&mut self, scroll: &ScrollHandle, cx: &App) -> bool {
         let here = scroll.offset();
         if !self.running || (here.y - self.at).abs() > px(1.) {
             self.running = false;
@@ -139,8 +151,22 @@ impl Glide {
             return false;
         };
         // One that unfolds moves its own end.
-        self.to = in_sight(stop, scroll, window.last_input_was_keyboard());
-        if !std::mem::take(&mut self.waits) {
+        let to = in_sight(stop, scroll, window.last_input_was_keyboard());
+        let starts = std::mem::take(&mut self.waits);
+        self.toward(to, starts, scroll, cx)
+    }
+
+    /// Goes to the offset `to`, from where the column is when it `starts`; one on its way follows it.
+    /// Whether it starts to move.
+    pub(crate) fn toward(
+        &mut self,
+        to: Pixels,
+        starts: bool,
+        scroll: &ScrollHandle,
+        cx: &App,
+    ) -> bool {
+        self.to = to;
+        if !starts {
             return false;
         }
         let here = scroll.offset().y;
@@ -174,15 +200,7 @@ impl RenderOnce for FollowFocus {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let glide = window
             .use_keyed_state(part(&self.id, "follow"), cx, |_, _| {
-                Rc::new(RefCell::new(Glide {
-                    focus: None,
-                    waits: false,
-                    running: false,
-                    motion: Motion::settled(1.0),
-                    from: px(0.),
-                    at: px(0.),
-                    to: px(0.),
-                }))
+                Rc::new(RefCell::new(Glide::new()))
             })
             .read(cx)
             .clone();

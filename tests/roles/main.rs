@@ -13,16 +13,16 @@ use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
     ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
-    Drawer, DrawnBlock, Dropdown, EmptyState, Field, FilterChip, FilterChips, FlatRow,
+    Drawer, DrawnBlock, Dropdown, EmptyState, Excerpt, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
-    ListPicker, ListRow, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice, ModelEntry,
-    ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress, ProgressRing,
-    QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices, RemovableChip,
-    ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select, SelectOption,
-    SetHere, SettingRow, Slider, Split, SplitChange, Stepper, StripHandle, Subpage, Summary,
-    Swatch, Swatches, Switch, Tabs, TextField, Toast, ToastStack, ToggleChips, Token, TokenField,
-    TokenLook, TokenText, TreeNode, TreeRow, TreeTile, Unfolding, follow_theme, palette,
-    text_input,
+    ListPicker, ListRow, Lit, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
+    ModelEntry, ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress,
+    ProgressRing, QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices,
+    RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select,
+    SelectOption, SetHere, SettingRow, Slider, Split, SplitChange, Stepper, StripHandle, Subject,
+    Subjects, Subpage, Summary, Swatch, Swatches, Switch, Tabs, TextField, Toast, ToastStack,
+    ToggleChips, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, TreeTile, Unfolding,
+    Usage, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -2208,4 +2208,49 @@ fn the_parts_of_a_form_say_what_they_are_and_a_client_uses_them() {
         told(&client, &view),
         ["albums [1]", "day 0 true", "first to 1", "guests []"]
     );
+}
+
+// ── The parts of a page of settings ────────────────────────────────────────────────────────────
+
+fn settings_page(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
+    vec![
+        SettingRow::new("quiet", "Quiet at night")
+            .unfolds(page.on, [SettingRow::new("from", "From")])
+            .into_any_element(),
+        Excerpt::new("rules", "The rules", "One\nTwo\nThree\nFour\nFive").into_any_element(),
+        Lit::new("lit", None, SettingRow::new("found", "Found")).into_any_element(),
+        Subjects::new("pages", "Pages", &page.scroll, px(200.))
+            .group("The house")
+            .subject(Subject::new("rooms", "Rooms"))
+            .subject(Subject::new("heating", "Heating").off(Some("Off".into())))
+            .chosen(Some("rooms".into()))
+            .on_choose(tell!(cx, |page, key| {
+                page.on = true;
+                format!("to {key}")
+            }))
+            .into_any_element(),
+        Usage::new("disk", "67 % used", 0.67)
+            .back("Emptied on Monday")
+            .into_any_element(),
+    ]
+}
+
+#[test]
+fn the_parts_of_a_page_of_settings_say_what_they_are_and_a_client_uses_them() {
+    let (client, view) = page(settings_page);
+    assert!(client.try_find(Role::Group, "From").is_none());
+    client.find(Role::Group, "The rules");
+    client.find(Role::Label, "One\nTwo\nThree\nFour\nFive");
+    client.find(Role::List, "Pages");
+    client.find(Role::Heading, "The house");
+    let rooms = client.find(Role::ListItem, "Rooms").node;
+    assert_eq!(rooms.is_selected(), Some(true));
+    let heating = client.find(Role::ListItem, "Heating").node;
+    assert_eq!(heating.description(), Some("Off"));
+    client.click(Role::ListItem, "Heating");
+    assert_eq!(told(&client, &view), ["to heating"]);
+    client.find(Role::Group, "From");
+    let disk = client.find(Role::Meter, "67 % used").node;
+    assert_eq!(disk.numeric_value(), Some(67.));
+    client.find(Role::Label, "Emptied on Monday");
 }

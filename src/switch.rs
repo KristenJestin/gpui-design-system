@@ -1,16 +1,21 @@
 //! `Switch`: one thing on or off, its label drawn beside it and an optional hint under the label.
-//! A click on the track or on the words toggles it.
+//! A click on the track or on the words toggles it; one that is a stop of the Tab key
+//! ([`Switch::tab_stop`]) is toggled by Space and Enter too, a ring around its track while the
+//! keyboard is on it.
 
 use std::sync::Arc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
 use crate::a11y::Says as _;
+use crate::button::FOCUS_GAP;
 use crate::color::mix;
-use crate::interact::{fade, feel, wire};
+use crate::interact::{fade, feel, focus_ring, wire};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::palette;
@@ -27,6 +32,7 @@ pub struct Switch {
     is_labelled: bool,
     hint: Option<SharedString>,
     disabled: bool,
+    stop: bool,
     on_click: Option<OnClick>,
 }
 
@@ -41,6 +47,7 @@ impl Switch {
             is_labelled: true,
             hint: None,
             disabled: false,
+            stop: false,
             on_click: None,
         }
     }
@@ -60,6 +67,12 @@ impl Switch {
     /// Faded, and a click does nothing.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// A stop of the Tab key by itself, unless it is disabled. A press leaves the focus where it was.
+    pub fn tab_stop(mut self) -> Self {
+        self.stop = true;
         self
     }
 
@@ -94,7 +107,7 @@ pub(crate) fn track(
     lower: f32,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> impl IntoElement + ParentElement {
     let p = palette(cx);
     // 0 is off, 1 is on: the knob slides and the colours fade along it.
     let slide = window.use_keyed_state(
@@ -153,7 +166,24 @@ impl RenderOnce for Switch {
         let p = palette(cx);
         let (state, now) = feel(&self.id, window, cx);
         let lower = lowered(FontRole::Ui, 13., 20.);
-        let track = track(&self.id, self.on, now.hover, lower, window, cx);
+        let focus = self.stop.then(|| {
+            window
+                .use_keyed_state(part_of(&self.id, "focus"), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+                .tab_stop(!self.disabled)
+        });
+        let ring = focus.as_ref().and_then(|focus| {
+            let (ring, ink) = focus_ring(&self.id, focus, window, cx);
+            (ring > 0.).then(|| {
+                // As high as the track, wherever it is on its line.
+                div()
+                    .absolute()
+                    .inset(px(-FOCUS_GAP))
+                    .surface(Surface::full().ring(ink.opacity(ring)))
+            })
+        });
+        let track = track(&self.id, self.on, now.hover, lower, window, cx).children(ring);
         let part = |name: &'static str| part_of(&self.id, name);
         let has_words = self.is_labelled || self.hint.is_some();
         let words = div()
@@ -202,6 +232,14 @@ impl RenderOnce for Switch {
         } else {
             switch = switch.idle(self.disabled);
         }
-        wire(switch, state, false).test_support()
+        if let Some(focus) = &focus {
+            switch = switch
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .children(crate::follow::stop(focus.is_focused(window)));
+        }
+        wire(switch, state, false)
+            .test_support()
+            // After `test_support`, which tells a test only of a focus given from there on.
+            .when_some(focus, |d, focus| d.track_focus(&focus))
     }
 }

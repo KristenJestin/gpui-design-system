@@ -138,7 +138,7 @@ pub struct KeyList {
     focus: Option<FocusHandle>,
     keys: Option<ListKeys>,
     chosen: Option<usize>,
-    rows: Vec<(Option<(ElementId, Placement)>, AnyElement)>,
+    rows: Vec<(Child, AnyElement)>,
     uniform: Option<Uniform>,
     tiles: Option<Tiles>,
     groups: Option<Groups>,
@@ -331,7 +331,14 @@ impl KeyList {
         row: impl IntoElement,
     ) -> Self {
         self.rows
-            .push((Some((id.into(), placement)), row.into_any_element()));
+            .push((Child::Item(id.into(), placement), row.into_any_element()));
+        self
+    }
+
+    /// A heading among the rows given one by one: it scrolls with them, and is none of them. The keys
+    /// go over it and nothing counts it.
+    pub fn heading(mut self, heading: impl IntoElement) -> Self {
+        self.rows.push((Child::Heading, heading.into_any_element()));
         self
     }
 
@@ -458,7 +465,7 @@ impl KeyList {
 impl ParentElement for KeyList {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.rows
-            .extend(elements.into_iter().map(|row| (None, row)));
+            .extend(elements.into_iter().map(|row| (Child::Row, row)));
     }
 }
 
@@ -606,6 +613,25 @@ impl Kept {
             self.at = (self.at + to - was.y).min(px(0.));
         }
         turned.over_chosen
+    }
+}
+
+/// What a child given to the list is.
+enum Child {
+    Row,
+    /// A row of a [`Listing`](crate::Listing).
+    Item(ElementId, Placement),
+    Heading,
+}
+
+impl Child {
+    /// Whether it is one of the rows the keys go to.
+    fn is_row(&self) -> bool {
+        match self {
+            Self::Row => true,
+            Self::Item(_, placement) => !placement.is_gone(),
+            Self::Heading => false,
+        }
     }
 }
 
@@ -877,7 +903,7 @@ impl RenderOnce for KeyList {
                 self.rows
                     .iter()
                     .enumerate()
-                    .filter(|(_, (item, _))| item.as_ref().is_none_or(|(_, at)| !at.is_gone()))
+                    .filter(|(_, (child, _))| child.is_row())
                     .map(|(slot, _)| slot)
                     .collect(),
             ),
@@ -1339,18 +1365,17 @@ impl RenderOnce for KeyList {
                     let mut index = 0;
                     self.rows
                         .into_iter()
-                        .map(|(item, row)| {
-                            let gone = item.as_ref().is_some_and(|(_, at)| at.is_gone());
-                            let mine = (!gone).then(|| {
+                        .map(|(child, row)| {
+                            let mine = child.is_row().then(|| {
                                 index += 1;
                                 index - 1
                             });
                             let row = framed(mine, row, window, cx);
-                            match item {
-                                Some((id, placement)) => {
+                            match child {
+                                Child::Item(id, placement) => {
                                     Item::new(id, placement, row).into_any_element()
                                 }
-                                None => row.into_any_element(),
+                                Child::Row | Child::Heading => row.into_any_element(),
                             }
                         })
                         .collect()
