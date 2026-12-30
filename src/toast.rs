@@ -36,7 +36,7 @@ use crate::motion::{Motion, PANEL};
 use crate::reveal::changing;
 use crate::space;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round};
+use crate::tokens::{Afloat, Round, hover_over};
 use crate::typography::{FontRole, Type, lowered};
 
 /// How long a success stays.
@@ -597,7 +597,7 @@ impl ToastStack {
             );
         let dismiss = hoverable(dismiss, move |d, t| {
             let ink = mix(p.mute, p.text, t);
-            d.surface(Surface::new(Round::Control.or(px(7.))).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Control.or(px(7.))).fill(hover_over(&p).opacity(t)))
                 .child(icon(Icon::Close).size(px(12.)).text_color(ink))
                 .children(ring.map(|(ring, ink)| {
                     div()

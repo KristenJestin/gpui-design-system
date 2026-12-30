@@ -27,6 +27,9 @@
 //! something whose size is known (a picture): the dialog is as big as what it holds, at least wide
 //! enough for its header and at most the window less its margin, and its owner sizes the body.
 //!
+//! A [`crossed`](Modal::crossed) one is closed by a cross in its header, with no Cancel: for a
+//! form that keeps what was typed, or one that saves as it goes.
+//!
 //! A [`search`](Modal::search) is the same dialog for finding something (the window's quick
 //! switcher): near the top of the window, where the eye already is, its height following its
 //! results; its field above the results, which scroll; no title drawn and no Cancel.
@@ -38,7 +41,7 @@ use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, RenderOnce, Role, ScrollHandle, SharedString,
+    MouseButton, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
@@ -48,12 +51,12 @@ use crate::follow::FollowFocus;
 use crate::icons::Icon;
 use crate::interact::{dismiss_on_navigate, open_holding_overlay};
 use crate::layer;
-use crate::look::{Shaped as _, Side, Surface};
+use crate::look::{Shaped as _, Side, Surface, look};
 use crate::motion::{MODAL, Motion, RISE};
 use crate::space;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round};
-use crate::typography::{FontRole, Type};
+use crate::tokens::{Afloat, Round, dialogs, icon_side, paint, tokens};
+use crate::typography::{FontRole, Type, drawn_line};
 
 /// What a modal remembers between two frames: whether it was open, and its entrance.
 struct Shown {
@@ -89,6 +92,7 @@ pub struct Modal {
     alert: bool,
     search: bool,
     large: bool,
+    crossed: bool,
     fit: bool,
     above: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
@@ -115,6 +119,7 @@ impl Modal {
             alert: false,
             search: false,
             large: false,
+            crossed: false,
             fit: false,
             above: Vec::new(),
             scroll: None,
@@ -134,6 +139,13 @@ impl Modal {
     /// beside a close button, there is no Cancel, and the body takes the height left.
     pub fn large(mut self) -> Self {
         self.large = true;
+        self
+    }
+
+    /// Closed by a cross in its header, `<id>-close`, in place of Cancel; its buttons are its
+    /// actions alone, and with none it has no footer. Escape and a click outside close it too.
+    pub fn crossed(mut self) -> Self {
+        self.crossed = true;
         self
     }
 
@@ -247,6 +259,19 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
     }
 }
 
+/// The width of a dialog, `wide` or not.
+pub(crate) fn dialog_width(wide: bool) -> Pixels {
+    match wide {
+        true => space::DIALOG_WIDE,
+        false => dialogs().width.unwrap_or(space::DIALOG),
+    }
+}
+
+/// The space on each side of what a dialog holds.
+pub(crate) fn dialog_side() -> Pixels {
+    dialogs().side.unwrap_or(px(24.))
+}
+
 impl RenderOnce for Modal {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(part(&self.id, "motion"), cx, |_, cx| Shown {
@@ -337,11 +362,13 @@ impl RenderOnce for Modal {
             space::DIALOG_FIT_MIN
         } else if large {
             viewport.width - space::XL * 2.
-        } else if self.wide || search {
-            space::DIALOG_WIDE
         } else {
-            space::DIALOG
+            dialog_width(self.wide || search)
         };
+        let side = dialog_side();
+        let frame = dialogs();
+        let surface = paint(&p, |paints| paints.dialog).unwrap_or(p.card);
+        crate::seen::note_colour(&part(&self.id, "fill"), surface);
         let titles = (!search).then(|| {
             div()
                 .flex_col()
@@ -353,6 +380,7 @@ impl RenderOnce for Modal {
                         .text_lines(FontRole::Title, 15., 22.)
                         .semibold()
                         .title_text()
+                        .when_some(frame.title, |d, step| d.text_step(step))
                         .child(self.title)
                         .test_support(),
                 )
@@ -368,17 +396,41 @@ impl RenderOnce for Modal {
                 .children(self.under_title)
         });
         let header = titles.map(|titles| {
-            let header = div().flex_none().pt(px(20.)).px(px(24.)).flex();
+            let header = div().flex_none().pt(px(20.)).px(side).flex();
+            let cross = || {
+                dialog_buttons(
+                    Button::icon(part(&self.id, "close"), Icon::Close, "Close (Esc)")
+                        .on_click(move |_, window, cx| on_close_button(window, cx)),
+                )
+            };
             if large {
                 header
                     .items_start()
                     .gap(space::step(space::MD))
                     .child(titles.flex_1().min_w_0().flex())
                     .children(header_actions.into_iter().map(dialog_buttons))
-                    .child(dialog_buttons(
-                        Button::icon(part(&self.id, "close"), Icon::Close, "Close (Esc)")
-                            .on_click(move |_, window, cx| on_close_button(window, cx)),
-                    ))
+                    .child(cross())
+            } else if self.crossed {
+                // The cross is on the title's line, whatever its height, and its glyph, not its
+                // square, is at the edge of what the dialog holds.
+                let line = match frame.title {
+                    Some(step) => tokens().text_style(step).line,
+                    None => drawn_line(FontRole::Title, 15., 22.),
+                };
+                let around = (look().sizes.icon_button - px(icon_side(15.))) / 2.;
+                header
+                    .items_start()
+                    .gap(space::step(space::MD))
+                    .child(titles.flex_1().min_w_0().flex())
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(line))
+                            .mr(-around)
+                            .flex()
+                            .items_center()
+                            .child(cross()),
+                    )
             } else {
                 header.flex_col().child(titles.flex())
             }
@@ -419,7 +471,7 @@ impl RenderOnce for Modal {
                     .when(fit, |d| d.flex_initial())
                     .when(!fit, |d| d.flex_1())
                     .min_h_0()
-                    .px(px(24.))
+                    .px(side)
                     .pt(px(16.))
                     .pb(px(24.))
                     .flex()
@@ -430,7 +482,7 @@ impl RenderOnce for Modal {
             } else {
                 let content = div()
                     .py(px(20.))
-                    .px(px(24.))
+                    .px(side)
                     .flex()
                     .flex_col()
                     .gap(px(16.))
@@ -441,11 +493,12 @@ impl RenderOnce for Modal {
         });
         let kept = div()
             .flex_none()
-            .when(!search, |d| d.px(px(24.)))
+            .when(!search, |d| d.px(side))
             .flex()
             .flex_col()
             .children(self.kept);
-        let footer = (!search && !large).then(|| {
+        let has_foot = !self.crossed || !footer_actions.is_empty() || !self.aside.is_empty();
+        let footer = (!search && !large && has_foot).then(|| {
             // With no room for them all, the buttons go onto other lines, the one aside alone.
             let row = || {
                 let row = div().flex().flex_wrap().justify_end().items_center();
@@ -456,14 +509,17 @@ impl RenderOnce for Modal {
                 .flex_none()
                 .pt(px(14.))
                 .pb(px(20.))
-                .px(px(24.))
+                .px(side)
+                .when(frame.foot_line, |d| d.edge(Side::Top, p.line))
                 .children(aside.map(|action| div().mr_auto().child(action)))
                 .child(
                     row()
-                        .child(dialog_buttons(
-                            Button::quiet(part(&self.id, "cancel"), self.cancel)
-                                .on_click(move |_, window, cx| on_cancel(window, cx)),
-                        ))
+                        .children((!self.crossed).then(|| {
+                            dialog_buttons(
+                                Button::quiet(part(&self.id, "cancel"), self.cancel)
+                                    .on_click(move |_, window, cx| on_cancel(window, cx)),
+                            )
+                        }))
                         .children(footer_actions.into_iter().map(dialog_buttons)),
                 )
         });
@@ -493,7 +549,7 @@ impl RenderOnce for Modal {
             .noting(|node| node.set_modal())
             .surface(
                 Surface::new(Round::Dialog.or(px(14.)))
-                    .fill(p.card)
+                    .fill(surface)
                     .line(p.line2),
             )
             .afloat(Afloat::Dialog, 1., &p)

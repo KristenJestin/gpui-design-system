@@ -201,7 +201,8 @@ pub use theme::{Palette, Theme, palette};
 pub use toast::{Toast, ToastKind, ToastStack, toast};
 pub use token_field::{Piece, Token, TokenEvent, TokenField, TokenLook, TokenText};
 pub use tokens::{
-    Afloat, Durations, Heights, Radii, Round, SoftShadow, TextStep, TextStyle, Tokens, tokens,
+    Afloat, Dialogs, Durations, Heights, Paints, Radii, Round, SoftShadow, TextStep, TextStyle,
+    Tokens, tokens,
 };
 pub use tree_tile::TreeTile;
 pub use typography::{FontRole, Type};
@@ -228,7 +229,8 @@ pub fn init_with_typeset(identity: Identity, look: Look, typeset: Typeset, cx: &
 }
 
 /// [`init_with_typeset`], with what the application gives of its design by name: radii, the scale
-/// of its texts, steps, soft shadows, durations and curves, heights, the focus ring.
+/// of its texts, steps, soft shadows, durations and curves, heights, the focus ring, and which
+/// role of the palette its controls and its dialogs take.
 pub fn init_with_tokens(
     identity: Identity,
     look: Look,

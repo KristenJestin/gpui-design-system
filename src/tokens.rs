@@ -16,9 +16,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{BoxShadow, FontWeight, Pixels, point, px};
+use gpui_kit::{BoxShadow, FontWeight, Hsla, Pixels, point, px};
 
-use crate::look::{Look, Radius};
+use crate::look::{Look, Radius, Role};
 use crate::motion::{self, Curve};
 use crate::theme::{Palette, radius};
 use crate::typography::FontRole;
@@ -269,6 +269,44 @@ pub struct Heights {
     pub setting: Option<Pixels>,
     /// The least height of a page's title line.
     pub header: Option<Pixels>,
+    /// A switch's track: 18 px. Its width and its knob follow.
+    pub switch: Option<Pixels>,
+}
+
+/// Which role of the palette is drawn where an application may want another than the kit's.
+/// `None` is the kit's own. A role and not a colour, so that it follows every theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Paints {
+    /// The fill of a secondary button, which then has no border. None: a border and no fill.
+    pub secondary: Option<Role>,
+    /// The pointer's fill over a card, in a menu or a list that floats, and on a button with no
+    /// fill of its own. None: [`Role::Hover`], as everywhere else.
+    pub hover_over: Option<Role>,
+    /// The fill of a select under the pointer or open. None: its border moves instead.
+    pub field_over: Option<Role>,
+    /// The highlight of a segmented control, whose word is then in the text's ink. None: the
+    /// primary, and the ink on it.
+    pub segment: Option<Role>,
+    /// The words of a menu's entry at rest. Its icon is a step quieter: [`Role::Mute`], or the
+    /// entry's own ink when it is destructive. None: [`Role::Mute`], the icon in [`Role::Faint`].
+    pub entry: Option<Role>,
+    /// The edge of a card: [`Role::Card`] draws none. None: [`Role::Line`].
+    pub card_line: Option<Role>,
+    /// The surface of a dialog. None: [`Role::Card`].
+    pub dialog: Option<Role>,
+}
+
+/// How a dialog is framed. `None` is the kit's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dialogs {
+    /// The step its title is on: [`TextStep::Heading`].
+    pub title: Option<TextStep>,
+    /// The space on each side of what it holds: 24 px.
+    pub side: Option<Pixels>,
+    /// The width of one that is not wide: [`space::DIALOG`](crate::space::DIALOG).
+    pub width: Option<Pixels>,
+    /// A line over its buttons.
+    pub foot_line: bool,
 }
 
 /// What an application gives by name. `Tokens::default()` gives nothing.
@@ -286,6 +324,9 @@ pub struct Tokens {
     small_curve: Curve,
     heights: Heights,
     ring: Option<Pixels>,
+    icon: Option<Pixels>,
+    paints: Paints,
+    dialogs: Dialogs,
 }
 
 impl Tokens {
@@ -354,6 +395,23 @@ impl Tokens {
         self
     }
 
+    /// The side of the icon of a control: a button's, a menu's entry's, a search field's. The
+    /// kit's own are 13 to 15 px; the small marks (a chevron, a tick) keep their size.
+    pub fn icon(mut self, side: Pixels) -> Self {
+        self.icon = Some(side);
+        self
+    }
+
+    pub fn paints(mut self, paints: Paints) -> Self {
+        self.paints = paints;
+        self
+    }
+
+    pub fn dialogs(mut self, dialogs: Dialogs) -> Self {
+        self.dialogs = dialogs;
+        self
+    }
+
     /// The radius of `round`, for a surface the application draws itself.
     pub fn radius(&self, round: Round) -> Pixels {
         self.radii.unwrap_or_default().of(round)
@@ -387,6 +445,7 @@ impl Tokens {
             row: snap(self.heights.row),
             setting: snap(self.heights.setting),
             header: snap(self.heights.header),
+            switch: snap(self.heights.switch),
         };
         tokens
             .steps
@@ -468,6 +527,31 @@ pub(crate) fn curve(small: bool) -> Curve {
         true => tokens.small_curve,
         false => tokens.curve,
     }
+}
+
+/// The side of a control's icon, `own` in the kit's own design.
+pub(crate) fn icon_side(own: f32) -> f32 {
+    tokens().icon.map_or(own, f32::from)
+}
+
+/// The colour `p` has for the role the application gives to what `which` picks, if it gives one.
+pub(crate) fn paint(p: &Palette, which: impl Fn(Paints) -> Option<Role>) -> Option<Hsla> {
+    which(tokens().paints).map(|role| role.of(p))
+}
+
+/// The pointer's fill over a card, in a menu and on a button.
+pub(crate) fn hover_over(p: &Palette) -> Hsla {
+    paint(p, |paints| paints.hover_over).unwrap_or(p.hover)
+}
+
+/// The edge of a card.
+pub(crate) fn card_line(p: &Palette) -> Hsla {
+    paint(p, |paints| paints.card_line).unwrap_or(p.line)
+}
+
+/// How the application frames a dialog.
+pub(crate) fn dialogs() -> Dialogs {
+    tokens().dialogs
 }
 
 /// The width of the focus ring, when it is not the border's.

@@ -24,6 +24,7 @@ shots() {
     # An application's own look, invented.
     echo "gallery-$theme-own|gallery|2100x2600|--own $light||whole:2100"
     echo "gallery-$theme-own-menu|gallery|2100x2600|--own --menu $light||opens:gallery-$theme-own"
+    echo "gallery-$theme-own-dialog|gallery|2100x2600|--own --dialog $light||opens:gallery-$theme-own"
     echo "gallery-$theme-drawer|$gallery|--drawer $light||opens:gallery-$theme"
     echo "gallery-$theme-popover|$gallery|--popover $light||opens:gallery-$theme"
     echo "gallery-$theme-chip-menu|$gallery|--menu $light||opens:gallery-$theme"

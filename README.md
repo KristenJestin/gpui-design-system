@@ -191,8 +191,11 @@ What else makes a design an application's own is given by name in a `Tokens`, be
 typeset. Everything in it is optional, and what is not given is the kit's own, drawn as before:
 
 ```rust
+use gpui_design_system::look::Role;
 use gpui_design_system::motion::Curve;
-use gpui_design_system::{Afloat, Heights, Radii, SoftShadow, TextStep, TextStyle, Tokens};
+use gpui_design_system::{
+    Afloat, Dialogs, Heights, Paints, Radii, SoftShadow, TextStep, TextStyle, Tokens,
+};
 
 let tokens = Tokens::new()
     .radii(Radii { small: px(4.), control: px(12.), card: px(20.), dialog: px(24.) })
@@ -204,7 +207,10 @@ let tokens = Tokens::new()
     .curve(Curve::Bezier(0.16, 1., 0.3, 1.))
     .small_curve(Curve::Bezier(0.34, 1.56, 0.64, 1.))
     .heights(Heights { select: Some(px(38.)), row: Some(px(38.)), ..Heights::default() })
-    .ring(px(3.));
+    .ring(px(3.))
+    .icon(px(20.))
+    .paints(Paints { secondary: Some(Role::Card2), dialog: Some(Role::Bg), ..Paints::default() })
+    .dialogs(Dialogs { title: Some(TextStep::Title), foot_line: true, ..Dialogs::default() });
 gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, tokens, cx);
 ```
 
@@ -222,8 +228,17 @@ gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, toke
 - **Motion**: `.durations(Durations { panel, ..Durations::default() })` says how long what moves over
   `motion::PANEL` lasts, the application's own motions included: the constants are names. The
   small curve is for a switch's knob, a tick, a dot, and may go past its end.
-- **Heights**: a select's field, and the least of a line, of a setting in a card and of a page's
-  title. The other controls' are the look's `sizes`.
+- **Heights**: a select's field, a switch, and the least of a line, of a setting in a card and of a
+  page's title. The other controls' are the look's `sizes`.
+- **Paints**: which role of the palette (`look::Role`, so it follows every theme, a desktop's too) is
+  drawn where the kit has its own choice: `secondary`, the fill of a secondary button in place of its
+  border; `hover_over`, the pointer's fill over a card, in a menu and on a button with none of its own;
+  `field_over`, a select's under the pointer, whose border moves otherwise; `segment`, the highlight
+  of a segmented control; `entry`, the words of a menu, its icons a step quieter; `card_line`, a
+  card's edge (`Role::Card` draws none); `dialog`, a dialog's surface.
+- **Dialogs**: the step of the title, the space on each side, the width of one that is not wide, a line
+  over the buttons.
+- **Icon**: the side of the icon of a button, of a menu's entry, of a search field.
 - `tokens()` gives them back: `tokens().radius(Round::Card)`, `.text_style(..)`, `.soft_shadow(..)`.
 
 Four roles of a `Palette` go with it, each `None` until it is given: `acc_ink` and `wait_ink`, for a
@@ -1345,6 +1360,11 @@ large one's, and its close button, before its body, as they are drawn), with not
 each `Button` there has a focus of its own, or the one `.track_focus(..)` gave it. A disabled one is
 skipped. None has the focus as the dialog opens unless its owner gives it, and a press leaves the focus in
 the field that has it. Enter in a text field stays the field's own.
+
+`Modal::crossed()` closes a dialog by a cross in its header, `<id>-close`, in place of Cancel: for a form that
+keeps what was typed, or one that saves as it goes. The cross is the first stop, before the fields; Escape and a
+click outside close it too, and with no action it has no footer. `Icon::Someone`, three dots, is the mark of what
+waits for someone else: `palette.away` is its ink.
 
 The body of a dialog scrolls to the stop that has the focus when it is out of sight, over `PANEL`; a scroll
 of the user's stops it. A large dialog, whose body scrolls by itself, is wrapped in a

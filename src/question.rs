@@ -57,7 +57,7 @@ use crate::ids::part;
 use crate::in_place;
 use crate::interact::{fade, tint};
 use crate::look::{Shaped as _, Surface, look};
-use crate::modal::Modal;
+use crate::modal::{Modal, dialog_side, dialog_width};
 use crate::motion::HOVER;
 use crate::reveal::{changing, growing};
 use crate::scroll_area::ScrollArea;
@@ -601,12 +601,8 @@ impl RenderOnce for Question {
             false => (None, field),
         };
         if !self.pictures.is_empty() {
-            let width = if many {
-                space::DIALOG_WIDE
-            } else {
-                space::DIALOG
-            };
-            let width = width.min(window.viewport_size().width - space::XXXL) - space::XL * 2.;
+            let width = dialog_width(many);
+            let width = width.min(window.viewport_size().width - space::XXXL) - dialog_side() * 2.;
             let shown = pictures(&id, self.pictures, under, width, &scroll, window, cx);
             modal = modal.child(shown);
         }

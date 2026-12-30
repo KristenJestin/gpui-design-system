@@ -37,7 +37,7 @@ use crate::ring::ProgressRing;
 use crate::space::SM;
 use crate::theme::{Palette, palette, radius};
 use crate::through::Through;
-use crate::tokens::{Afloat, Round, rounded};
+use crate::tokens::{Afloat, Round, hover_over, icon_side, paint, rounded};
 use crate::typography::{FontRole, Type, drawn_line, lowered};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,15 +378,19 @@ impl RenderOnce for Button {
             ButtonKind::Float => sizes.float_button,
             _ => sizes.button,
         });
+        // A dashed one is its outline.
+        let secondary = paint(&p, |paints| paints.secondary)
+            .filter(|_| self.kind == ButtonKind::Secondary && !self.dashed);
         let (fill, ink, hover_ink) = match self.kind {
             ButtonKind::Primary | ButtonKind::Round => (Some(p.acc), p.on_acc, p.on_acc),
             ButtonKind::Danger if self.outlined => (None, p.fail, p.fail),
             ButtonKind::Danger => (Some(p.fail), p.on_fail, p.on_fail),
-            ButtonKind::Secondary => (None, p.text, p.text),
+            ButtonKind::Secondary => (secondary, p.text, p.text),
             ButtonKind::Quiet | ButtonKind::Icon => (None, p.mute, p.text),
             ButtonKind::Float => (Some(p.card), p.mute, p.text),
         };
         let border = match self.kind {
+            ButtonKind::Secondary if secondary.is_some() => None,
             ButtonKind::Secondary | ButtonKind::Float => Some((p.line2, p.focus_line)),
             ButtonKind::Danger if self.outlined => Some((p.fail.opacity(0.45), p.fail)),
             _ => None,
@@ -396,7 +400,10 @@ impl RenderOnce for Button {
             ButtonKind::Primary | ButtonKind::Round => mix(p.acc, p.on_acc, 0.08),
             ButtonKind::Danger if self.outlined => p.fail_bg,
             ButtonKind::Danger => mix(p.fail, p.text, 0.15),
-            _ => p.hover,
+            _ => match secondary {
+                Some(fill) => mix(fill, p.text, 0.15),
+                None => hover_over(&p),
+            },
         };
         let mut background = match fill {
             Some(fill) => mix(fill, hover_bg, now.hover),
@@ -406,7 +413,7 @@ impl RenderOnce for Button {
         if let Some(chosen) = chosen {
             let t = choose(&state, chosen, window, cx);
             if self.ghost {
-                background = mix(background, p.hover, t);
+                background = mix(background, hover_over(&p), t);
                 ink_now = mix(ink_now, p.text, t);
             } else {
                 background = mix(background, p.acc, t);
@@ -417,6 +424,7 @@ impl RenderOnce for Button {
                 }
             }
         }
+        crate::seen::note_colour(&part("fill"), background);
         // GPUI cannot scale an element: pressing shrinks the background layer instead, or, with
         // a hard shadow, moves the button onto it.
         let pressed = (1.0 - now.scale) / (1.0 - PRESSED);
@@ -571,9 +579,8 @@ impl RenderOnce for Button {
         if let Some(glyph) = self.icon {
             let size = match self.kind {
                 _ if self.turned.is_some() => 12.,
-                ButtonKind::Icon => 15.,
-                ButtonKind::Round | ButtonKind::Float => 14.,
-                _ => 14.,
+                ButtonKind::Icon => icon_side(15.),
+                _ => icon_side(14.),
             };
             let mut drawn = icon(glyph);
             if let Some(turned) = self.turned {

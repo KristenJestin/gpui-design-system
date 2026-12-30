@@ -14,6 +14,7 @@ use crate::interact::{fade, feel, wire};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::tokens::tokens;
 use crate::typography::{FontRole, Type as _, lowered};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -76,11 +77,16 @@ fn part_of(id: &ElementId, name: &'static str) -> ElementId {
     }
 }
 
+/// The track's height and width, and how much smaller the knob is than the track.
+const HEIGHT: f32 = 18.;
+const WIDTH: f32 = 30.;
+const AROUND: f32 = 6.;
+
 /// A switch's track and knob alone, for a row that is the switch's whole hit area (an entry of a
 /// menu): the knob slides over [`PANEL`] to `on` and the colours fade along it, `hover` (0 to 1)
 /// warming the track as the pointer does a switch's own. It stands `lower` px lower than on a
-/// line of the kit's own size. The track is `<id>-track`, the knob
-/// `<id>-knob`.
+/// line of the kit's own size. The track, 18 px high unless the application says otherwise, is
+/// `<id>-track`, the knob `<id>-knob`.
 pub(crate) fn track(
     id: &ElementId,
     on: bool,
@@ -110,28 +116,31 @@ pub(crate) fn track(
     let off_track = p.card2;
     let on_track = mix(p.acc, p.on_acc, 0.08 * hover);
     let track = mix(off_track, on_track, at);
-    let knob = mix(p.faint, p.on_acc, at);
+    let knob = mix(p.faint_over(1.), p.on_acc, at);
     // The border is always there so the knob's place does not depend on the state; it
     // melts into the track as the switch turns on.
     let border = mix(mix(p.line2, p.focus_line, hover), on_track, at);
     // The knob sits inside the border: its travel and its place are what the border leaves.
     let line = f32::from(look().border);
-    let travel = 30. - 2. * line - 2. * 2. - 12.;
+    let height = tokens().height().switch.map_or(HEIGHT, f32::from);
+    let width = (WIDTH * height / HEIGHT).round();
+    let size = height - AROUND;
+    let travel = width - 2. * line - 2. * 2. - size;
     div()
         .id(part_of(id, "track"))
         .relative()
         .flex_none()
-        .mt(px(1. + lower))
-        .w(px(30.))
-        .h(px(18.))
+        .mt(px(1. - (height - HEIGHT) / 2. + lower))
+        .w(px(width))
+        .h(px(height))
         .surface(Surface::full().fill(track).line(border))
         .child(
             div()
                 .id(part_of(id, "knob"))
                 .absolute()
-                .top(px((18. - 2. * line - 12.) / 2.))
+                .top(px((height - 2. * line - size) / 2.))
                 .left(px(2. + travel * at))
-                .size(px(12.))
+                .size(px(size))
                 .corners(Radius::Full)
                 .bg(knob)
                 .test_support(),

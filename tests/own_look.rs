@@ -349,6 +349,8 @@ fn the_readme_documents_what_is_given_by_name() {
         "Durations",
         "Curve::Bezier",
         "Heights {",
+        "Paints {",
+        "Dialogs {",
         "acc_ink",
     ] {
         assert!(readme.contains(word), "the README says {word}");

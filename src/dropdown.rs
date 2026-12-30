@@ -27,7 +27,7 @@ use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL, RISE};
 use crate::reveal::changed;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round, tokens};
+use crate::tokens::{Afloat, Round, hover_over, icon_side, paint, tokens};
 use crate::typography::{FontRole, Type, room};
 
 /// The height of a picker's button, on the look's grid: the list opens this far below its top.
@@ -181,7 +181,11 @@ impl RenderOnce for Dropdown {
                 div()
                     .flex_none()
                     .opacity(said)
-                    .child(icon(glyph).size(px(14. * glyph.scale())).text_color(ink))
+                    .child(
+                        icon(glyph)
+                            .size(px(icon_side(14.) * glyph.scale()))
+                            .text_color(ink),
+                    )
                     .into_any_element()
             })
             .into_iter()
@@ -220,9 +224,10 @@ impl RenderOnce for Dropdown {
                     .unfolds(window, self.open, move |window, cx| toggle(window, cx))
             });
         let (open, ink) = (self.open, if self.strong { p.text } else { p.mute });
+        let over = hover_over(&p);
         let button = hoverable(button, move |d, t| {
             let t = if open { 1.0 } else { t };
-            d.surface(Surface::new(Round::Control.or(px(7.))).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Control.or(px(7.))).fill(over.opacity(t)))
                 .text_color(mix(ink, p.text, t))
                 .children(content)
         });
@@ -672,10 +677,11 @@ impl RenderOnce for MenuItem {
             window,
             cx,
         );
+        let words = paint(&p, |paints| paints.entry);
         let (ink, hover_ink, hover_bg) = match (active || self.disabled.is_some(), self.danger) {
             (false, _) => (p.faint, p.faint, p.hover.opacity(0.)),
             (true, true) => (p.fail, p.fail, p.fail_bg),
-            (true, false) => (p.mute, p.text, p.hover),
+            (true, false) => (words.unwrap_or(p.mute), p.text, hover_over(&p)),
         };
         let (ink, hover_ink, hover_bg) = if self.disabled.is_some() || enabled < 1.0 {
             (
@@ -688,6 +694,16 @@ impl RenderOnce for MenuItem {
         };
         let selected = self.selected;
         let faint = p.faint_over(if selected { 1. } else { 0. });
+        // The icon is a step quieter than the words.
+        let sign = match words {
+            Some(_) if self.danger => mix(p.faint, p.fail, enabled),
+            Some(_) if active => mix(p.faint, p.mute, enabled),
+            _ => faint,
+        };
+        crate::seen::note_colour(
+            &ElementId::Name(format!("{}-ink", id_text(&self.id)).into()),
+            ink,
+        );
         let marked = fade(
             ElementId::NamedChild(Arc::new(self.id.clone()), "marked".into()),
             self.marked && active,
@@ -714,8 +730,8 @@ impl RenderOnce for MenuItem {
             (None, false) => None,
             (leading, _) => Some(
                 div()
-                    .w(px(14.))
-                    .h(px(14.))
+                    .w(px(icon_side(14.)))
+                    .h(px(icon_side(14.)))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -724,10 +740,12 @@ impl RenderOnce for MenuItem {
                         let ink = match self.tint {
                             Some(tint) if enabled < 1.0 => mix(p.faint, tint, enabled),
                             Some(tint) => tint,
-                            None => faint,
+                            None => sign,
                         };
                         crate::seen::note_colour(&leading_id, ink);
-                        icon(glyph).size(px(14. * glyph.scale())).text_color(ink)
+                        icon(glyph)
+                            .size(px(icon_side(14.) * glyph.scale()))
+                            .text_color(ink)
                     }))
                     .into_any_element(),
             ),
@@ -795,7 +813,7 @@ impl RenderOnce for MenuItem {
             .chain(self.trailing)
             .collect();
         let item = div()
-            .id(self.id)
+            .id(self.id.clone())
             .named(role, named)
             .aria_selected(self.selected || self.marked)
             .when_some(on, |d, on| d.toggled(on))
@@ -813,9 +831,11 @@ impl RenderOnce for MenuItem {
                     .clicked(window, move |_, window, cx| f(window, cx))
             })
             .when(!active, |d| d.idle(true));
+        let fill_id = ElementId::Name(format!("{}-fill", id_text(&self.id)).into());
         hoverable(item, move |d, t| {
             let t = if selected { 1.0 } else { t.max(marked) };
             let fill = if selected { p.sel } else { hover_bg.opacity(t) };
+            crate::seen::note_colour(&fill_id, fill);
             d.text_color(mix(ink, hover_ink, t))
                 .surface(Surface::new(Round::Control.or(px(6.))).fill(fill))
                 .children(content)

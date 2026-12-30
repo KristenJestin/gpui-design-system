@@ -2,7 +2,7 @@
 //! pointer to be seen, so the page can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--own] [--menu] [--popover] [--light]
+//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--own] [--menu] [--popover] [--dialog] [--light]
 //! ```
 //!
 //! The theme is chosen as an application's is: the desktop's when the kit has a source for this
@@ -12,7 +12,8 @@
 //! 4 px grid, the controls' words and the titles in the mono face, every text on a pixel grid. `--menu` puts the caret in the chip picker's
 //! field, which opens its menu. `--popover` opens the popover under its button.
 //! `--own` draws the kit in an application's own look: its colours, radii, texts, steps, shadows and
-//! curves (`own_look`). `--light` draws the light palette.
+//! curves, and what its controls take (`own_look`). `--dialog` opens a dialog closed by a cross.
+//! `--light` draws the light palette.
 
 mod own_look;
 mod short_list;
@@ -30,13 +31,13 @@ use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
     FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, Menu, MenuItem, NumberField, Piece, PointedList,
+    MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, NumberField, Piece, PointedList,
     PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
     Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
     SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
-    Swatches, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode, TreeRow,
-    TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
-    section_label, selectable, text_input, tree_children, typography,
+    Swatches, Switch, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode,
+    TreeRow, TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette,
+    presence, section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -52,6 +53,7 @@ fn main() {
     let mut drawer = false;
     let mut menu = false;
     let mut popover = false;
+    let mut dialog = false;
     let mut light = false;
     let mut look = Look::default();
     let mut typeset = Typeset::default();
@@ -64,6 +66,7 @@ fn main() {
             "--drawer" => drawer = true,
             "--menu" => menu = true,
             "--popover" => popover = true,
+            "--dialog" => dialog = true,
             "--light" => light = true,
             "--pixel" => (look, typeset) = pixel(),
             "--own" => (look, tokens, own) = (own_look::look(), own_look::tokens(), true),
@@ -92,7 +95,7 @@ fn main() {
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
             shot::prepare(window, cx);
-            cx.new(|cx| Gallery::new(drawer, menu, popover, window, cx))
+            cx.new(|cx| Gallery::new(drawer, menu, popover, dialog, window, cx))
         })
         .detach_and_log_err(cx);
     });
@@ -155,6 +158,8 @@ struct Member {
 }
 
 struct Gallery {
+    /// Whether the dialog closed by a cross is open.
+    dialog: bool,
     short_list: Entity<short_list::ShortList>,
     /// The albums a list adds to, the one chosen, and the row being renamed.
     albums: Vec<SharedString>,
@@ -378,6 +383,7 @@ impl Gallery {
         drawer_open: bool,
         menu: bool,
         popover_open: bool,
+        dialog: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -647,6 +653,7 @@ impl Gallery {
             }),
             landscape_late: false,
             draft,
+            dialog,
         }
     }
 }
@@ -709,6 +716,40 @@ fn entry(id: usize) -> String {
 }
 
 impl Gallery {
+    /// A dialog closed by a cross, which has no Cancel.
+    fn crossed(&self, cx: &mut Context<Self>) -> Modal {
+        let p = palette(cx);
+        let waits = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_in(FontRole::Ui, 13.)
+            .text_color(p.away)
+            .child(icon(Icon::Someone).size(px(16.)).text_color(p.away))
+            .child("Waiting for the printer's answer");
+        let papers = ["Matt", "Glossy"].map(|paper| SelectOption::new(paper, paper));
+        let this = cx.entity().downgrade();
+        Modal::new("g-print", "Print the album")
+            .crossed()
+            .open(self.dialog)
+            .child(waits)
+            .child(Field::new(
+                "g-print-paper",
+                "Paper",
+                Select::new("g-print-papers", papers, 0),
+            ))
+            .child(Switch::new("g-print-frame", true, "With a white frame"))
+            .action(Button::secondary("g-print-try", "Print one page"))
+            .action(Button::primary("g-print-all", "Print it all"))
+            .on_close(move |_, cx| {
+                this.update(cx, |this, cx| {
+                    this.dialog = false;
+                    cx.notify();
+                })
+                .ok();
+            })
+    }
+
     /// A list with pictures: the landscape pointed at is shown until the list closes without a
     /// choice. The third one's picture comes a moment after the list first says anything.
     fn landscapes(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1403,6 +1444,8 @@ impl Render for Gallery {
                 div().w(px(340.)).flex().flex_wrap().gap(px(10.)).children(
                     Icon::ALL
                         .iter()
+                        // Drawn once: it has the shape of More.
+                        .filter(|&&glyph| glyph != Icon::Someone)
                         .map(|&glyph| icon(glyph).size(px(16.)).text_color(p.mute)),
                 ),
             )
@@ -2307,5 +2350,6 @@ impl Render for Gallery {
                     .child(tabs_and_lists),
             )
             .child(self.drawer.clone())
+            .child(self.crossed(cx))
     }
 }

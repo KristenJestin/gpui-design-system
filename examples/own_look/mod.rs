@@ -1,15 +1,16 @@
 //! An application's own look, whole and invented: its colours in both shades, its radii, the scale of its texts,
-//! its steps, its shadows, its motion, its heights and its focus ring. The gallery draws it with
+//! its steps, its shadows, its motion, its heights, its focus ring and what its controls take. The gallery draws it with
 //! `--own`, and `tests/own_look.rs` holds it.
 
 use std::time::Duration;
 
 use gpui_design_system::color::{hex, mix, over};
+use gpui_design_system::look::Role;
 use gpui_design_system::motion::Curve;
 use gpui_design_system::theme::Shade;
 use gpui_design_system::{
-    Afloat, Durations, Heights, Look, Palette, Radii, Sizes, SoftShadow, TextStep, TextStyle,
-    Tokens,
+    Afloat, Dialogs, Durations, Heights, Look, Paints, Palette, Radii, Sizes, SoftShadow, TextStep,
+    TextStyle, Tokens,
 };
 use gpui_kit::{px, rgba};
 
@@ -136,6 +137,23 @@ pub fn tokens() -> Tokens {
             row: Some(px(38.)),
             setting: Some(px(60.)),
             header: Some(px(72.)),
+            switch: Some(px(24.)),
         })
         .ring(px(3.))
+        .icon(px(20.))
+        .paints(Paints {
+            secondary: Some(Role::Card2),
+            hover_over: Some(Role::Sel),
+            field_over: Some(Role::Card2),
+            segment: Some(Role::Sel),
+            entry: Some(Role::Text),
+            card_line: Some(Role::Line2),
+            dialog: Some(Role::Bg),
+        })
+        .dialogs(Dialogs {
+            title: Some(TextStep::Title),
+            side: Some(px(36.)),
+            width: Some(px(600.)),
+            foot_line: true,
+        })
 }
