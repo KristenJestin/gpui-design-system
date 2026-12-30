@@ -17,9 +17,9 @@ use std::time::Duration;
 use gpui_kit::accesskit::Live as Region;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, Context, ElementId, FocusHandle, FontWeight, Global, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement,
-    Styled, Task, TestSupportExt, WeakEntity, Window, anchored, deferred, div, point, px,
+    App, Context, ElementId, FocusHandle, Global, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Render, Role, SharedString, StatefulInteractiveElement, Styled, Task, TestSupportExt,
+    WeakEntity, Window, anchored, deferred, div, point, px,
 };
 
 use crate::a11y::{OVER_DIALOGS, Says as _};
@@ -36,6 +36,7 @@ use crate::motion::{Motion, PANEL};
 use crate::reveal::changing;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::{Afloat, Round};
 use crate::typography::{FontRole, Type, lowered};
 
 /// How long a success stays.
@@ -524,7 +525,7 @@ impl ToastStack {
                         div()
                             .id(ElementId::Name(format!("toast-{number}-title").into()))
                             .text_lines(FontRole::Ui, 13., 19.5)
-                            .font_weight(FontWeight::MEDIUM)
+                            .medium()
                             .child(title)
                             .test_support()
                             .into_any_element()
@@ -563,10 +564,10 @@ impl ToastStack {
                     })
                 });
                 div()
-                    .mt(space::SM)
+                    .mt(space::step(space::SM))
                     .flex()
                     .flex_wrap()
-                    .gap(space::SM)
+                    .gap(space::step(space::SM))
                     .children(buttons)
             }));
         let dismiss_id = ElementId::Name(format!("toast-{number}-dismiss").into());
@@ -596,13 +597,13 @@ impl ToastStack {
             );
         let dismiss = hoverable(dismiss, move |d, t| {
             let ink = mix(p.mute, p.text, t);
-            d.surface(Surface::new(px(7.)).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Control.or(px(7.))).fill(p.hover.opacity(t)))
                 .child(icon(Icon::Close).size(px(12.)).text_color(ink))
                 .children(ring.map(|(ring, ink)| {
                     div()
                         .absolute()
                         .inset_0()
-                        .surface(Surface::new(px(7.)).line(ink.opacity(ring)))
+                        .surface(Surface::new(Round::Control.or(px(7.))).ring(ink.opacity(ring)))
                 }))
         })
         .track_focus(dismiss_focus);
@@ -639,20 +640,11 @@ impl ToastStack {
             .pl(px(14.))
             .pr(px(10.))
             .surface(
-                Surface::new(px(12.))
+                Surface::new(Round::Card.or(px(12.)))
                     .fill(mix(p.card, p.card2, 0.6))
                     .line(if failed { p.fail_line } else { p.line2 }),
             )
-            .drop_shadow(
-                vec![BoxShadow {
-                    color: p.shadow.opacity(0.55),
-                    offset: point(px(0.), px(14.)),
-                    blur_radius: px(36.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-                &p,
-            )
+            .afloat(Afloat::Toast, 1., &p)
             .ui_text()
             .text_color(p.text)
             .on_hover(
@@ -677,7 +669,9 @@ impl ToastStack {
                         .child(mark)
                         .child(text);
                     hoverable(body, move |d, t| {
-                        d.surface(Surface::new(px(8.)).fill(p.hover.opacity(t * 0.5)))
+                        d.surface(
+                            Surface::new(Round::Control.or(px(8.))).fill(p.hover.opacity(t * 0.5)),
+                        )
                     })
                     .into_any_element()
                 }

@@ -34,11 +34,12 @@ use crate::cut::tipped_when_cut;
 use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::hoverable;
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::reveal::presence;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, room};
 use crate::unfolding::chevron;
 
@@ -149,10 +150,10 @@ impl RenderOnce for QuoteChip {
             .aria_expanded(open)
             .w_full()
             .h(height)
-            .pl(space::SM)
+            .pl(space::step(space::SM))
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .text_in(FontRole::Ui, 12.5);
         if let Some(on_toggle) = self.on_toggle {
             line = line
@@ -162,11 +163,11 @@ impl RenderOnce for QuoteChip {
         let note = line_id.clone();
         let line = hoverable(line, move |d, t| {
             seen::note(&note, t);
-            d.surface(Surface::new(px(7.)).fill(mix(p.field, p.card, t)).line(mix(
-                p.line2,
-                p.focus_line,
-                t,
-            )))
+            d.surface(
+                Surface::new(Round::Control.or(px(7.)))
+                    .fill(mix(p.field, p.card, t))
+                    .line(mix(p.line2, p.focus_line, t)),
+            )
             .text_color(mix(p.mute, p.text, t))
             .child(icon(Icon::Quote).size(px(12.)).text_color(p.faint))
             .child(words)
@@ -190,7 +191,10 @@ impl RenderOnce for QuoteChip {
             .child(presence(
                 part(&self.id, "slot"),
                 open,
-                div().w_full().pt(space::XS).children(self.slot),
+                div()
+                    .w_full()
+                    .pt(space::step(space::XS))
+                    .children(self.slot),
             ))
             .test_support()
     }
@@ -256,8 +260,8 @@ impl RenderOnce for QuoteBlock {
             .w_full()
             .min_w_0()
             .flex()
-            .gap(space::SM)
-            .p(space::XS);
+            .gap(space::step(space::SM))
+            .p(space::step(space::XS));
         if let Some(on_click) = self.on_click {
             block = block
                 .cursor_pointer()
@@ -267,13 +271,13 @@ impl RenderOnce for QuoteBlock {
         hoverable(block, move |d, t| {
             let t = if clickable { t } else { 0.0 };
             seen::note(&note, t);
-            d.surface(Surface::new(px(4.)).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Small.or(px(4.))).fill(p.hover.opacity(t)))
                 .text_color(mix(p.mute, p.text, t * 0.5))
                 .child(
                     div()
                         .flex_none()
                         .w(px(BAR))
-                        .corners(px(BAR))
+                        .corners(Radius::Px(px(BAR)))
                         .bg(mix(p.line2, p.acc, t)),
                 )
                 .child(text)

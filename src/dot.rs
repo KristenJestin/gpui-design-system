@@ -92,7 +92,7 @@ pub(crate) fn dot(
     let state = window.use_keyed_state(
         ElementId::NamedChild(Arc::new(id.clone()), "dot-shown".into()),
         cx,
-        move |_, _| Shown::new(Motion::settled(if kind.is_some() { 1.0 } else { 0.0 })),
+        move |_, _| Shown::new(Motion::settled(if kind.is_some() { 1.0 } else { 0.0 }).small()),
     );
     let at = drive(&state, kind.is_some(), window, cx);
     let face = face.filter(|_| kind.is_some() || at.running || at.t > 0.0)?;
@@ -111,7 +111,7 @@ pub(crate) fn dot(
             .flex()
             .items_center()
             .justify_center()
-            .opacity(at.t)
+            .opacity(at.t.clamp(0., 1.))
             .child(mark(fill, ring, size).id(dot).test_support())
             .into_any_element(),
     )

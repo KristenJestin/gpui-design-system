@@ -19,19 +19,20 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, div, px,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt,
+    Window, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
-use crate::interact::{focus_ring, selectable};
+use crate::interact::{focus_ring, grow, selectable};
 use crate::look::{Corners, Radius, Shaped as _, Surface, look};
-use crate::motion::Motion;
+use crate::motion::{Motion, PANEL};
 use crate::reveal::{Around, Shown, changing, drive, shown_frame};
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, lowered};
 
 /// The room between the label and its field.
@@ -249,19 +250,20 @@ impl RenderOnce for ChoiceRow {
         let own_border = look.border == px(1.) && !matches!(look.corners, Corners::Notch { .. });
         let mark_shape = match shape {
             Shape::Round => Surface::full(),
-            Shape::Square => Surface::new(px(4.)),
+            Shape::Square => Surface::new(Round::Small.or(px(4.))),
         };
+        let grown = grow(glyph_id.clone(), self.chosen, PANEL, window, cx);
         selectable(row, self.chosen, move |d, hover, on| {
             let glyph = div().id(glyph_id);
             let glyph = match shape {
                 Shape::Round => glyph
-                    .size(px(6. * on))
+                    .size(px(6. * grown))
                     .corners(Radius::Full)
                     .bg(p.on_acc)
                     .test_support(),
                 Shape::Square => glyph
-                    .size(px(10. * on))
-                    .child(icon(Icon::Check).size(px(10. * on)).text_color(p.on_acc))
+                    .size(px(10. * grown))
+                    .child(icon(Icon::Check).size(px(10. * grown)).text_color(p.on_acc))
                     .test_support(),
             };
             let mark = div()
@@ -283,7 +285,7 @@ impl RenderOnce for ChoiceRow {
                 .child(glyph)
                 .test_support();
             d.surface(
-                Surface::new(px(8.))
+                Surface::new(Round::Control.or(px(8.)))
                     .fill(mix(p.hover.opacity(hover), p.bg, on))
                     .line(mix(p.line2.opacity(on), ring.1, ring.0)),
             )
@@ -300,7 +302,7 @@ trait RowStyle: Styled + Sized {
         if faint {
             self.text_color(faint_ink)
         } else {
-            self.text_color(ink).font_weight(FontWeight::MEDIUM)
+            self.text_color(ink).medium()
         }
     }
 }

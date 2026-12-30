@@ -29,6 +29,7 @@ use crate::look::{Shaped as _, Surface, look};
 use crate::motion::HOVER;
 use crate::reveal::changed;
 use crate::theme::{palette, radius};
+use crate::tokens::{Round, label_weight};
 use crate::typography::{FontRole, Type as _, control_font, drawn, tabular};
 
 type OnChange = Rc<dyn Fn(i64, &mut Window, &mut App) + 'static>;
@@ -183,7 +184,7 @@ pub(crate) fn step_button(
         // The light under the pointer leaves with it, as the button goes off.
         let lit = hover.max(pressed) * (1.0 - gone);
         crate::seen::note(&hover_id, lit);
-        d.surface(Surface::new(px(6.)).fill(face.fill.opacity(lit)))
+        d.surface(Surface::new(Round::Small.or(px(6.))).fill(face.fill.opacity(lit)))
             .child(
                 icon(glyph)
                     .size(px(13.))
@@ -203,7 +204,7 @@ impl RenderOnce for Stepper {
         let room = widest(
             ends.into_iter().chain([text.clone()]),
             TEXT,
-            FontWeight::MEDIUM,
+            label_weight(),
             window,
         ) + 2. * BESIDE;
         let on_change = self.on_change;
@@ -279,14 +280,14 @@ impl RenderOnce for Stepper {
             .h(look.sizes.field)
             .px(px(INSET))
             .surface(
-                Surface::new(radius::BUTTON)
+                Surface::new(Round::Control.or(radius::BUTTON))
                     .fill(p.field)
                     .line(p.field_line),
             )
             .text_color(p.text)
             .control_text()
             .text_in(FontRole::Control, TEXT)
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .on_key_down(move |event, window, cx| {
                 if event.keystroke.modifiers.modified() {
                     return;
@@ -317,10 +318,10 @@ impl RenderOnce for Stepper {
         }
         if ring > 0.0 {
             control = control.child(
-                div()
-                    .absolute()
-                    .inset(px(-FOCUS_GAP))
-                    .surface(Surface::new(radius::BUTTON + px(FOCUS_GAP)).line(ink.opacity(ring))),
+                div().absolute().inset(px(-FOCUS_GAP)).surface(
+                    Surface::new(Round::Control.or(radius::BUTTON).grown(FOCUS_GAP))
+                        .ring(ink.opacity(ring)),
+                ),
             );
         }
         control

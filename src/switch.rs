@@ -4,9 +4,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    div, px,
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -95,7 +94,7 @@ pub(crate) fn track(
     let slide = window.use_keyed_state(
         ElementId::NamedChild(Arc::new(id.clone()), "slide".into()),
         cx,
-        |_, _| Motion::settled(if on { 1.0 } else { 0.0 }),
+        |_, _| Motion::settled(if on { 1.0 } else { 0.0 }).small(),
     );
     let t = cx.background_executor().now();
     let target = if on { 1.0 } else { 0.0 };
@@ -157,7 +156,7 @@ impl RenderOnce for Switch {
                     .id(part("label"))
                     .says_again(self.label.clone())
                     .text_lines(FontRole::Ui, 13., 20.)
-                    .font_weight(FontWeight::MEDIUM)
+                    .medium()
                     .text_color(p.text)
                     .child(self.label.clone())
                     .test_support()

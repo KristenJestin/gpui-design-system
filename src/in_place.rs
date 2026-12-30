@@ -18,6 +18,7 @@ use crate::field::follow_theme;
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
 use crate::theme::{palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 /// A field holding `value`, the part `selected` of it selected.
@@ -68,7 +69,7 @@ pub(crate) fn name_field(
         .flex()
         .items_center()
         .surface(
-            Surface::new(radius::BUTTON)
+            Surface::new(Round::Control.or(radius::BUTTON))
                 .fill(p.field)
                 .line(mix(p.focus_line, p.fail, red)),
         )
@@ -122,7 +123,11 @@ pub(crate) fn said_under(
         .named(Role::Alert, why.clone())
         .px(px(8.))
         .py(px(4.))
-        .surface(Surface::new(px(6.)).fill(p.card2).line(p.fail))
+        .surface(
+            Surface::new(Round::Small.or(px(6.)))
+                .fill(p.card2)
+                .line(p.fail),
+        )
         .text_color(p.fail)
         .ui_text()
         .text_in(FontRole::Ui, 12.)

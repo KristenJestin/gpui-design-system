@@ -62,6 +62,7 @@ use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
 use crate::through::Through;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, room};
 
 type OnChoose = Rc<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
@@ -220,12 +221,12 @@ impl GroupHeading {
             .id(id.clone())
             // A row under it takes neither its hover nor its click.
             .block_mouse_except_scroll()
-            .px(space::SM)
+            .px(space::step(space::SM))
             .bg(surface)
             .text_color(p.text)
             .flex()
             .items_center()
-            .gap(space::SM)
+            .gap(space::step(space::SM))
             .child(name)
             .child(
                 div()
@@ -992,7 +993,9 @@ impl RenderOnce for KeyList {
                     .id(id)
                     .absolute()
                     .inset_0()
-                    .surface(Surface::new(radius::LIST_ROW).line(ink.opacity(alpha)))
+                    .surface(
+                        Surface::new(Round::Control.or(radius::LIST_ROW)).ring(ink.opacity(alpha)),
+                    )
                     .test_support()
             })
         };
@@ -1132,7 +1135,11 @@ impl RenderOnce for KeyList {
                     .h(tall)
                     .overflow_hidden()
                     .opacity(band.shown)
-                    .surface(Surface::new(radius::CARD).fill(p.card).line(p.line))
+                    .surface(
+                        Surface::new(Round::Card.or(radius::CARD))
+                            .fill(p.card)
+                            .line(p.line),
+                    )
                     .children(heading)
                     .test_support();
                 // At the middle of its tile, wherever that is on its way.

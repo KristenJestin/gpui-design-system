@@ -19,6 +19,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::motion::{Motion, PANEL, epoch, until_tick};
 use crate::reveal::PULSE;
 use crate::theme::palette;
+use crate::tokens::Round;
 
 /// Every third tick, ten draws a second: a pulse of nearly two seconds is smooth with no more, and
 /// a forge that hangs keeps the skeleton drawn for as long as it hangs.
@@ -140,7 +141,7 @@ impl Render for Pulse {
         div()
             .w_full()
             .h(self.height)
-            .surface(Surface::new(px(4.)).fill(p.line2.opacity(opacity)))
+            .surface(Surface::new(Round::Small.or(px(4.))).fill(p.line2.opacity(opacity)))
     }
 }
 

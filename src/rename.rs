@@ -30,6 +30,7 @@ use crate::interact::fade;
 use crate::look::{Shaped as _, Surface};
 use crate::motion::HOVER;
 use crate::theme::palette;
+use crate::tokens::Round;
 
 type OnEdit = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 type OnKeep = Rc<dyn Fn(SharedString, &mut Window, &mut App) -> Result<(), SharedString> + 'static>;
@@ -239,7 +240,7 @@ pub(crate) fn renaming(
             .right(px(-4.))
             .opacity(shown)
             .surface(
-                Surface::new(px(4.))
+                Surface::new(Round::Small.or(px(4.)))
                     .fill(p.field)
                     .line(mix(p.focus_line, p.fail, failed)),
             )

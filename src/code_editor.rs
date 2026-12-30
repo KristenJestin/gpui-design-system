@@ -61,6 +61,7 @@ use crate::select::Tone;
 use crate::space;
 use crate::syntax::Ink;
 use crate::theme::{Colours as Theme, Palette, palette, radius};
+use crate::tokens::Round;
 use crate::typography::Type as _;
 
 /// The size of the text.
@@ -98,7 +99,7 @@ impl LineMark {
     /// strongest fill would hide: that tone is the selection's wash with the accent's sign.
     fn colours(&self, p: &Palette) -> (Hsla, Hsla) {
         match self.tone {
-            Tone::Strong => (p.sel, p.acc),
+            Tone::Strong => (p.sel, p.acc_ink()),
             tone => (tone.fill(p), tone.ink(p)),
         }
     }
@@ -817,7 +818,7 @@ impl Render for CodeEditor {
             .relative()
             .size_full()
             .min_h_0()
-            .p(space::XS)
+            .p(space::step(space::XS))
             .mono(SIZE)
             .text_color(p.text)
             .on_action(cx.listener(|code, _: &Escape, window, cx| {
@@ -832,11 +833,11 @@ impl Render for CodeEditor {
             let on = hover.max(lit);
             seen::note(&ring_id, on);
             frame
-                .surface(Surface::new(radius::FIELD).fill(p.card).line(mix(
-                    p.line,
-                    p.focus_line,
-                    on,
-                )))
+                .surface(
+                    Surface::new(Round::Control.or(radius::FIELD))
+                        .fill(p.card)
+                        .line(mix(p.line, p.focus_line, on)),
+                )
                 .child(text)
                 .child(out)
         })

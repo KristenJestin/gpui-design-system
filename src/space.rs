@@ -15,6 +15,12 @@ pub const XL: Pixels = px(24.);
 pub const XXL: Pixels = px(32.);
 pub const XXXL: Pixels = px(48.);
 
+/// `step`, one of the steps above, as it is drawn: the nearest of the steps the application gives
+/// ([`Tokens::steps`](crate::Tokens::steps)), itself when it gives none.
+pub fn step(step: Pixels) -> Pixels {
+    crate::tokens::step(step)
+}
+
 /// The widest a page's column gets.
 pub const COLUMN: Pixels = px(880.);
 /// The widest a field that holds a few words gets (a name, a number): a long text keeps the

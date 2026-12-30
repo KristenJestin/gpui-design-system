@@ -2,7 +2,7 @@
 //! pointer to be seen, so the page can be captured in a headless compositor.
 //!
 //! ```text
-//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--menu] [--popover] [--light]
+//! cargo run -p gpui-design-system --example gallery [-- --os-release <path>] [--drawer] [--pixel] [--own] [--menu] [--popover] [--light]
 //! ```
 //!
 //! The theme is chosen as an application's is: the desktop's when the kit has a source for this
@@ -11,8 +11,10 @@
 //! `--pixel` draws the kit in a pixel look: notched corners, a 2 px border, a hard shadow, a
 //! 4 px grid, the controls' words and the titles in the mono face, every text on a pixel grid. `--menu` puts the caret in the chip picker's
 //! field, which opens its menu. `--popover` opens the popover under its button.
-//! `--light` draws the kit's own light palette.
+//! `--own` draws the kit in an application's own look: its colours, radii, texts, steps, shadows and
+//! curves (`own_look`). `--light` draws the light palette.
 
+mod own_look;
 mod short_list;
 mod shot;
 
@@ -32,8 +34,8 @@ use gpui_design_system::{
     PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
     Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
     SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
-    Swatches, Tabs, Tag, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, TreeTile,
-    Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
+    Swatches, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode, TreeRow,
+    TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence,
     section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
@@ -53,6 +55,8 @@ fn main() {
     let mut light = false;
     let mut look = Look::default();
     let mut typeset = Typeset::default();
+    let mut tokens = Tokens::default();
+    let mut own = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -62,11 +66,16 @@ fn main() {
             "--popover" => popover = true,
             "--light" => light = true,
             "--pixel" => (look, typeset) = pixel(),
+            "--own" => (look, tokens, own) = (own_look::look(), own_look::tokens(), true),
             other => panic!("unknown argument {other}"),
         }
     }
     gpui_kit::application().with_assets(Icons).run(move |cx| {
-        gpui_design_system::init_with_typeset(identity(os_release), look, typeset, cx);
+        let mut identity = identity(os_release);
+        if own {
+            identity = identity.themes([Theme::new("own", "Own", own_look::palette)]);
+        }
+        gpui_design_system::init_with_tokens(identity, look, typeset, tokens, cx);
         if light {
             gpui_design_system::appearance::appear(
                 gpui_design_system::Appearance {

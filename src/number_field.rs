@@ -36,6 +36,7 @@ use crate::interact::{fade, hoverable, pressable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, TOOLTIP};
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 /// How long a button is held before it repeats, and how often it then does.
@@ -418,7 +419,7 @@ fn button(
     }
     pressable(button, move |d, hover, pressed| {
         let lit = if inert { 0.0 } else { hover.max(pressed) };
-        d.surface(Surface::new(px(6.)).fill(p.hover.opacity(lit)))
+        d.surface(Surface::new(Round::Small.or(px(6.))).fill(p.hover.opacity(lit)))
             .child(
                 icon(glyph)
                     .size(px(13.))
@@ -642,7 +643,7 @@ impl RenderOnce for NumberField {
             let on = if disabled { 0.0 } else { hover.max(ring) };
             crate::seen::note(&ring_id, on);
             d.surface(
-                Surface::new(px(8.))
+                Surface::new(Round::Control.or(px(8.)))
                     .fill(p.field)
                     .line(mix(p.field_line, p.focus_line, on)),
             )

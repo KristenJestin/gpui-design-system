@@ -287,10 +287,32 @@ pub fn fade(
     window: &mut Window,
     cx: &mut App,
 ) -> f32 {
-    let key = ElementId::NamedChild(Arc::new(id.into()), "fade".into());
-    let state = window.use_keyed_state(key, cx, move |_, _| {
-        Motion::settled(if on { 1.0 } else { 0.0 })
-    });
+    fade_from(Motion::settled, id.into(), on, duration, window, cx)
+}
+
+/// [`fade`] for how large a small thing is drawn (a tick, a dot), along the curve of small things:
+/// it may be a little over 1 on the way, never under 0.
+pub(crate) fn grow(
+    id: impl Into<ElementId>,
+    on: bool,
+    duration: std::time::Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let small = |value| Motion::settled(value).small();
+    fade_from(small, id.into(), on, duration, window, cx).max(0.)
+}
+
+fn fade_from(
+    at: impl Fn(f32) -> Motion + 'static,
+    id: ElementId,
+    on: bool,
+    duration: std::time::Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let key = ElementId::NamedChild(Arc::new(id), "fade".into());
+    let state = window.use_keyed_state(key, cx, move |_, _| at(if on { 1.0 } else { 0.0 }));
     let now = cx.background_executor().now();
     let reduce = cx.reduce_motion();
     let target = if on { 1.0 } else { 0.0 };
@@ -308,8 +330,8 @@ pub fn fade(
 
 /// How far the focus ring of the element `id`, which `focus` is on, is in (0 to 1), moving over
 /// [`HOVER`], and its colour. It says where the keyboard is: a focus the pointer gave shows none.
-/// Its colour is the ink's, the one that reads on a card whatever the theme: the palette's
-/// `focus_ring` is the glow around a field, a step from the card. A test reads both in `seen`
+/// Its colour is the palette's `focus`, or the ink's, the one that reads on a card whatever the
+/// theme: `focus_ring` is the glow around a field, a step from the card. A test reads both in `seen`
 /// under `<id>-focus-ring`.
 pub(crate) fn focus_ring(
     id: &ElementId,
@@ -320,7 +342,7 @@ pub(crate) fn focus_ring(
     let on = focus.is_focused(window) && window.last_input_was_keyboard();
     let id = part(id, "focus-ring");
     let ring = fade(id.clone(), on, HOVER, window, cx);
-    let ink = palette(cx).text;
+    let ink = palette(cx).ring_ink();
     crate::seen::note(&id, ring);
     crate::seen::note_colour(&id, ink);
     (ring, ink)

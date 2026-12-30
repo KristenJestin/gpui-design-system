@@ -18,9 +18,8 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    div, px,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -34,6 +33,7 @@ use crate::reveal::{Shown, changed, drive};
 use crate::select::{Select, SelectOption};
 use crate::space;
 use crate::theme::{Palette, palette};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, room, widened};
 
 /// The width of the model's select on a line of a card.
@@ -298,7 +298,7 @@ fn beside(
         .opacity(t)
         .child(
             div()
-                .pl(space::SM)
+                .pl(space::step(space::SM))
                 .w(px(width + f32::from(space::SM)))
                 .child(content),
         )
@@ -452,9 +452,9 @@ impl RenderOnce for ModelChoice {
         let mark = div()
             .id(ElementId::Name(part(&id, "picked-mark")))
             .says("picked")
-            .px(space::SM)
-            .py(space::XS)
-            .surface(Surface::new(px(6.)).fill(p.card2))
+            .px(space::step(space::SM))
+            .py(space::step(space::XS))
+            .surface(Surface::new(Round::Small.or(px(6.))).fill(p.card2))
             .text_in(FontRole::Ui, 11.5)
             .text_color(p.mute)
             .child("picked")
@@ -490,7 +490,7 @@ impl RenderOnce for ModelChoice {
             div()
                 .id(ElementId::Name(part(&id, "cost")))
                 .says(cost.clone())
-                .pt(space::SM)
+                .pt(space::step(space::SM))
                 .text_in(FontRole::Ui, 12.)
                 .text_color(p.faint)
                 .child(cost)
@@ -520,7 +520,7 @@ impl RenderOnce for ModelChoice {
                         .id(ElementId::Name(part(&id, "label")))
                         .says(self.label.clone())
                         .text_in(FontRole::Ui, 13.)
-                        .font_weight(FontWeight::MEDIUM)
+                        .medium()
                         .text_color(p.text)
                         .child(self.label.clone())
                         .test_support(),
@@ -542,7 +542,7 @@ impl RenderOnce for ModelChoice {
                     div()
                         .flex()
                         .items_center()
-                        .gap(space::MD)
+                        .gap(space::step(space::MD))
                         .child(words)
                         .child(row),
                 )
@@ -672,7 +672,7 @@ fn section(id: SharedString, title: &str, p: &Palette) -> AnyElement {
         .pb(px(4.))
         .px(px(10.))
         .text_in(FontRole::Ui, 11.5)
-        .font_weight(FontWeight::MEDIUM)
+        .medium()
         .text_color(p.faint)
         .child(title.to_owned())
         .test_support()
@@ -706,7 +706,7 @@ fn entry(
         .flex()
         .items_center()
         .text_in(FontRole::Ui, 13.)
-        .font_weight(FontWeight::MEDIUM)
+        .medium()
         .text_color(p.text)
         .cursor_pointer()
         .clicked(window, move |_, window, cx| pick(window, cx));
@@ -714,7 +714,7 @@ fn entry(
     selectable(item, chosen, move |d, hover, on| {
         crate::seen::note(&hover_id, hover);
         crate::seen::note(&mark_id, on);
-        d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover)))
+        d.surface(Surface::new(Round::Control.or(px(6.))).fill(p.hover.opacity(hover)))
             .child(
                 div()
                     .min_w_0()

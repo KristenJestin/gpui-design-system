@@ -14,6 +14,7 @@ use crate::cut::tipped_when_cut;
 use crate::look::{Shaped as _, Surface, look};
 use crate::reveal::changed;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::Type;
 
 /// A tag: its text in a bordered mono chip, the element `<id>`, labelled with its text. A tag is
@@ -88,7 +89,7 @@ impl RenderOnce for Tag {
             .text_color(p.faint)
             .px(px(6.))
             .py(px(1.))
-            .surface(Surface::new(px(5.)).line(p.line))
+            .surface(Surface::new(Round::Small.or(px(5.))).line(p.line))
             .whitespace_nowrap()
             .text_ellipsis()
             .children(measure)

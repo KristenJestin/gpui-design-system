@@ -37,6 +37,7 @@ use crate::line::{Given, Limits, Line, OnAsk, followed, sheet, wired};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::HOVER;
 use crate::theme::palette;
+use crate::tokens::Round;
 
 /// How wide what takes the pointer is, around the line.
 const GRAB: f32 = 9.;
@@ -310,7 +311,7 @@ impl RenderOnce for Split {
                 true => d.w_full().h(border),
                 false => d.h_full().w(border),
             });
-            d.surface(Surface::new(px(4.)).line(ring_ink.opacity(ring)))
+            d.surface(Surface::new(Round::Small.or(px(4.))).ring(ring_ink.opacity(ring)))
                 .child(line.test_support())
         })
         .track_focus(Some(focus));

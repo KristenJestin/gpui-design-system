@@ -48,6 +48,7 @@ use crate::look::{Radius, Shaped as _, Surface};
 use crate::motion::{HOVER, Motion, PANEL};
 use crate::number_field::{NumberChange, Scale, decimals_of, read};
 use crate::theme::{Palette, palette};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, drawn, mono_font, room};
 
 /// The row, which takes the press, and the value beside the line.
@@ -679,7 +680,7 @@ impl RenderOnce for Slider {
                 .absolute()
                 .top(top(LINE))
                 .h(px(LINE))
-                .corners(px(LINE / 2.))
+                .corners(Radius::Px(px(LINE / 2.)))
                 .bg(ink)
         };
         let notch = mark.map(|mark| {
@@ -691,7 +692,7 @@ impl RenderOnce for Slider {
                 .ml(px(-NOTCH / 2.))
                 .w(px(NOTCH))
                 .h(px(KNOB))
-                .corners(px(NOTCH / 2.))
+                .corners(Radius::Px(px(NOTCH / 2.)))
                 .bg(notch_ink)
                 .test_support()
         });
@@ -699,7 +700,7 @@ impl RenderOnce for Slider {
             div()
                 .absolute()
                 .inset_0()
-                .surface(Surface::new(px(6.)).line(ring_ink.opacity(ring)))
+                .surface(Surface::new(Round::Small.or(px(6.))).ring(ring_ink.opacity(ring)))
         });
         let track = hoverable(track, move |d, hover| {
             let grown = if disabled { 0.0 } else { hover.max(held) };
@@ -804,7 +805,7 @@ impl RenderOnce for Slider {
         let value_box = hoverable(boxed, move |d, hover| {
             let on = if disabled { 0.0 } else { hover.max(lit) };
             d.surface(
-                Surface::new(px(6.))
+                Surface::new(Round::Small.or(px(6.)))
                     .fill(p.field.opacity(on))
                     .line(p.field_line.opacity(on)),
             )

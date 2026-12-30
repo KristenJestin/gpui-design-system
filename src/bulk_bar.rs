@@ -9,8 +9,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -20,6 +20,7 @@ use crate::look::{Shaped as _, Surface};
 use crate::reveal::{changed, presence_of};
 use crate::space;
 use crate::theme::{palette, radius};
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 type OnClear = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -117,12 +118,16 @@ impl RenderOnce for Shown {
         div().w_full().child(
             div()
                 .w_full()
-                .px(space::SM)
+                .px(space::step(space::SM))
                 .py(px(5.))
                 .flex()
                 .items_center()
-                .gap(space::SM)
-                .surface(Surface::new(radius::LIST_ROW).fill(p.card2).line(p.line))
+                .gap(space::step(space::SM))
+                .surface(
+                    Surface::new(Round::Control.or(radius::LIST_ROW))
+                        .fill(p.card2)
+                        .line(p.line),
+                )
                 .text_in(FontRole::Ui, 12.)
                 .text_color(p.mute)
                 .child(
@@ -131,7 +136,7 @@ impl RenderOnce for Shown {
                         .named(Role::Status, self.count.clone())
                         .flex_none()
                         .opacity(fading)
-                        .font_weight(FontWeight::MEDIUM)
+                        .medium()
                         .text_color(p.text)
                         .child(self.count)
                         .test_support(),

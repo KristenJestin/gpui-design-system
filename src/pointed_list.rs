@@ -38,10 +38,10 @@ use gpui_kit::base::input::{InputState, MoveEnd, MoveHome};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AccessibleAction, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, ElementId,
-    Entity, FocusHandle, Focusable as _, FontWeight, ImageSource, InteractiveElement, IntoElement,
-    MouseButton, MouseExitEvent, MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point,
-    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    StyledImage as _, TestSupportExt, WeakEntity, Window, canvas, div, img, point, px,
+    Entity, FocusHandle, Focusable as _, ImageSource, InteractiveElement, IntoElement, MouseButton,
+    MouseExitEvent, MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point, RenderOnce, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, StyledImage as _,
+    TestSupportExt, WeakEntity, Window, canvas, div, img, point, px,
 };
 
 use crate::a11y::Says as _;
@@ -61,6 +61,7 @@ use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::seen;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 /// A list of more rows than this has a search.
@@ -852,7 +853,7 @@ fn draw_row(
         .flex_none()
         .w(PICTURE.0)
         .h(PICTURE.1)
-        .surface(Surface::new(px(5.)).fill(p.card2));
+        .surface(Surface::new(Round::Small.or(px(5.))).fill(p.card2));
     let picture = row.picture.map(|source| {
         let mut picture = img(source)
             .size_full()
@@ -873,7 +874,7 @@ fn draw_row(
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_lines(FontRole::Ui, 13., 18.)
-                .font_weight(FontWeight::MEDIUM)
+                .medium()
                 .text_color(p.text)
                 .child(row.name.clone()),
         )
@@ -932,7 +933,7 @@ fn draw_row(
         .flex()
         .items_center()
         .gap(px(10.))
-        .surface(Surface::new(px(6.)).fill(p.hover.opacity(lit)));
+        .surface(Surface::new(Round::Control.or(px(6.))).fill(p.hover.opacity(lit)));
     if let Some(index) = now.index.filter(|index| hand.found[*index]) {
         let (enter, choose) = (hand.clone(), hand.clone());
         element = element
@@ -977,7 +978,7 @@ fn draw_row(
             div()
                 .absolute()
                 .inset_0()
-                .surface(Surface::new(px(6.)).line(p.text.opacity(ring)))
+                .surface(Surface::new(Round::Control.or(px(6.))).ring(p.ring_ink().opacity(ring)))
         }))
         .test_support()
         .into_any_element()

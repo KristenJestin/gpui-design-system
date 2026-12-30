@@ -105,7 +105,7 @@ impl RenderOnce for Disclosure {
             .aria_expanded(open)
             .flex()
             .items_center()
-            .gap(space::XS)
+            .gap(space::step(space::XS))
             .text_in(FontRole::Ui, 12.)
             .child(chevron)
             .child(self.title);
@@ -142,7 +142,7 @@ impl RenderOnce for Disclosure {
             .child(presence(
                 part(&self.id, "body"),
                 open,
-                div().pt(space::SM).child(self.body),
+                div().pt(space::step(space::SM)).child(self.body),
             ))
     }
 }

@@ -10,8 +10,8 @@
 //! it is, 0 to 1, for [`seen`](crate::seen), as how far the cell is in under `<id>`).
 
 use gpui_kit::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Role, SharedString, Styled, TestSupportExt, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -21,6 +21,7 @@ use crate::interact::{fade, focus_ring, selectable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::PANEL;
 use crate::theme::palette;
+use crate::tokens::{Round, rounded};
 use crate::typography::{FontRole, Type as _};
 
 type OnClick = Box<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -112,7 +113,7 @@ impl RenderOnce for GridCell {
             .whitespace_nowrap()
             .control_text()
             .text_in(FontRole::Control, 12.)
-            .font_weight(FontWeight::MEDIUM);
+            .medium();
         cell = match self.on_click {
             Some(on_click) => cell
                 .cursor_pointer()
@@ -128,7 +129,8 @@ impl RenderOnce for GridCell {
             let lit = mix(p.acc, p.on_acc, 0.08 * hover);
             // From under this one's corners to under the next one's, which is drawn over it.
             let tie = (tied > 0.0).then(|| {
-                let past = (f32::from(CELL_GAP) + RADIUS) * tied;
+                let corner = f32::from(rounded(Round::Small, px(RADIUS)));
+                let past = (f32::from(CELL_GAP) + corner) * tied;
                 // It is placed inside the border and as high as the cell with it.
                 let border = look().border;
                 div()
@@ -137,20 +139,21 @@ impl RenderOnce for GridCell {
                     .top(-border)
                     .bottom(-border)
                     .right(px(-past) - border)
-                    .w(px(RADIUS + past))
+                    .w(px(corner + past))
                     .bg(p.acc.opacity(tied))
                     .test_support()
             });
             let ring = (ring > 0.0).then(|| {
                 div().absolute().inset(px(2.)).surface(
-                    Surface::new(px(RADIUS - 2.)).line(mix(ink, p.on_acc, on).opacity(ring)),
+                    Surface::new(Round::Small.or(px(RADIUS)).grown(-2.))
+                        .ring(mix(ink, p.on_acc, on).opacity(ring)),
                 )
             });
-            cell.surface(Surface::new(px(RADIUS)).fill(mix(rest, lit, on)).line(mix(
-                mix(p.line, p.focus_line, hover),
-                p.acc,
-                on,
-            )))
+            cell.surface(
+                Surface::new(Round::Small.or(px(RADIUS)))
+                    .fill(mix(rest, lit, on))
+                    .line(mix(mix(p.line, p.focus_line, hover), p.acc, on)),
+            )
             .text_color(mix(p.text, p.on_acc, on))
             .children(tie)
             .child(div().relative().child(label))

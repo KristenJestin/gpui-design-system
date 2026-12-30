@@ -60,6 +60,7 @@ use crate::interact::{hoverable, pressable};
 use crate::look::{Shaped as _, Surface};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{BODY, FontRole, room};
 
 /// How a token is drawn: an optional glyph, its label, an optional detail in the faint ink
@@ -918,7 +919,7 @@ fn field_chip(
         .max_w(token.available_width())
         .relative()
         .surface(
-            Surface::new(CORNER)
+            Surface::new(Round::Small.or(CORNER))
                 .fill(mix(p.card2, p.sel, selected))
                 .line(mix(p.line, p.acc, selected)),
         )
@@ -987,11 +988,11 @@ fn remove_button(
         });
     hoverable(button, move |d, hover| {
         crate::seen::note(&note, hover);
-        d.surface(Surface::new(px(3.)).fill(p.hover.opacity(hover)))
+        d.surface(Surface::new(Round::Small.or(px(3.))).fill(p.hover.opacity(hover)))
             .child(
                 icon(Icon::Close)
                     .size(px(10.))
-                    .text_color(mix(p.faint, p.text, hover).opacity(ink)),
+                    .text_color(mix(p.faint_over(1.), p.text, hover).opacity(ink)),
             )
     })
     .into_any_element()
@@ -1026,7 +1027,7 @@ fn chip(
         content.push(
             icon(glyph)
                 .size(px(12.))
-                .text_color(p.faint.opacity(ink))
+                .text_color(p.faint_over(1.).opacity(ink))
                 .into_any_element(),
         );
     }
@@ -1037,7 +1038,7 @@ fn chip(
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
-                .text_color(p.faint.opacity(ink))
+                .text_color(p.faint_over(1.).opacity(ink))
                 .child(detail)
                 .into_any_element(),
         );
@@ -1133,7 +1134,7 @@ impl RenderOnce for TokenText {
                                 });
                             pressable(chip, move |chip, hover, _| {
                                 chip.surface(
-                                    Surface::new(CORNER)
+                                    Surface::new(Round::Small.or(CORNER))
                                         .fill(mix(p.card2, p.hover, hover))
                                         .line(mix(p.line, p.line2, hover)),
                                 )
@@ -1142,7 +1143,11 @@ impl RenderOnce for TokenText {
                             .into_any_element()
                         }
                         None => chip
-                            .surface(Surface::new(CORNER).fill(p.card2).line(p.line))
+                            .surface(
+                                Surface::new(Round::Small.or(CORNER))
+                                    .fill(p.card2)
+                                    .line(p.line),
+                            )
                             .children(content)
                             .into_any_element(),
                     };

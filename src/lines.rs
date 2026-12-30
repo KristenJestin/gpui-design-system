@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, Entity, FontWeight, HighlightStyle, InteractiveElement,
+    AnyElement, App, ClickEvent, ElementId, Entity, HighlightStyle, InteractiveElement,
     IntoElement, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
     Styled, StyledText, TestSupportExt, Window, div, px,
 };
@@ -22,6 +22,7 @@ use crate::interact::{hoverable, selectable};
 use crate::look::{Shaped as _, Surface};
 use crate::menu::Menu;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{BODY, FontRole, Type, drawn_line, room, widened};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -83,12 +84,14 @@ impl RenderOnce for Chip {
         // One text, the faint part a highlight of it, so that the whole wraps inside the chip
         // (the label first, the description after it) instead of running past its place.
         let faint_from = self.text.len() + 1;
+        // A chosen one is filled.
+        let faint = p.faint_over(if self.chosen == Some(true) { 1. } else { 0. });
         let text = StyledText::new(label.clone());
         let text = match self.faint {
             Some(_) => text.with_highlights([(
                 faint_from..label.len(),
                 HighlightStyle {
-                    color: Some(p.faint),
+                    color: Some(faint),
                     ..Default::default()
                 },
             )]),
@@ -101,7 +104,7 @@ impl RenderOnce for Chip {
                 .h(px(drawn_line(FontRole::Mono, 11.5, 16.)))
                 .flex()
                 .items_center()
-                .child(icon(self.glyph).size(px(12.)).text_color(p.faint))
+                .child(icon(self.glyph).size(px(12.)).text_color(faint))
                 .into_any_element(),
             div().min_w_0().child(text).into_any_element(),
         ];
@@ -131,7 +134,7 @@ impl RenderOnce for Chip {
                 chosen,
                 move |d, t, on| {
                     d.surface(
-                        Surface::new(px(6.))
+                        Surface::new(Round::Small.or(px(6.)))
                             .fill(mix(p.hover.opacity(t), p.card2, on))
                             .line(mix(mix(p.line, p.line2, t), p.focus_line, on)),
                     )
@@ -142,7 +145,7 @@ impl RenderOnce for Chip {
         }
         hoverable(chip, move |d, t| {
             d.surface(
-                Surface::new(px(6.))
+                Surface::new(Round::Small.or(px(6.)))
                     .fill(p.hover.opacity(t))
                     .line(mix(p.line, p.line2, t)),
             )
@@ -198,7 +201,7 @@ impl RenderOnce for CardHead {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_in(FontRole::Title, 13.5)
-                .font_weight(FontWeight::SEMIBOLD)
+                .semibold()
                 .title_text()
                 .child(self.title.clone()),
             self.title.clone(),
@@ -377,7 +380,7 @@ pub fn caption(
         .flex()
         .gap(px(6.))
         .mono(10.5)
-        .font_weight(FontWeight::MEDIUM)
+        .medium()
         .text_color(p.faint)
         .child(text.to_uppercase())
         .child(
@@ -466,7 +469,7 @@ impl RenderOnce for FlatRow {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .font_weight(FontWeight::MEDIUM)
+                    .medium()
                     .child(self.title.clone()),
                 self.title,
                 window,

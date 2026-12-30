@@ -28,7 +28,7 @@ use std::rc::Rc;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, Focusable as _, FontWeight,
+    AnyElement, App, Bounds, ClickEvent, Context, ElementId, Entity, Focusable as _,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce,
     Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
     TestSupportExt, Window, canvas, div, px,
@@ -44,11 +44,12 @@ use crate::icons::{Icon, icon};
 use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::reveal::{Shown, drive, presence};
 use crate::search_field::SearchField;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, room};
 
 type OnRemove = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -242,15 +243,15 @@ impl RenderOnce for RemovableChip {
         });
         if on > 0.0 {
             // Two lines of the look's width over the chip's own, which keeps its size.
-            let outline = |inset: Pixels, radius: Pixels| {
+            let outline = |inset: Pixels, radius: Radius| {
                 div()
                     .absolute()
                     .inset(inset)
                     .surface(Surface::new(radius).line(p.acc.opacity(on)))
                     .into_any_element()
             };
-            content.push(outline(-look.border, px(7.)));
-            content.push(outline(px(0.), px(6.)));
+            content.push(outline(-look.border, Round::Control.or(px(7.))));
+            content.push(outline(px(0.), Round::Control.or(px(7.)).grown(-1.)));
         }
         let body = div()
             .id(part(&self.id, "body"))
@@ -270,7 +271,7 @@ impl RenderOnce for RemovableChip {
                 ground
             };
             d.surface(
-                Surface::new(px(7.))
+                Surface::new(Round::Control.or(px(7.)))
                     .fill(ground)
                     .line(mix(p.line2, p.focus_line, t)),
             )
@@ -360,7 +361,7 @@ impl RenderOnce for Opener {
         let words = self.words;
         hoverable(button, move |d, t| {
             crate::seen::note(&hover_id, t);
-            d.surface(Surface::new(px(6.)).fill(p.hover.opacity(t)))
+            d.surface(Surface::new(Round::Small.or(px(6.))).fill(p.hover.opacity(t)))
                 .child(words)
                 .child(
                     icon(Icon::Chevron)
@@ -371,7 +372,7 @@ impl RenderOnce for Opener {
                     div()
                         .absolute()
                         .inset_0()
-                        .surface(Surface::new(px(6.)).line(ink.opacity(ring)))
+                        .surface(Surface::new(Round::Small.or(px(6.))).ring(ink.opacity(ring)))
                 }))
                 .children(stop)
         })
@@ -642,7 +643,7 @@ impl RenderOnce for ChipPicker {
             .items_baseline()
             .gap(px(8.))
             .text_lines(FontRole::Ui, 12.5, 18.)
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .text_color(p.text)
             .child(self.label.clone())
             .children(count)

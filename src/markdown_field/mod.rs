@@ -41,7 +41,7 @@ use gpui_kit::base::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClipboardItem, Context, Element, ElementId, ElementInputHandler,
-    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, FontWeight, GlobalElementId,
+    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
     HighlightStyle, InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, LayoutId,
     ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, Render, Role, SharedString,
@@ -60,7 +60,8 @@ use crate::look::{Radius, Shaped as _, Side, Surface, look};
 use crate::motion::{Motion, PANEL};
 use crate::reveal::presence;
 use crate::theme::palette;
-use crate::typography::{FontRole, Type as _};
+use crate::tokens::{Round, lasting};
+use crate::typography::{FontRole, Type as _, drawn_line};
 
 /// The size of its text and the height of a line, in its size.
 const SIZE: f32 = 15.;
@@ -740,7 +741,8 @@ impl MarkdownField {
         let caret = self.place_of(spot).map(|place| place.position(spot.at));
         let caret = caret.filter(|at| bounds.contains(at));
         let caret = caret.unwrap_or_else(|| bounds.origin + point(px(PADDING), px(PADDING)));
-        let by = (bounds.size.height - px(SIZE * LINE * 2.)).max(px(0.));
+        let by =
+            (bounds.size.height - px(drawn_line(FontRole::Ui, SIZE, SIZE * LINE) * 2.)).max(px(0.));
         self.list.scroll_by(if down { by } else { -by });
         // The caret goes where it was in the page, once that is drawn.
         self.paged = Some((caret, select));
@@ -1063,7 +1065,7 @@ impl MarkdownField {
             PassageKind::Title(level) => {
                 let (size, height) = title_size(level);
                 body.text_lines(FontRole::Ui, size, size * height)
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .semibold()
                     .child(words(0, window, cx))
                     .into_any_element()
             }
@@ -1071,7 +1073,7 @@ impl MarkdownField {
                 let mark = match (line.checked, line.number) {
                     (Some(done), _) => div()
                         .size(px(13.))
-                        .surface(Surface::new(px(3.)).line(p.line2))
+                        .surface(Surface::new(Round::Small.or(px(3.))).line(p.line2))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1096,7 +1098,7 @@ impl MarkdownField {
                         div()
                             .flex_none()
                             .w(px(UNDER))
-                            .h(px(SIZE * LINE))
+                            .h(px(drawn_line(FontRole::Ui, SIZE, SIZE * LINE)))
                             .pr(px(8.))
                             .flex()
                             .items_center()
@@ -1178,7 +1180,7 @@ impl MarkdownField {
                     .bottom(past)
                     .left(past)
                     .right(past)
-                    .corners(px(5.))
+                    .corners(Round::Small.or(px(5.)))
                     .bg(ground)
             };
             d.when(t > 0. || lit > 0., |d| {
@@ -1193,7 +1195,7 @@ impl MarkdownField {
                         .top(px(3.))
                         .bottom(px(3.))
                         .w(px(2.))
-                        .corners(px(1.))
+                        .corners(Radius::Px(px(1.)))
                         .bg(run.opacity(mark))
                         .when(marked, |d| d.says(label))
                         .test_support(),
@@ -1210,10 +1212,9 @@ impl MarkdownField {
         let under: Vec<AnyElement> = (self.under.iter().filter(here).map(|under| (true, under)))
             .chain(self.leaving.iter().filter(here).map(|under| (false, under)))
             .map(|(there, (_, name, draw))| {
-                let new = self
-                    .came
-                    .iter()
-                    .any(|(came, at)| came == name && now.saturating_duration_since(*at) < PANEL);
+                let new = self.came.iter().any(|(came, at)| {
+                    came == name && now.saturating_duration_since(*at) < lasting(PANEL)
+                });
                 let drawn = draw(window, cx);
                 let id = ElementId::Name(format!("{}-under-{name}", self.id).into());
                 // Its own: a press in it is not one in the text.

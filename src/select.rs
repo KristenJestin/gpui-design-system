@@ -50,8 +50,8 @@ use gpui_kit::base::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Focusable as _, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
+    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, WeakEntity, Window, actions, canvas, div, point, px,
 };
 
@@ -64,13 +64,14 @@ use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
 use crate::interact::{fade, focus_ring, hoverable, selectable};
-use crate::look::{Shaped as _, Surface, look};
+use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
 use crate::reveal::{changed, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::typography::{FontRole, Type as _, lowered};
+use crate::tokens::{Round, lasting, tokens};
+use crate::typography::{FontRole, Type as _, lowered, room};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
@@ -159,7 +160,7 @@ impl Tone {
             Self::Quiet => p.text,
             Self::Ok => p.ok,
             Self::Strong => p.on_acc,
-            Self::Wait => p.wait,
+            Self::Wait => p.wait_ink(),
             Self::Fail => p.fail,
         }
     }
@@ -284,7 +285,7 @@ impl SelectOption {
     /// What is before the title: the round mark, else the icon.
     fn before(&self, id: ElementId, p: &Palette) -> Option<AnyElement> {
         if let Some(colour) = self.swatch {
-            let mark = well(id, px(SWATCH), px(SWATCH / 2.), colour, 1., p);
+            let mark = well(id, px(SWATCH), Radius::Px(px(SWATCH / 2.)), colour, 1., p);
             return Some(mark.into_any_element());
         }
         self.leading.map(|glyph| {
@@ -650,7 +651,7 @@ impl RenderOnce for Select {
                 // The sentence unfolds under the last line: the list follows it down.
                 if let Some((_, since)) = &s.refused
                     && s.open
-                    && now.saturating_duration_since(*since) < PANEL * 2
+                    && now.saturating_duration_since(*since) < lasting(PANEL) * 2
                 {
                     if let Some(&row) = rows.last() {
                         s.scroll.scroll_to_item(row);
@@ -705,7 +706,11 @@ impl RenderOnce for Select {
         let compact = self.compact;
         let sizes = look().sizes;
         // The list opens below the field (the pill).
-        let height = f32::from(if compact { sizes.pill } else { sizes.field });
+        let field_height = match tokens().height().select {
+            Some(height) => room(height, FontRole::Control, 13.),
+            None => sizes.field,
+        };
+        let height = f32::from(if compact { sizes.pill } else { field_height });
         // A pill with no width of its own is as wide as its words, which it never cuts.
         let sized = compact && self.width.is_none();
         // The chosen option's icon fades in over HOVER when the choice changes, as a picker's label.
@@ -777,7 +782,7 @@ impl RenderOnce for Select {
             .text_in(FontRole::Control, if compact { 11.5 } else { 13. })
             .text_color(if compact { pill.ink } else { p.text });
         let fill = if compact { pill.fill } else { p.field };
-        let radius = px(if compact { 7. } else { 8. });
+        let radius = Round::Control.or(px(if compact { 7. } else { 8. }));
         field = match (self.width, self.fit) {
             (Some(width), _) => field.w(width),
             _ if compact => field.flex_none(),
@@ -838,7 +843,7 @@ impl RenderOnce for Select {
                     .left(px(-FOCUS_GAP))
                     .right(px(-FOCUS_GAP))
                     .h(px(height + 2. * FOCUS_GAP))
-                    .surface(Surface::new(radius + px(FOCUS_GAP)).line(ink.opacity(shown)))
+                    .surface(Surface::new(radius.grown(FOCUS_GAP)).ring(ink.opacity(shown)))
             })
         });
         let leave = state.clone();
@@ -957,7 +962,7 @@ impl RenderOnce for Select {
                             .pb(px(4.))
                             .px(px(10.))
                             .text_in(FontRole::Ui, 11.5)
-                            .font_weight(FontWeight::MEDIUM)
+                            .medium()
                             .text_color(p.faint)
                             .child(group)
                             .test_support()
@@ -1009,7 +1014,7 @@ impl RenderOnce for Select {
                         .items_center()
                         .gap(px(6.))
                         .text_lines(FontRole::Ui, 13., 18.)
-                        .font_weight(FontWeight::MEDIUM)
+                        .medium()
                         .text_color(p.text)
                         .children(before)
                         .child(option.title.clone())
@@ -1028,16 +1033,19 @@ impl RenderOnce for Select {
                     );
                 }
                 let item = selectable(item, is_chosen, move |d, hover, on| {
-                    d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover.max(active))))
-                        .children(content)
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(10.))
-                                .top(px(8. + lowered(FontRole::Ui, 13., 18.)))
-                                .opacity(on)
-                                .child(icon(Icon::Check).size(px(12.)).text_color(p.text)),
-                        )
+                    d.surface(
+                        Surface::new(Round::Control.or(px(6.)))
+                            .fill(p.hover.opacity(hover.max(active))),
+                    )
+                    .children(content)
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .top(px(8. + lowered(FontRole::Ui, 13., 18.)))
+                            .opacity(on)
+                            .child(icon(Icon::Check).size(px(12.)).text_color(p.text)),
+                    )
                 })
                 .into_any_element();
                 let item = folding(format!("{}-fold", option.key), matches[index], item);
@@ -1090,17 +1098,20 @@ impl RenderOnce for Select {
                     }
                 });
             let line = hoverable(line, move |d, hover| {
-                d.surface(Surface::new(px(6.)).fill(p.hover.opacity(hover.max(active))))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_lines(FontRole::Ui, 13., 18.)
-                            .text_color(p.text)
-                            .child(label),
-                    )
+                d.surface(
+                    Surface::new(Round::Control.or(px(6.)))
+                        .fill(p.hover.opacity(hover.max(active))),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_lines(FontRole::Ui, 13., 18.)
+                        .text_color(p.text)
+                        .child(label),
+                )
             });
             let refused_id = part(&self.id, "add-refused");
             let refused = presence_of(part(&self.id, "add-refusal"), refused, move |why| {

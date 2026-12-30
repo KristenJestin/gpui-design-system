@@ -371,7 +371,7 @@ pub fn quoted(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    use gpui_kit::FontWeight;
+    use crate::typography::Type as _;
     let id: SharedString = id.into();
     let p = crate::theme::palette(cx);
     let title: SharedString = title
@@ -397,7 +397,7 @@ pub fn quoted(
             .overflow_hidden()
             .whitespace_nowrap()
             .text_ellipsis()
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .text_color(p.text)
             .child(title.clone()),
         title,

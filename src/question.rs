@@ -64,6 +64,7 @@ use crate::scroll_area::ScrollArea;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _, drawn_line};
 
 /// The tallest the pictures get before they scroll: two rows of them and the top of the next.
@@ -393,7 +394,7 @@ fn pictures(
                 .named(Role::Image, picture.name.clone())
                 .w_full()
                 .h(height)
-                .surface(Surface::new(px(7.)).fill(p.card2));
+                .surface(Surface::new(Round::Control.or(px(7.))).fill(p.card2));
             // With no ratio of its own, it takes the picture's, whatever height it is given.
             let mut image = img(picture.source)
                 .size_full()

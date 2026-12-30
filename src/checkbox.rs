@@ -10,17 +10,18 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Toggled, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Toggled, Window, div, px,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
-use crate::interact::{fade, hoverable};
+use crate::interact::{fade, grow, hoverable};
 use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::{HOVER, PANEL};
 use crate::theme::palette;
+use crate::tokens::Round;
 use crate::typography::{FontRole, Type as _};
 
 type OnChange = Rc<dyn Fn(CheckState, &mut Window, &mut App) + 'static>;
@@ -97,7 +98,7 @@ impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         // The mark is how far it is drawn at all; the bar is how far of it is the mixed one.
-        let on = fade(
+        let on = grow(
             part(&self.id, "mark"),
             self.state != CheckState::Empty,
             HOVER,
@@ -118,6 +119,7 @@ impl RenderOnce for Checkbox {
             window,
             cx,
         );
+        let on = on.min(1.);
         crate::seen::note(&part(&self.id, "mark"), on);
         let mark_id = part(&self.id, "mark");
         let hover_id = part(&self.id, "hover");
@@ -148,7 +150,7 @@ impl RenderOnce for Checkbox {
             div()
                 .id(part(&self.id, "label"))
                 .text_lines(FontRole::Ui, 13., 20.)
-                .font_weight(FontWeight::MEDIUM)
+                .medium()
                 .text_color(p.text)
                 .child(self.label.clone())
                 .test_support()
@@ -163,7 +165,7 @@ impl RenderOnce for Checkbox {
                 .flex_none()
                 .size(px(BOX))
                 .surface(
-                    Surface::new(px(4.))
+                    Surface::new(Round::Small.or(px(4.)))
                         .fill(mix(p.field, p.acc, fill))
                         .line(mix(mix(p.line2, p.focus_line, hover), p.acc, fill)),
                 )

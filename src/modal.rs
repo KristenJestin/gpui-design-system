@@ -37,8 +37,8 @@ use std::sync::Arc;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, RenderOnce, Role, ScrollHandle, SharedString,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, anchored, deferred, div, point, px,
 };
 
@@ -52,6 +52,7 @@ use crate::look::{Shaped as _, Side, Surface};
 use crate::motion::{MODAL, Motion, RISE};
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::{Afloat, Round};
 use crate::typography::{FontRole, Type};
 
 /// What a modal remembers between two frames: whether it was open, and its entrance.
@@ -371,7 +372,7 @@ impl RenderOnce for Modal {
             if large {
                 header
                     .items_start()
-                    .gap(space::MD)
+                    .gap(space::step(space::MD))
                     .child(titles.flex_1().min_w_0().flex())
                     .children(header_actions.into_iter().map(dialog_buttons))
                     .child(dialog_buttons(
@@ -385,7 +386,7 @@ impl RenderOnce for Modal {
         let above = (!self.above.is_empty()).then(|| {
             div()
                 .flex_none()
-                .p(space::MD)
+                .p(space::step(space::MD))
                 .edge(Side::Bottom, p.line)
                 .children(self.above)
         });
@@ -402,7 +403,7 @@ impl RenderOnce for Modal {
                 // The results are the scrolled element's own children, so that the owner scrolls
                 // to one by its place; each keeps its height while the list is shorter.
                 scrolled
-                    .p(space::SM)
+                    .p(space::step(space::SM))
                     .flex()
                     .flex_col()
                     .children(
@@ -490,17 +491,12 @@ impl RenderOnce for Modal {
                 title,
             )
             .noting(|node| node.set_modal())
-            .surface(Surface::new(px(14.)).fill(p.card).line(p.line2))
-            .drop_shadow(
-                vec![BoxShadow {
-                    color: p.shadow.opacity(0.6),
-                    offset: point(px(0.), px(24.)),
-                    blur_radius: px(60.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-                &p,
+            .surface(
+                Surface::new(Round::Dialog.or(px(14.)))
+                    .fill(p.card)
+                    .line(p.line2),
             )
+            .afloat(Afloat::Dialog, 1., &p)
             .ui_text()
             .text_color(p.text)
             .flex()
@@ -539,7 +535,7 @@ impl RenderOnce for Modal {
                     .justify_center()
                     .map(|d| {
                         if search {
-                            d.items_start().pt(space::XXXL)
+                            d.items_start().pt(space::step(space::XXXL))
                         } else {
                             d.items_center()
                         }

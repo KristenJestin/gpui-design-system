@@ -10,9 +10,8 @@ use std::sync::Arc;
 use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    div, px,
+    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -26,6 +25,7 @@ use crate::menu::Menu;
 use crate::reveal::enter;
 use crate::tag::Tag;
 use crate::theme::palette;
+use crate::tokens::{Round, tokens};
 use crate::typography::{FontRole, Type};
 
 /// The most text buttons a page header holds; the rest goes in its "⋯".
@@ -139,7 +139,7 @@ impl RenderOnce for PageHeader {
             .named(Role::Heading, self.title.clone())
             .aria_level(1)
             .text_lines(FontRole::Title, 22., 30.)
-            .font_weight(FontWeight::SEMIBOLD)
+            .semibold()
             .title_text()
             .min_w_0()
             .overflow_hidden()
@@ -164,6 +164,7 @@ impl RenderOnce for PageHeader {
         let line = div()
             .flex()
             .items_center()
+            .when_some(tokens().height().header, |d, least| d.min_h(least))
             .gap(px(16.))
             .child(
                 div()
@@ -307,7 +308,7 @@ impl RenderOnce for Section {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_in(FontRole::Title, 13.5)
-                .font_weight(FontWeight::SEMIBOLD)
+                .semibold()
                 .title_text()
                 .child(self.title.clone()),
             self.title,
@@ -405,7 +406,7 @@ impl RenderOnce for EmptyLine {
             .items_center()
             .gap(px(12.))
             .p(px(16.))
-            .surface(Surface::new(px(12.)).line(p.line2).dashed())
+            .surface(Surface::new(Round::Card.or(px(12.))).line(p.line2).dashed())
             .ui_text()
             .text_in(FontRole::Ui, 13.)
             .text_color(p.mute)
@@ -488,7 +489,7 @@ impl RenderOnce for EmptyState {
             .id(part("title"))
             .says_again(self.title.clone())
             .text_in(FontRole::Title, 15.)
-            .font_weight(FontWeight::MEDIUM)
+            .medium()
             .child(self.title.clone())
             .test_support();
         let lines: Vec<_> = self

@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, App, BoxShadow, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton,
+    Anchor, App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, Window, anchored, deferred, div, point, px,
 };
@@ -33,6 +33,7 @@ use crate::motion::{HOVER, Motion};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::{Afloat, Round};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -130,7 +131,7 @@ impl RenderOnce for FloatingAction {
             .id(part(&self.id, "button-slot"))
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(button);
-        let mut frame = div().id(part(&self.id, "frame")).p(space::XS);
+        let mut frame = div().id(part(&self.id, "frame")).p(space::step(space::XS));
         // A press aimed at the button that lands on its edge is still the action's.
         if let Some(on_click) = on_click {
             frame = frame
@@ -142,20 +143,11 @@ impl RenderOnce for FloatingAction {
             seen::note(&hover_id, hover);
             seen::note(&press_id, press);
             d.surface(
-                Surface::new(px(10.))
+                Surface::new(Round::Card.or(px(10.)))
                     .fill(mix(mix(p.card, p.card2, hover), p.sel, press * 0.5))
                     .line(mix(p.line2, p.focus_line, hover)),
             )
-            .drop_shadow(
-                vec![BoxShadow {
-                    color: p.shadow.opacity(0.5),
-                    offset: point(px(0.), px(8.)),
-                    blur_radius: px(24.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-                &p,
-            )
+            .afloat(Afloat::Action, 1., &p)
             .child(button)
         });
         let frame = div()
@@ -171,7 +163,7 @@ impl RenderOnce for FloatingAction {
             .anchor(Anchor::BottomCenter)
             .position(at)
             .snap_to_window_with_margin(px(MARGIN))
-            .child(div().pb(space::XS).child(frame));
+            .child(div().pb(space::step(space::XS)).child(frame));
         div()
             .absolute()
             .top_0()
