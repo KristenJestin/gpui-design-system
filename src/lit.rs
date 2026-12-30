@@ -15,12 +15,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Role, ScrollHandle, StatefulInteractiveElement as _, Styled,
-    Task, TestSupportExt, Window, canvas, div, px,
+    ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Styled, Task,
+    TestSupportExt, Window, canvas, div, px,
 };
 
+use crate::a11y::Says as _;
 use crate::follow::Glide;
 use crate::ids::part;
 use crate::interact::fade;
@@ -45,18 +47,20 @@ struct Light {
     focus: FocusHandle,
     /// Puts it out.
     out: Option<Task<()>>,
-    glide: Rc<RefCell<Way>>,
+    way: Rc<RefCell<Way>>,
 }
 
 /// The way of the column to it.
 struct Way {
     glide: Glide,
+    /// The frames it still waits for a column that was never laid out.
     waits: usize,
 }
 
 #[derive(IntoElement)]
 pub struct Lit {
     id: ElementId,
+    name: SharedString,
     request: Option<usize>,
     scroll: Option<ScrollHandle>,
     content: AnyElement,
@@ -64,14 +68,16 @@ pub struct Lit {
 
 impl Lit {
     /// `content`, lit once for each new `request`; `None` while another thing, or nothing, is asked
-    /// for.
+    /// for, which puts its light out. `name` is what a screen reader says as the keyboard comes to it.
     pub fn new(
         id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
         request: Option<usize>,
         content: impl IntoElement,
     ) -> Self {
         Self {
             id: id.into(),
+            name: name.into(),
             request,
             scroll: None,
             content: content.into_any_element(),
@@ -110,23 +116,29 @@ impl RenderOnce for Lit {
             on: false,
             focus: cx.focus_handle(),
             out: None,
-            glide: Rc::new(RefCell::new(Way {
+            way: Rc::new(RefCell::new(Way {
                 glide: Glide::new(),
                 waits: 0,
             })),
         });
         let (on, focus, way) = {
             let light = state.read(cx);
-            (light.on, light.focus.clone(), light.glide.clone())
+            (light.on, light.focus.clone(), light.way.clone())
         };
         let light = part(&self.id, "light");
         let t = fade(light.clone(), on, PANEL, window, cx);
         crate::seen::note(&light, t);
+        // Known once the frame after it is asked for: the focus comes to what is drawn.
+        let mut has_keyboard = focus.is_focused(window);
         if state.read(cx).asked != self.request {
             let asked = self.request;
             state.update(cx, |light, cx: &mut Context<Light>| {
                 light.asked = asked;
                 if asked.is_none() {
+                    // Another one is found: this one lets go of the column and of its light.
+                    (light.on, light.out) = (false, None);
+                    let mut way = light.way.borrow_mut();
+                    (way.waits, way.glide) = (0, Glide::new());
                     return;
                 }
                 light.on = true;
@@ -143,6 +155,7 @@ impl RenderOnce for Lit {
                 }));
             });
             if asked.is_some() {
+                has_keyboard = true;
                 way.borrow_mut().waits = FRAMES;
                 let focus = focus.clone();
                 window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -156,17 +169,21 @@ impl RenderOnce for Lit {
             }
             canvas(
                 move |at, window, cx| {
-                    let mut way = way.borrow_mut();
-                    let starts = way.waits > 0 && scroll.bounds().size.height > px(0.);
-                    way.waits = if starts {
-                        0
-                    } else {
-                        way.waits.saturating_sub(1)
+                    let Way { glide, waits } = &mut *way.borrow_mut();
+                    if *waits > 0 {
+                        *waits -= 1;
+                        if scroll.bounds().size.height > px(0.) {
+                            *waits = 0;
+                            glide.watch(cx);
+                        }
+                    }
+                    // What it is in may unfold: it is looked at until then. On its way it goes to the
+                    // middle, not only into sight.
+                    let to = match glide.is_running() || !is_in_sight(at, &scroll) {
+                        true => middle(at, &scroll),
+                        false => scroll.offset().y,
                     };
-                    let to = middle(at, &scroll);
-                    // On its way it goes to the middle, not only into sight.
-                    let starts = starts && !is_in_sight(at, &scroll);
-                    if way.glide.toward(to, starts, &scroll, cx) || way.waits > 0 {
+                    if glide.aim(to, &scroll, cx) || *waits > 0 {
                         window.request_animation_frame();
                     }
                 },
@@ -184,13 +201,14 @@ impl RenderOnce for Lit {
         });
         div()
             .id(self.id)
-            .role(Role::Group)
+            .named(Role::Group, self.name)
             .relative()
             .w_full()
             .children(around)
             .children(probe)
             .child(div().relative().child(self.content))
             .test_support()
-            .track_focus(&focus)
+            // Only while it has the keyboard: a press on it would take the caret from a field.
+            .when(has_keyboard, |d| d.track_focus(&focus))
     }
 }

@@ -324,11 +324,15 @@ impl Render for Page {
                 .map(|(_, n)| n);
             let content = self.line(line, cx);
             let card = Card::new().block(Block::new().child(content));
-            Lit::new(SharedString::from(format!("{line}-found")), request, card)
-                .scrolled_by(&self.scroll)
+            Lit::new(
+                SharedString::from(format!("{line}-found")),
+                *line,
+                request,
+                card,
+            )
+            .scrolled_by(&self.scroll)
         });
         let cards: Vec<_> = cards.collect();
-        let first = self.found(cx).get(self.at).copied();
         let field = SearchField::new("find", &self.find, "Find a setting")
             .placeholder("Find a setting")
             .moves(&self.keys);
@@ -346,17 +350,6 @@ impl Render for Page {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .on_key_down(cx.listener(
-                        move |page, event: &gpui_kit::KeyDownEvent, window, cx| {
-                            let typed = !page.find.read(cx).value().trim().is_empty();
-                            if let Some(first) =
-                                first.filter(|_| typed && event.keystroke.key == "enter")
-                            {
-                                cx.stop_propagation();
-                                page.go(first, window, cx);
-                            }
-                        },
-                    ))
                     .child(field)
                     .child(self.list(cx)),
             )
