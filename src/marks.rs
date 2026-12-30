@@ -12,7 +12,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{
     AnyElement, ElementId, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Pixels, SharedString, Styled as _, Svg, div, svg,
+    Pixels, SharedString, Styled as _, Svg, TestSupportExt as _, div, svg,
 };
 
 /// What a mark stands for.
@@ -115,11 +115,13 @@ pub fn mark_or_name(
             .id(Mark::element_id(id))
             .flex_none()
             .child(mark.text_color(colour))
+            .test_support()
             .into_any_element(),
         None => div()
             .id(ElementId::Name(format!("mark-name:{id}").into()))
             .text_color(colour)
             .child(name.into())
+            .test_support()
             .into_any_element(),
     }
 }
