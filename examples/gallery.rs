@@ -1132,7 +1132,9 @@ impl Gallery {
             })
             .tiles(px(96.), px(4.))
             .band(px(72.), px(64.))
-            .band_heading(move |n, _, cx| meta(format!("{} steps", steps(named[n].0)), cx))
+            .band_heading(move |n, _, cx| {
+                meta(format!("{} steps", steps(named[n].0)), cx).into_any_element()
+            })
             .uniform_rows(
                 rows.len(),
                 px(88.),
