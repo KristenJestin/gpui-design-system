@@ -1,5 +1,5 @@
 //! `ModelChoice`: the one way to choose a model, with its label, its cost and its marks. It holds
-//! a [`ModelPicker`], as wide as its column or as its words on a line of a card
+//! a [`ModelPicker`], as wide as its words, on a line of a card too
 //! ([`compact`](ModelChoice::compact)). There is never a row named "default": it opens on the value
 //! that applies, selected as if chosen and marked `recommended`, and choosing it back clears the
 //! choice. A choice that is not a model comes before the models. "No model" is never an entry: a
@@ -403,12 +403,7 @@ impl RenderOnce for ModelChoice {
             .items_center()
             .min_w_0()
             .when(!self.compact, |d| d.w_full())
-            .child(
-                div()
-                    .min_w_0()
-                    .when(!self.compact, |d| d.flex_1())
-                    .child(model),
-            )
+            .child(div().min_w_0().child(model))
             .child(beside(
                 part(&id, "picked"),
                 self.picked,
