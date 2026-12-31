@@ -630,13 +630,19 @@ impl Line {
                 .children(glyph.map(|glyph| mark(glyph, 16., p.mute)))
                 .child(words)
                 .children(end)
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(14.))
-                        .opacity(on)
-                        .child(icon(Icon::Check).size(px(14.)).text_color(p.text)),
-                )
+                .when(on > 0., |d| {
+                    // Its room comes and goes with it: what ends the other lines is at their edge.
+                    let tick = icon(Icon::Check).size(px(14.)).text_color(p.text);
+                    d.child(
+                        div()
+                            .flex_none()
+                            .w(px(14. * on))
+                            .ml(px(-10. * (1. - on)))
+                            .overflow_hidden()
+                            .opacity(on)
+                            .child(tick),
+                    )
+                })
         })
         .into_any_element()
     }
