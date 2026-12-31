@@ -1,6 +1,6 @@
 //! `ModelChoice`, the one way to choose a model (`docs/reference/gpui.md`, rule 15), on GPUI's
 //! test platform: it opens on the recommended model selected, never a row named "default", no
-//! "none" entry, the effort beside a model that has efforts only.
+//! "none" entry, the effort at the foot of its panel. What the panel does is `model_picker.rs`'s.
 
 mod common;
 
@@ -109,39 +109,45 @@ fn open(cx: &mut VisualTestContext) {
     advance(cx, ENTER * 2);
 }
 
+/// Looks at the models of `provider`, in the open panel.
+fn look_at(provider: &str, cx: &mut VisualTestContext) {
+    let id = format!("judge-provider-{provider}");
+    cx.update(|window, cx| window.click(id, cx));
+    advance(cx, PANEL * 2);
+}
+
 #[gpui_kit::test]
 fn a_model_choice_opens_on_the_recommended_model_selected(cx: &mut TestAppContext) {
     let (_, cx, seen) = host(cx, Chosen::First);
     assert_eq!(
         label("judge-model", cx).as_deref(),
-        Some("Claude · Opus · recommended"),
-        "nothing chosen: the recommended model is the one selected, marked"
+        Some("Claude · Opus · high"),
+        "nothing chosen: the recommended model is the one that applies"
     );
     assert_eq!(
         label("judge-cost", cx).as_deref(),
         Some("Each decision is a turn of this model, on your own quota.")
     );
     open(cx);
-    // The models, `<provider> · <model>`, grouped by provider; no row is the rule.
-    assert_eq!(
-        label("judge-model-claude-opus", cx).as_deref(),
-        Some("Claude · Opus · recommended")
-    );
-    assert_eq!(
-        label("judge-model-claude-haiku", cx).as_deref(),
-        Some("Claude · Haiku")
-    );
-    assert!(label("judge-model-first", cx).is_none());
-    assert_eq!(label("judge-model-group-1", cx).as_deref(), Some("Claude"));
-    assert_eq!(label("judge-model-group-2", cx).as_deref(), Some("Codex"));
-    assert!(label("judge-model-group-3", cx).is_none());
+    // The recommended one is chosen and marked; no row is the rule.
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("judge-model-claude-opus").selected(),
+            Some(true)
+        );
+        assert!(window.try_find("judge-model-first").is_none());
+    });
+    look_at("codex", cx);
     cx.update(|window, cx| window.click("judge-model-codex-gpt-5", cx));
     assert_eq!(
         seen.borrow().last(),
         Some(&(Chosen::Model("codex".into(), Some("gpt-5".into())), None))
     );
     advance(cx, PANEL * 2);
-    assert_eq!(label("judge-model", cx).as_deref(), Some("Codex · GPT-5"));
+    assert_eq!(
+        label("judge-model", cx).as_deref(),
+        Some("Codex · GPT-5 · medium")
+    );
     assert_eq!(pending_frames(cx), 0);
 }
 
@@ -158,7 +164,7 @@ fn choosing_the_recommended_model_back_clears_the_choice(cx: &mut TestAppContext
     advance(cx, PANEL * 2);
     assert_eq!(
         label("judge-model", cx).as_deref(),
-        Some("Claude · Opus · recommended")
+        Some("Claude · Opus · high")
     );
 }
 
@@ -167,7 +173,7 @@ fn a_model_choice_has_no_none_entry(cx: &mut TestAppContext) {
     let (_, cx, _) = host(cx, Chosen::Model("claude".into(), Some("haiku".into())));
     open(cx);
     let options: Vec<String> = cx.update(|window, _| {
-        ["claude-opus", "claude-haiku", "codex-gpt-5"]
+        ["claude-opus", "claude-haiku"]
             .iter()
             .map(|key| {
                 window
@@ -188,86 +194,6 @@ fn a_model_choice_has_no_none_entry(cx: &mut TestAppContext) {
         assert!(window.try_find("judge-model-none").is_none());
         assert!(window.try_find_by_label("None").is_none());
     });
-}
-
-#[gpui_kit::test]
-fn the_effort_unfolds_only_for_a_model_with_efforts(cx: &mut TestAppContext) {
-    let (view, cx, seen) = host(cx, Chosen::Model("claude".into(), Some("haiku".into())));
-    assert!(!shown("judge-effort", cx), "Haiku has no effort");
-    open(cx);
-    cx.update(|window, cx| window.click("judge-model-claude-opus", cx));
-    // It unfolds beside the model: narrower than its full width midway, whole at the end.
-    advance(cx, PANEL / 3);
-    let midway = cx.update(|window, _| window.find("judge-effort-block").bounds().size.width);
-    advance(cx, PANEL);
-    let whole = cx.update(|window, _| window.find("judge-effort-block").bounds().size.width);
-    assert!(midway < whole, "{midway:?} < {whole:?}");
-    assert!(shown("judge-effort", cx));
-    assert_eq!(
-        label("judge-effort", cx).as_deref(),
-        Some("high · recommended"),
-        "the effort that applies is selected, marked, never a row named default"
-    );
-    cx.update(|window, cx| window.click("judge-effort", cx));
-    advance(cx, ENTER * 2);
-    cx.update(|window, cx| window.click("judge-effort-low", cx));
-    assert_eq!(
-        seen.borrow().last(),
-        Some(&(Chosen::Model("claude".into(), None), Some("low".into())))
-    );
-    advance(cx, PANEL * 2);
-    // Back on the recommended effort: the choice clears.
-    cx.update(|window, cx| window.click("judge-effort", cx));
-    advance(cx, ENTER * 2);
-    cx.update(|window, cx| window.click("judge-effort-high", cx));
-    assert_eq!(seen.borrow().last(), Some(&(Chosen::First, None)));
-    advance(cx, PANEL * 2);
-    // A model without efforts: it folds away.
-    view.update(cx, |host, cx| {
-        host.chosen = Chosen::Model("claude".into(), Some("haiku".into()));
-        host.effort = None;
-        cx.notify();
-    });
-    advance(cx, PANEL / 3);
-    assert!(shown("judge-effort-block", cx), "it folds, not vanishes");
-    advance(cx, PANEL);
-    assert!(!shown("judge-effort-block", cx));
-    assert_eq!(pending_frames(cx), 0);
-}
-
-#[gpui_kit::test]
-fn no_model_choice_offers_a_default_effort_row(cx: &mut TestAppContext) {
-    let (view, cx, _) = host(cx, Chosen::Model("claude".into(), Some("opus".into())));
-    cx.update(|window, cx| window.click("judge-effort", cx));
-    advance(cx, ENTER * 2);
-    // The efforts, the recommended one marked; no row is "default" nor stands for an effort
-    // unnamed.
-    for (key, said) in [("high", "high · recommended"), ("low", "low")] {
-        assert_eq!(
-            label(&format!("judge-effort-{key}"), cx).as_deref(),
-            Some(said)
-        );
-    }
-    cx.update(|window, _| {
-        assert!(window.try_find("judge-effort-default").is_none());
-        assert!(window.try_find_by_label("Default").is_none());
-    });
-    cx.update(|window, cx| window.click("judge-effort-low", cx));
-    advance(cx, PANEL * 2);
-    // The model row neither: open the model's select on every model.
-    open(cx);
-    for key in ["claude-opus", "claude-haiku", "codex-gpt-5"] {
-        let said = label(&format!("judge-model-{key}"), cx).unwrap();
-        assert!(!said.to_lowercase().contains("default"), "{said}");
-    }
-    cx.update(|window, cx| window.click("judge-model-codex-gpt-5", cx));
-    advance(cx, PANEL * 2);
-    view.update(cx, |_, cx| cx.notify());
-    assert_eq!(
-        label("judge-effort", cx).as_deref(),
-        Some("medium · recommended")
-    );
-    assert_eq!(pending_frames(cx), 0);
 }
 
 #[gpui_kit::test]
@@ -323,12 +249,13 @@ fn a_compact_model_choice_without_label_keeps_its_accessible_name(cx: &mut TestA
     });
 }
 
-/// Chooses `level` in the effort's select.
+/// Chooses `level` at the foot of the panel, which it opens and closes.
 fn choose_effort(level: &str, cx: &mut VisualTestContext) {
-    cx.update(|window, cx| window.click("judge-effort", cx));
-    advance(cx, ENTER * 2);
+    open(cx);
     let key = format!("judge-effort-{level}");
     cx.update(|window, cx| window.click(key, cx));
+    advance(cx, PANEL * 2);
+    cx.simulate_keystrokes("escape");
     advance(cx, PANEL * 2);
 }
 
@@ -345,11 +272,7 @@ fn choosing_the_recommended_effort_back_clears_the_choice(cx: &mut TestAppContex
     assert_eq!(seen.borrow().last(), Some(&(Chosen::First, None)));
     assert_eq!(
         label("judge-model", cx).as_deref(),
-        Some("Claude · Opus · recommended")
-    );
-    assert_eq!(
-        label("judge-effort", cx).as_deref(),
-        Some("high · recommended")
+        Some("Claude · Opus · high")
     );
 }
 
@@ -384,8 +307,8 @@ fn with_no_recommended_entry_the_first_model_applies(cx: &mut TestAppContext) {
     let (_, cx, seen) = host_with(cx, Chosen::First, models);
     assert_eq!(
         label("judge-model", cx).as_deref(),
-        Some("Claude · Opus"),
-        "nothing is marked when the screen marks nothing"
+        Some("Claude · Opus · high"),
+        "the first one applies when the screen marks nothing"
     );
     choose_effort("low", cx);
     assert_eq!(
@@ -410,9 +333,10 @@ fn the_recommended_entry_given_first_is_the_one_selected(cx: &mut TestAppContext
     let (_, cx, seen) = host_with(cx, Chosen::First, models);
     assert_eq!(
         label("judge-model", cx).as_deref(),
-        Some("Claude · Models not known yet · recommended")
+        Some("Claude · Models not known yet")
     );
     open(cx);
+    look_at("codex", cx);
     cx.update(|window, cx| window.click("judge-model-codex-gpt-5", cx));
     assert_eq!(
         seen.borrow().last(),
@@ -429,19 +353,65 @@ fn a_recommended_entry_may_say_for_what(cx: &mut TestAppContext) {
             .recommended_as("recommended for Codex"),
     ];
     let (_, cx, seen) = host_with(cx, Chosen::First, models);
-    assert_eq!(
-        label("judge-model", cx).as_deref(),
-        Some("Claude · Opus · recommended for Claude")
-    );
     open(cx);
     assert_eq!(
-        label("judge-model-codex-gpt-5", cx).as_deref(),
-        Some("Codex · GPT-5 · recommended for Codex")
+        label("judge-model-claude-opus-note", cx).as_deref(),
+        Some("recommended for Claude")
     );
+    look_at("codex", cx);
     // It is recommended all the same: chosen, it reports its provider with no model.
     cx.update(|window, cx| window.click("judge-model-codex-gpt-5", cx));
     assert_eq!(
         seen.borrow().last(),
         Some(&(Chosen::Model("codex".into(), None), None))
     );
+}
+
+#[gpui_kit::test]
+fn a_choice_that_is_no_model_comes_before_them(cx: &mut TestAppContext) {
+    struct Inherits(Chosen);
+    impl Render for Inherits {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let this = cx.entity().downgrade();
+            div().size_full().p(px(16.)).child(
+                ModelChoice::new("judge", "Model", self.0.clone())
+                    .inherited("Opus for Claude")
+                    .choice("own", "Each its own", "Nothing is shared.")
+                    .models(models())
+                    .on_choose(move |chosen, _, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.0 = chosen;
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+            )
+        }
+    }
+    init(cx);
+    let (view, cx) = cx.add_window_view(|_, _| Inherits(Chosen::First));
+    cx.simulate_resize(size(px(900.), px(700.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(label("judge-model", cx).as_deref(), Some("As in Settings"));
+    open(cx);
+    assert_eq!(
+        label("judge-no-effort", cx).as_deref(),
+        Some("It follows the model.")
+    );
+    // The keys go through them as through the models.
+    cx.simulate_keystrokes("down enter");
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.0.clone()),
+        Chosen::Choice("own".into())
+    );
+    assert_eq!(label("judge-model", cx).as_deref(), Some("Each its own"));
+    cx.simulate_keystrokes("down enter");
+    advance(cx, PANEL * 2);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.0.clone()),
+        Chosen::Model("claude".into(), None)
+    );
+    cx.update(|window, cx| window.click("judge-model-first", cx));
+    assert_eq!(view.read_with(cx, |this, _| this.0.clone()), Chosen::First);
 }

@@ -1458,20 +1458,20 @@ fn models(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement
 }
 
 #[test]
-fn a_model_is_chosen_from_a_select_or_from_the_columns_of_a_menu() {
+fn a_model_is_chosen_from_a_field_or_from_a_button() {
     let large = "Model(\"acme\", Some(\"large\"))";
     let (client, view) = page(models);
     client.find(Role::Group, "Review with");
-    client.click(Role::ComboBox, "Acme · Small");
-    client.click(Role::ListBoxOption, "Acme · Large");
+    client.click(Role::ComboBox, "Acme · Small · low");
+    client.click(Role::ListBoxOption, "Large");
     assert_eq!(told(&client, &view), [large]);
 
     let (client, view) = page(models);
     client.click(Role::Button, "Acme · Small · low");
-    let small = client.find(Role::MenuItemRadio, "Small").node;
+    let small = client.find(Role::ListBoxOption, "Small").node;
     assert_eq!(small.toggled(), Some(Toggled::True));
-    client.find(Role::MenuItemRadio, "high");
-    client.click(Role::MenuItemRadio, "Large");
+    client.find(Role::RadioButton, "high");
+    client.click(Role::ListBoxOption, "Large");
     assert_eq!(told(&client, &view), [large]);
 }
 
