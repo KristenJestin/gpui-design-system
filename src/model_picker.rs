@@ -491,6 +491,8 @@ struct Line {
     under: Option<(SharedString, bool)>,
     /// At the end of the line.
     end: Option<SharedString>,
+    /// Why it cannot be taken, past it.
+    taken: Option<SharedString>,
     mark: Option<Option<Icon>>,
     chosen: bool,
     off: bool,
@@ -505,6 +507,7 @@ impl Line {
             note: None,
             under: None,
             end: None,
+            taken: None,
             mark: None,
             chosen,
             off: false,
@@ -525,6 +528,7 @@ impl Line {
             self.note.as_ref().map(|(note, _)| note.as_ref()),
             self.under.as_ref().map(|(under, _)| under.as_ref()),
             self.end.as_deref(),
+            self.taken.as_deref(),
         ]
         .into_iter()
         .flatten()
@@ -569,14 +573,16 @@ impl Line {
                 .id(named(format!("{row}-{name}").into()))
                 .says_again(text.clone())
         };
-        let end = self.end.map(|end| {
-            said("end", &end)
+        let aside = |name: &str, text: SharedString| {
+            said(name, &text)
                 .flex_none()
                 .text_lines(FontRole::Ui, 11.5, 17.)
                 .text_color(quiet)
-                .child(end)
+                .child(text)
                 .test_support()
-        });
+        };
+        let end = self.end.map(|end| aside("end", end));
+        let taken = self.taken.map(|taken| aside("taken", taken));
         let words = div()
             .flex_1()
             .min_w_0()
@@ -630,6 +636,7 @@ impl Line {
                 .children(glyph.map(|glyph| mark(glyph, 16., p.mute)))
                 .child(words)
                 .children(end)
+                .children(taken)
                 .when(on > 0., |d| {
                     // Its room comes and goes with it: what ends the other lines is at their edge.
                     let tick = icon(Icon::Check).size(px(14.)).text_color(p.text);
@@ -855,6 +862,8 @@ impl ModelPicker {
             (Some((maker, _)), false) => Some(maker.clone()),
             (None, _) => None,
         };
+        line.off = m.taken.is_some();
+        line.taken = m.taken.clone();
         line
     }
 
@@ -1568,7 +1577,8 @@ impl ModelPicker {
             if state.query != query {
                 state.query = query.clone();
                 state.accounts = false;
-                state.active = (searching && !lines.is_empty()).then_some(first);
+                let takes = || (first..acts.len()).find(|line| acts[*line].is_some());
+                state.active = searching.then(takes).flatten();
                 state.scroll = ScrollHandle::new();
                 state.reveal = !searching;
             }
