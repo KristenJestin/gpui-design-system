@@ -163,13 +163,12 @@ struct First {
 pub struct ModelChoice {
     id: ElementId,
     label: SharedString,
-    chosen: Chosen,
     effort: Option<SharedString>,
     first: Option<First>,
     follows: bool,
     choices: Vec<SelectOption>,
     models: Vec<ModelEntry>,
-    /// The picker as the application set it, its choice and its models aside.
+    /// The picker as the application set it, its models and its effort aside.
     picker: ModelPicker,
     picked: bool,
     compact: bool,
@@ -191,10 +190,9 @@ impl ModelChoice {
     ) -> Self {
         let id = id.into();
         Self {
-            picker: ModelPicker::new(id.clone(), chosen.clone()),
+            picker: ModelPicker::new(id.clone(), chosen),
             id: ElementId::Name(id),
             label: label.into(),
-            chosen,
             effort: None,
             first: None,
             follows: false,
