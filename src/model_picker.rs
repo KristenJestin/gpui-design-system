@@ -460,6 +460,12 @@ fn named(id: SharedString) -> ElementId {
     ElementId::Name(id)
 }
 
+/// A press on `element` leaves the keyboard where it is: the caret in the search field, or what had
+/// the focus before the panel opened.
+fn keeps_focus<E: InteractiveElement>(element: E) -> E {
+    element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
 /// `value` as a part of an id.
 pub(crate) fn key(value: &str) -> String {
     value.replace(['/', ' '], "-")
@@ -1040,15 +1046,13 @@ impl ModelPicker {
                 .child(button);
             marks.push(tipped(tip, said, SIDE, window, cx).into_any_element());
         }
-        div()
+        keeps_focus(div())
             .id(named(self.part("providers")))
             .role(Role::TabList)
             .flex_none()
             .h_full()
             .flex()
             .gap(px(BETWEEN))
-            // The caret stays in the search field.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .child(div().flex().flex_col().gap(px(4.)).children(marks))
             .child(div().w(look().border).h_full().bg(p.line))
             .test_support()
@@ -1157,12 +1161,11 @@ impl ModelPicker {
     fn lacking(&self, why: &SharedString, panel: &Entity<Panel>, p: Palette) -> AnyElement {
         let see = self.on_see.clone().map(|see| {
             let panel = panel.clone();
-            Button::secondary(named(self.part("see")), self.words.see.clone()).on_click(
-                move |_, window, cx| {
-                    panel.update(cx, |panel, cx| panel.hide(window, cx));
-                    see(window, cx);
-                },
-            )
+            let button = Button::secondary(named(self.part("see")), self.words.see.clone());
+            button.on_click(move |_, window, cx| {
+                panel.update(cx, |panel, cx| panel.hide(window, cx));
+                see(window, cx);
+            })
         });
         div()
             .size_full()
@@ -1316,7 +1319,7 @@ impl ModelPicker {
             true => button.idle(true),
             false => {
                 let panel = panel.clone();
-                button
+                keeps_focus(button)
                     .cursor_pointer()
                     .unfolds(window, open, move |window, cx| {
                         panel.update(cx, |panel, cx| match panel.open {
@@ -1656,23 +1659,20 @@ impl ModelPicker {
             .gap(px(BETWEEN))
             .children(side)
             .child(
-                div()
+                keeps_focus(div())
                     .id(models_id)
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .opacity(shown)
-                    // The caret stays in the search field.
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .child(list)
                     .test_support(),
             );
         let before = (first > 0).then(|| {
-            div()
+            keeps_focus(div())
                 .flex()
                 .flex_col()
                 .gap(px(APART))
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .children(drawn)
         });
         let foot = self.foot(seen, inner, p, window, cx);

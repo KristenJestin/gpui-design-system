@@ -42,6 +42,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "what `unfolds` does: the scan asks its callers for the hand",
     ),
     (
+        "src/model_picker.rs",
+        "element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from taking the focus: what is pressed sets its own hand",
+    ),
+    (
+        "src/model_picker.rs",
+        "button.on_click(move |_, window, cx| {",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
         "src/quote.rs",
         "button.on_click(move |event, window, cx| on_remove(event, window, cx))",
         "a call on a `Button`, which sets its own hand while it can act",
