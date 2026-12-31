@@ -29,6 +29,7 @@ use crate::reveal::changed;
 use crate::theme::palette;
 use crate::tokens::{Afloat, Round, hover_over, icon_side, paint, tokens};
 use crate::typography::{FontRole, Type, room};
+use crate::uncovered::uncovered;
 
 /// The height of a picker's button, on the look's grid: the list opens this far below its top.
 const TRIGGER: f32 = 28.;
@@ -610,6 +611,10 @@ fn overlay(
         .flex_col()
         .children(held.map(|at| tail(id, at, p.card, p.line2)))
         .children(items)
+        // What is chosen from is in no toast's way: the one that says the last choice least of all.
+        .child(uncovered(ElementId::Name(
+            format!("{}-uncovered", id_text(id)).into(),
+        )))
         .test_support();
     let panel = match panel_dismiss {
         Some(dismiss) => dismiss_on_navigate(panel, move |window, cx| dismiss(window, cx)),

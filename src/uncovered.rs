@@ -1,5 +1,5 @@
-//! What a toast never covers: every text field of the kit, and what an application says of its own
-//! ([`uncovered`]). Each says where it is as it is laid out; the toasts go under it.
+//! What a toast never covers: every text field of the kit, every list that is open, and what an
+//! application says of its own ([`uncovered`]). Each says where it is as it is laid out; the toasts go under it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

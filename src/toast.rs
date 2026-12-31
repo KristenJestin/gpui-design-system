@@ -13,7 +13,7 @@
 //! notice ([`Toast::notice`]) is something told to the user, not a result: it stays eight seconds,
 //! can carry several buttons and a click on its lines, and is taken away with [`withdraw`].
 //!
-//! No toast is over a text field, nor over what an application says is never covered
+//! No toast is over a text field or an open list, nor over what an application says is never covered
 //! ([`uncovered`]): they go under it. An application with controls along the bottom or the right of
 //! its window says how much they take with [`keep_off`]. Their buttons and their crosses are stops of
 //! the Tab key, and Escape closes the one in front when nothing else is open.
