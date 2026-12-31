@@ -53,6 +53,8 @@ pub struct ProgressRing {
     share: Option<f32>,
     size: Pixels,
     label: Option<SharedString>,
+    /// Its colour, when it is not the accent.
+    ink: Option<Hsla>,
 }
 
 impl ProgressRing {
@@ -76,7 +78,14 @@ impl ProgressRing {
             share: None,
             size: px(SIDE),
             label: None,
+            ink: None,
         }
+    }
+
+    /// Drawn in `ink`: the accent says something of its own where the ring only goes on.
+    pub(crate) fn ink(mut self, ink: Hsla) -> Self {
+        self.ink = Some(ink);
+        self
     }
 
     /// The side of a ring alone (14 px unless told), its stroke following. Around a button the
@@ -210,7 +219,10 @@ fn draw(ring: ProgressRing, around: bool, window: &mut Window, cx: &mut App) -> 
     };
     crate::seen::note(&part(&ring.id, "fold"), shown);
     let ink = if lit { shown } else { shown * DIMMED };
-    let (track, ink) = (p.line2.opacity(shown), p.acc.opacity(ink));
+    let (track, ink) = (
+        p.line2.opacity(shown),
+        ring.ink.unwrap_or(p.acc).opacity(ink),
+    );
     let known = ring.share;
     let mut element = div()
         .id(ring.id)
@@ -232,6 +244,27 @@ fn draw(ring: ProgressRing, around: bool, window: &mut Window, cx: &mut App) -> 
         element = element.share(known);
     }
     Some(element.test_support().into_any_element())
+}
+
+/// A ring over the whole box of what holds it, `left` (0 to 1) of it still to go: it empties
+/// toward the top, from its end.
+pub(crate) fn left(left: f32, track: Hsla, ink: Hsla) -> impl IntoElement {
+    const STROKE: f32 = 2.;
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let radius = f32::from(bounds.size.width.min(bounds.size.height)) / 2. - STROKE;
+            for (sweep, colour) in [(1., track), (left, ink)] {
+                if sweep > 0.
+                    && let Some(path) = arc(bounds.center(), radius, 0., sweep, STROKE)
+                {
+                    window.paint_path(path, colour);
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 fn paint(

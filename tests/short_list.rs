@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, PANEL};
 use gpui_design_system::seen::seen;
-use gpui_design_system::toast::{NOTICE_STAYS, STAYS_AFTER_HOVER};
+use gpui_design_system::toast::NOTICE_STAYS;
 use gpui_design_system::{
     Button, CELL_GAP, GridCell, Icon, RemovableChip, ScrollStrip, Segmented, Stepper, StripHandle,
     Toast, ToastStack, toast,
@@ -757,7 +757,7 @@ fn taken_out(back: &Rc<Cell<usize>>) -> Toast {
 fn the_keyboard_reaches_the_action_of_a_message_that_waits_for_it(cx: &mut TestAppContext) {
     let (page, cx) = messages(cx);
     let back = Rc::new(Cell::new(0));
-    cx.update(|_, cx| toast(taken_out(&back).reachable(), cx));
+    cx.update(|_, cx| toast(taken_out(&back), cx));
     advance(cx, ENTER * 2);
     press("tab", &page, cx);
     assert!(focused("toast-1-action", cx));
@@ -771,14 +771,14 @@ fn the_keyboard_reaches_the_action_of_a_message_that_waits_for_it(cx: &mut TestA
     advance(cx, PANEL * 2);
     assert!(!there("toast-1", cx));
     // Left by the keyboard, it goes.
-    cx.update(|_, cx| toast(taken_out(&back).reachable(), cx));
+    cx.update(|_, cx| toast(taken_out(&back), cx));
     advance(cx, ENTER * 2);
     press("tab", &page, cx);
     advance(cx, NOTICE_STAYS * 2);
     assert!(there("toast-2", cx));
     cx.update(|window, cx| window.blur(cx));
     redraw(&page, cx);
-    advance(cx, STAYS_AFTER_HOVER + PANEL * 2);
+    advance(cx, NOTICE_STAYS + PANEL * 2);
     assert!(!there("toast-2", cx));
 }
 
@@ -831,10 +831,10 @@ fn without_the_new_options_nothing_changes(cx: &mut TestAppContext) {
     let (small, large) = (bounds("size-s", cx), bounds("size-l", cx));
     assert_eq!(small.right(), large.left(), "nothing between two choices");
     // The one stop of the page is the segmented control's.
+    advance(cx, NOTICE_STAYS + Duration::from_secs(1));
+    assert!(!there("toast-1", cx), "a notice leaves after its time");
     press("tab", &page, cx);
     assert!(focused("size", cx));
     press("tab", &page, cx);
     assert!(focused("size", cx), "no other");
-    advance(cx, NOTICE_STAYS + Duration::from_secs(1));
-    assert!(!there("toast-1", cx), "a notice leaves after its time");
 }

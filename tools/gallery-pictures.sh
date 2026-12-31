@@ -36,7 +36,7 @@ shots() {
     echo "gallery-$theme-custom-colour|$gallery|$light|click:g-swatch-custom|opens:gallery-$theme"
     echo "gallery-$theme-colour-row|$gallery|$light|click:g-ink|opens:gallery-$theme"
     echo "gallery-$theme-short-list|$gallery|$light|click:g-short-harbour-remove|opens:gallery-$theme"
-    # The toasts are at the bottom right: the left half says whether the page is whole.
+    # The toasts are over the middle of the top: the left half says whether the page is whole.
     components="components|1400x2000"
     echo "components-$theme|$components|$light||whole:700"
     echo "components-$theme-dialog|$components|--dialog $light||opens:components-$theme"

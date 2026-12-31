@@ -62,16 +62,17 @@ impl ShortList {
         self.places.remove(at);
         cx.notify();
         let this = cx.entity().downgrade();
-        let message = Toast::notice(format!("{} is taken out", PLACES[place].1))
-            .action("Put it back", move |_, cx| {
+        let message = Toast::success(format!("{} is taken out", PLACES[place].1)).undo(
+            "Put it back",
+            move |_, cx| {
                 this.update(cx, |list, cx| {
                     let at = at.min(list.places.len());
                     list.places.insert(at, place);
                     cx.notify();
                 })
                 .ok();
-            })
-            .reachable();
+            },
+        );
         toast(message, cx);
     }
 }

@@ -112,6 +112,7 @@ pub mod token_field;
 pub mod tokens;
 pub mod tree_tile;
 pub mod typography;
+mod uncovered;
 pub mod unfolding;
 
 use gpui_kit::App;

@@ -78,8 +78,8 @@ impl Progress {
         }
     }
 
-    /// The bar of a [`Usage`], filled in `ink`: 4 px high, it goes back too.
-    fn level(mut self, ink: Hsla) -> Self {
+    /// The bar of a [`Usage`] and of a toast, filled in `ink`: 4 px high, it goes back too.
+    pub(crate) fn level(mut self, ink: Hsla) -> Self {
         self.level = Some(ink);
         self
     }
