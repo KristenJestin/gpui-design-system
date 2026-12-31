@@ -1,5 +1,6 @@
-//! The toasts stay off what an application says is taken at the bottom and at the right of its
-//! window ([`keep_off`]), and follow it when it changes. On GPUI's test platform.
+//! The toasts are in the middle of what an application says is not taken at the right of its
+//! window ([`keep_off`]), and follow it when it changes; what is taken at the bottom bounds how far
+//! down they go. On GPUI's test platform.
 
 mod common;
 
@@ -68,9 +69,8 @@ fn toasts_stay_off_what_is_taken(cx: &mut TestAppContext) {
     take(&host, 56., 240., cx);
     advance(cx, PANEL * 2);
     let off = bounds("toast-1", cx);
-    assert_eq!(off.bottom(), free.bottom() - px(56.));
-    assert_eq!(off.right(), free.right() - px(240.));
-    assert_eq!(off.size, free.size);
+    assert_eq!(off.center().x, free.center().x - px(120.));
+    assert_eq!((off.top(), off.size), (free.top(), free.size));
 
     // A toast that comes afterwards comes at that place.
     cx.update(|window, cx| window.click("toast-1-dismiss", cx));
@@ -94,34 +94,31 @@ fn toasts_stay_off_what_is_taken(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn toasts_follow_a_bar_that_comes_and_goes(cx: &mut TestAppContext) {
+fn toasts_follow_a_column_that_comes_and_goes(cx: &mut TestAppContext) {
     let (host, cx) = window(cx);
     say(cx);
     let free = bounds("toast-1", cx);
-    let above = free.bottom() - px(56.);
+    let beside = free.left() - px(120.);
 
-    take(&host, 56., 0., cx);
+    take(&host, 0., 240., cx);
     advance(cx, PANEL / 2);
-    let on_the_way = bounds("toast-1", cx).bottom();
+    let on_the_way = bounds("toast-1", cx).left();
     assert!(
-        above < on_the_way && on_the_way < free.bottom(),
+        beside < on_the_way && on_the_way < free.left(),
         "{on_the_way:?} is between its two places"
     );
     advance(cx, PANEL);
-    assert_eq!(bounds("toast-1", cx).bottom(), above);
+    assert_eq!(bounds("toast-1", cx).left(), beside);
     assert_eq!(pending_frames(cx), 0);
 
     take(&host, 0., 0., cx);
-    advance(cx, PANEL / 2);
-    let on_the_way = bounds("toast-1", cx).bottom();
-    assert!(above < on_the_way && on_the_way < free.bottom());
-    advance(cx, PANEL);
+    advance(cx, PANEL * 2);
     assert_eq!(bounds("toast-1", cx), free);
     assert_eq!(pending_frames(cx), 0);
 
     cx.update(|_, cx| cx.set_reduce_motion(true));
-    take(&host, 56., 0., cx);
-    assert_eq!(bounds("toast-1", cx).bottom(), above, "at once");
+    take(&host, 0., 240., cx);
+    assert_eq!(bounds("toast-1", cx).left(), beside, "at once");
     assert_eq!(pending_frames(cx), 0);
 }
 
@@ -130,8 +127,6 @@ fn nothing_taken_changes_nothing(cx: &mut TestAppContext) {
     let (host, cx) = window(cx);
     say(cx);
     let free = bounds("toast-1", cx);
-    assert_eq!(free.right(), px(980.), "20 px off the right edge");
-
     let stack = host.read_with(cx, |host, _| host.stack.clone());
     let redraws = count_redraws(&stack, cx);
     for _ in 0..3 {

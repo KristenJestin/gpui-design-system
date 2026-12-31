@@ -266,7 +266,7 @@ fn toasts(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn a_toast_rises_at_the_bottom_right_and_a_success_leaves_after_its_time(cx: &mut TestAppContext) {
+fn a_toast_comes_down_at_the_top_and_a_success_leaves_after_its_time(cx: &mut TestAppContext) {
     let (_, cx) = toasts(cx);
     cx.update(|_, cx| {
         toast(
@@ -275,14 +275,14 @@ fn a_toast_rises_at_the_bottom_right_and_a_success_leaves_after_its_time(cx: &mu
         )
     });
     assert!(shown("toast-1", cx));
+    advance(cx, PANEL / 4);
     let first = bounds("toast-1", cx);
-    advance(cx, ENTER * 2);
+    advance(cx, PANEL * 2);
     let rested = bounds("toast-1", cx);
-    assert!(first.origin.y > rested.origin.y, "it rises into place");
-    assert_eq!(rested.size.width, px(360.));
+    assert!(first.top() < rested.top(), "it comes down into place");
     let viewport = cx.update(|window, _| window.viewport_size());
-    assert!((viewport.width - rested.right() - px(20.)).abs() < px(1.));
-    assert!((viewport.height - rested.bottom() - px(20.)).abs() < px(1.));
+    assert!((rested.center().x - viewport.width / 2.).abs() < px(1.));
+    assert!((rested.top() - px(14.)).abs() < px(1.));
     assert_eq!(pending_frames(cx), 0, "nothing is drawn while it waits");
 
     advance(cx, Duration::from_secs(4));
@@ -305,8 +305,9 @@ fn a_toast_with_a_long_unbroken_word_stays_inside_the_window(cx: &mut TestAppCon
     );
     let viewport = cx.update(|window, _| window.viewport_size());
     assert!(card.right() <= viewport.width && card.bottom() <= viewport.height);
+    assert!(card.size.width <= px(460.) && card.left() >= px(0.));
     // Each word is broken into lines, none wider than the room beside the icon and the cross.
-    assert!(title.size.height > px(19.5 * 1.5), "{title:?} is one line");
+    assert!(title.size.height > px(20. * 1.5), "{title:?} is one line");
     assert!(detail.size.height > px(19. * 1.5), "{detail:?} is one line");
     assert!(title.right() <= card.right() && detail.right() <= card.right());
 }
@@ -325,12 +326,12 @@ fn a_toast_that_quotes_an_item_title_keeps_it_on_one_line(cx: &mut TestAppContex
         )
     });
     advance(cx, ENTER * 2);
-    // The toast says the whole first line, and draws it on the one line of its title (19.5 px),
+    // The toast says the whole first line, and draws it on the one line of its title (20 px),
     // cut to the room the words leave, with its tooltip for the rest.
     let said = format!("Not detached from {title}");
     assert!(cx.update(|window, _| window.try_find_by_label(&said).is_some()));
     let line = bounds("toast-1-title", cx);
-    assert!(line.size.height < px(19.5 * 1.5), "{line:?} is one line");
+    assert!(line.size.height < px(20. * 1.5), "{line:?} is one line");
     let quoted = bounds("toast-1-title-title", cx);
     assert!(quoted.right() <= line.right(), "{quoted:?} in {line:?}");
 }
@@ -366,8 +367,8 @@ fn a_failure_stays_until_it_is_dismissed_and_several_stack(cx: &mut TestAppConte
     advance(cx, ENTER * 2);
     let (failure, success) = (bounds("toast-1", cx), bounds("toast-2", cx));
     assert!(
-        success.bottom() <= failure.top() || failure.bottom() <= success.top(),
-        "stacked, not on top of each other"
+        success.top() < failure.top() && success.bottom() < failure.bottom(),
+        "the newest is in front, the other shows under it"
     );
     advance(cx, Duration::from_secs(10));
     assert!(shown("toast-1", cx), "a failure stays");

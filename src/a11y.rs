@@ -12,8 +12,8 @@ use gpui_kit::accesskit::{ActionData, Node};
 use gpui_kit::base::input::{InputBaseState, InputModeKind};
 use gpui_kit::{
     A11ySubtreeBuilder, AccessibleAction, App, ClickEvent, Context, ElementId, Entity, Focusable,
-    Global, KeyboardClickEvent, ParentElement, Role, SharedString, StatefulInteractiveElement,
-    Styled, Subscription, Toggled, Window, WindowId, canvas,
+    Global, KeyboardClickEvent, ParentElement, Pixels, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Toggled, Window, WindowId, canvas, px,
 };
 
 /// The kit's own shorthands over GPUI's setters.
@@ -278,6 +278,9 @@ fn told<M: InputModeKind>(state: &InputBaseState<M>) -> Option<SharedString> {
     (!state.presentation().is_masked()).then(|| state.value())
 }
 
+/// What the frame of a field takes around its text, which no toast covers either.
+const FRAME: Pixels = px(10.);
+
 /// Says that `element` is a text field named `label`: the `Input` and `Textarea` of
 /// `gpui_kit::base::input` say nothing of themselves. `element` has an id and is drawn tight around the input of `state`:
 ///
@@ -301,9 +304,13 @@ pub fn text_input<E: StatefulInteractiveElement + ParentElement, M: InputModeKin
         (_, true) => Role::PasswordInput,
         _ => Role::TextInput,
     };
-    let element = element.named(role, label).children(crate::follow::stop(
-        state.focus_handle(cx).is_focused(window),
-    ));
+    let place = ElementId::from(("text-input-place", state.entity_id()));
+    let element = element
+        .named(role, label)
+        .children(crate::follow::stop(
+            state.focus_handle(cx).is_focused(window),
+        ))
+        .child(crate::uncovered::with_around(place, FRAME, window, cx));
     if !window.is_a11y_active() {
         return element;
     }

@@ -30,9 +30,9 @@ pub enum Round {
     Small,
     /// The controls and the lines of a list or of a menu.
     Control,
-    /// Cards, menus, toasts.
+    /// Cards, menus.
     Card,
-    /// Dialogs, and a field as large as one.
+    /// Dialogs, a field as large as one, a toast of several lines.
     Dialog,
 }
 

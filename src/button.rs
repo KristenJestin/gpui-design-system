@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AccessibleAction, Anchor, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
-    Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
+    Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
+    Render, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
     TestSupportExt, Transformation, Window, anchored, deferred, div, point, px, radians,
 };
 
@@ -104,6 +104,9 @@ const ARROW_NARROW: f32 = 19.;
 /// How far past its own edges a joined part is clipped: its shadow's room.
 const SPILL: f32 = 4.;
 
+/// The most a pill is high: a button of a toast.
+const PILL: Pixels = px(30.);
+
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
@@ -128,6 +131,7 @@ pub struct Button {
     pub(crate) outlined: bool,
     dashed: bool,
     icon_only: bool,
+    pill: bool,
     no_stop: bool,
     own_stop: bool,
     on_click: Option<OnClick>,
@@ -156,6 +160,7 @@ impl Button {
             outlined: false,
             dashed: false,
             icon_only: false,
+            pill: false,
             no_stop: false,
             own_stop: false,
             on_click: None,
@@ -311,6 +316,12 @@ impl Button {
         self
     }
 
+    /// Round at both ends, and a little lower than the others: in a toast.
+    pub(crate) fn pill(mut self) -> Self {
+        self.pill = true;
+        self
+    }
+
     /// A stop of the Tab key with a focus of its own, as a button of a dialog is, wherever it is.
     pub(crate) fn own_stop(mut self) -> Self {
         self.own_stop = true;
@@ -376,6 +387,7 @@ impl RenderOnce for Button {
         let height = f32::from(match self.kind {
             ButtonKind::Icon => sizes.icon_button,
             ButtonKind::Float => sizes.float_button,
+            _ if self.pill => sizes.button.min(PILL),
             _ => sizes.button,
         });
         // A dashed one is its outline.
@@ -445,7 +457,7 @@ impl RenderOnce for Button {
             .or_else(|| tooltip.clone())
             .unwrap_or_default();
 
-        let round = matches!(self.kind, ButtonKind::Round | ButtonKind::Float);
+        let round = self.pill || matches!(self.kind, ButtonKind::Round | ButtonKind::Float);
         let shape = if round {
             Surface::full()
         } else {

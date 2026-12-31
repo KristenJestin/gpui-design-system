@@ -215,7 +215,7 @@ gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, toke
 ```
 
 - **Radii** (`Round`): `Small` for a tag, a box to tick, a tooltip; `Control` for the controls and the
-  lines; `Card` for cards, menus and toasts; `Dialog`. A pill stays one, and a ring around a surface
+  lines; `Card` for cards and menus; `Dialog`, for a toast of several lines too. A pill stays one, and a ring around a surface
   is as much rounder as it is away from it. They are for a look whose corners are `Rounded`.
 - **Texts** (`TextStep`): `Title`, `Large`, `Heading`, `Reading`, `Interface`, `Detail`, `Code`,
   `Small`, each a size, a line and a weight. Every text of the kit is on one, by its face and its
@@ -1417,11 +1417,46 @@ While it is held, the button is pressed and filled as a chosen one. A held butto
 `on_click` is not told. An accessibility client can only click: a click holds, the next one lets
 go, and the button's toggled state says which it is.
 
-## Toasts off the controls
+## Toasts
 
-Toasts sit at the bottom right of the window, above everything. An application with a bar of
-controls along the bottom, or a column of them at the right, says how much they take, and the
-toasts stay off them and move there when it changes:
+A toast says what one would not see otherwise: what happened elsewhere, what can be undone, what
+failed, what goes on, a question asked from elsewhere. What shows on the page itself needs none.
+
+They stand at the top of the window, in its middle, each as wide as what it says, up to 460 px, and
+each with a cross. The newest is in front, two more show behind it, and never more. The pointer or
+the keyboard on them unfolds them and stops their time.
+
+| | It stays | |
+|---|---|---|
+| `Toast::success(words)` | 4 s | |
+| `.undo(label, run)` | 6.5 s | the time left goes around its icon |
+| `Toast::notice(words)` | 8 s | something told: buttons, a click on its lines (`on_open`) |
+| `Toast::failure(words)` | until its cross | |
+| `Toast::running(words)` | until its end is said | a ring that turns, and a bar with `.share(0.4)` |
+| `.stays()` on any | until it is answered | |
+
+What goes on and its end are one toast: give both the same key.
+
+```rust
+toast(Toast::running("Copying recipes").detail("12 of 48 MB").share(0.25).keyed("copy"), cx);
+// Later:
+toast(Toast::success("recipes is copied").keyed("copy"), cx);
+```
+
+`.icon(icon)` gives another icon than the kind's, `.leading(draw)` a picture in its place: who speaks.
+
+**Never over a field.** A toast that would cover a text field of the kit goes under it. An
+application says the same of what is its own with `uncovered`, a child that takes no room:
+
+```rust
+use gpui_design_system::toast::uncovered;
+
+div().child(yes).child(no).child(uncovered("answers", window, cx))
+```
+
+An application with a bar of controls along the bottom, or a column of them at the right, says how
+much they take: the toasts are in the middle of what is left, never go down to the bar, and move
+there when it changes. The same value said again costs nothing.
 
 ```rust
 use gpui_design_system::toast::keep_off;
@@ -1430,11 +1465,9 @@ use gpui_design_system::toast::keep_off;
 keep_off(bar_height, column_width, cx);
 ```
 
-The same value said again costs nothing. In a window too small for both, the toast stays inside.
-
-A short message with one action is a `Toast::notice(words).action(label, f)`. When what it offers is
-nowhere else (put back what was just taken out), `.reachable()` makes its button and its cross stops
-of the Tab key, and it stays while the keyboard is on them.
+**The keyboard.** The buttons and the crosses of the toasts in sight are stops of the Tab key.
+Escape closes the one in front when nothing else is open and nothing else took the key; once one
+that had the focus is closed, the focus goes back where it was.
 
 ## The Tab key
 

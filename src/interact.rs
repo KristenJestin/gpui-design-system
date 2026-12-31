@@ -127,6 +127,16 @@ pub fn keys_held(cx: &App) -> bool {
     })
 }
 
+/// Whether anything is open over the page of `window`: a dialog, a list, a drawer.
+pub(crate) fn overlay_open(window: &Window, cx: &App) -> bool {
+    let here = window.window_handle().window_id();
+    cx.try_global::<Overlays>().is_some_and(|open| {
+        let open = open.0.borrow();
+        open.iter()
+            .any(|overlay| overlay.window == here && overlay.drawn.strong_count() > 0)
+    })
+}
+
 /// Dismisses the topmost open overlay, as the mouse's back and forward buttons do. Whether there
 /// was one.
 pub fn dismiss_top_overlay(window: &mut Window, cx: &mut App) -> bool {

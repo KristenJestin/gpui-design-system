@@ -145,7 +145,7 @@ fn a_notice_stays_while_it_is_hovered_and_leaves_after_its_time(cx: &mut TestApp
     advance(cx, PANEL * 2);
     assert!(
         !shown("toast-1", cx),
-        "and leaves once the pointer has left"
+        "and leaves once the pointer has left, after the time it had"
     );
     assert_eq!(pending_frames(cx), 0);
 }
