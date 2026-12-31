@@ -31,9 +31,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, ElementId, Entity,
     FocusHandle, Global, InteractiveElement, IntoElement, MouseExitEvent, MouseMoveEvent,
-    ParentElement, Pixels, Render, Role, SharedString, Size, StatefulInteractiveElement, Styled,
-    Subscription, Task, TestSupportExt, WeakEntity, Window, WindowId, anchored, canvas, deferred,
-    div, point, px,
+    ParentElement, Pixels, Render, Role, SharedString, Size, Styled, Subscription, Task,
+    TestSupportExt, WeakEntity, Window, WindowId, anchored, canvas, deferred, div, point, px,
 };
 
 use crate::a11y::{OVER_DIALOGS, Says as _};
@@ -381,11 +380,11 @@ pub fn withdraw(key: &str, cx: &mut App) {
     };
     stack
         .update(cx, |stack, cx| {
-            if let Some(number) = stack
+            let number = stack
                 .there()
                 .find(|live| live.toast.key.as_deref() == Some(key))
-                .map(|live| live.number)
-            {
+                .map(|live| live.number);
+            if let Some(number) = number {
                 stack.dismiss(number, cx);
             }
         })
