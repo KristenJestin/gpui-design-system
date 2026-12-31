@@ -590,16 +590,14 @@ impl RenderOnce for Tabs {
                         window,
                         AccessibleAction::ShowContextMenu,
                         move |_, window, cx| asked(at, under(left), window, cx),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        move |event, window, cx| {
+                    );
+                    element =
+                        element.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                             cx.stop_propagation();
                             // It leaves the focus where it was, as any press on the tabs.
                             window.prevent_default();
                             on_menu(at, event.position, window, cx);
-                        },
-                    );
+                        });
                 }
                 element = match on_choose.clone().filter(|_| at != chosen) {
                     Some(on_choose) => element
