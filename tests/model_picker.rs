@@ -503,6 +503,28 @@ fn a_model_says_who_makes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_model_that_is_taken_is_greyed_with_a_word_and_is_not_chosen(cx: &mut TestAppContext) {
+    let mut models = models();
+    models[1] = models[1].clone().taken("In the list");
+    let (_, cx, seen) = placed(cx, aster(), false, models, providers());
+    open(cx);
+    let spark = "picker-model-aster-spark";
+    assert_eq!(
+        label(&format!("{spark}-taken"), cx).as_deref(),
+        Some("In the list")
+    );
+    click(spark, cx);
+    assert!(seen.borrow().is_empty());
+    // The keys pass over it, in a search too.
+    press("down", cx);
+    assert_eq!(selected(spark, cx), Some(false));
+    write("spark", cx);
+    assert!(shown(spark, cx), "it is found all the same");
+    press("enter", cx);
+    assert!(seen.borrow().is_empty());
+}
+
+#[gpui_kit::test]
 fn the_keyboard_goes_back_where_it_was(cx: &mut TestAppContext) {
     let (view, cx, _) = host(cx, aster());
     let elsewhere = view.read_with(cx, |host, _| host.elsewhere.clone());

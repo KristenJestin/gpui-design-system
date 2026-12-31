@@ -48,6 +48,8 @@ pub struct ModelEntry {
     pub(crate) mark: Option<SharedString>,
     pub(crate) proposes: Option<SharedString>,
     pub(crate) maker: Option<(SharedString, Option<Icon>)>,
+    /// Why it cannot be chosen here.
+    pub(crate) taken: Option<SharedString>,
     /// It is not offered: only what is chosen says it.
     pub(crate) unlisted: bool,
 }
@@ -70,6 +72,7 @@ impl ModelEntry {
             mark: None,
             proposes: None,
             maker: None,
+            taken: None,
             unlisted: false,
         }
     }
@@ -113,6 +116,13 @@ impl ModelEntry {
     /// its line, and its mark before the model's name. A maker with no mark has its name alone.
     pub fn maker(mut self, name: impl Into<SharedString>, mark: Option<Icon>) -> Self {
         self.maker = Some((name.into(), mark));
+        self
+    }
+
+    /// It is there and cannot be chosen, greyed, `word` saying why at the end of its line (`In the
+    /// list`, where each line of a list chooses another model).
+    pub fn taken(mut self, word: impl Into<SharedString>) -> Self {
+        self.taken = Some(word.into());
         self
     }
 
