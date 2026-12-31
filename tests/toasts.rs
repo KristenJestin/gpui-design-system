@@ -451,5 +451,6 @@ fn with_reduced_motion_they_are_simply_there(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.click("toast-1-dismiss", cx));
     cx.run_until_parked();
     assert!(!there("toast-1", cx), "and gone at once");
+    advance(cx, HOVER);
     assert_eq!(pending_frames(cx), 0);
 }

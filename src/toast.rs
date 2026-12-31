@@ -735,8 +735,11 @@ impl ToastStack {
         if !within {
             return;
         }
+        if self.there().next().is_some() {
+            window.focus(&self.focus, cx);
+            return;
+        }
         match self.before.take() {
-            _ if self.there().next().is_some() => window.focus(&self.focus, cx),
             Some(before) => window.focus(&before, cx),
             None => window.blur(cx),
         }
@@ -959,10 +962,16 @@ impl ToastStack {
             .child(title)
             .children(detail)
             .children(bar);
+        // Beside buttons they keep some room, or what they take when that is less: a letter is about
+        // this wide.
+        let least = match toast.actions.is_empty() {
+            true => 0.,
+            false => (toast.title.chars().count() as f32 * 5. + 28.).min(WORDS),
+        };
         let body = div()
             .id(name("open"))
             .flex_1()
-            .min_w(px(WORDS).min(room / 2.))
+            .min_w(px(least).min(room / 2.))
             .flex()
             .map(|d| {
                 if two {
