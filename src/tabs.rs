@@ -30,12 +30,13 @@ use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, FocusHandle, Font, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, TextRun, Window, canvas, div, point, px,
+    AccessibleAction, AnyElement, App, ElementId, FocusHandle, Font, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Pixels, Point, RenderOnce, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, TextRun, Window, canvas, div,
+    point, px,
 };
 
-use crate::a11y::Says as _;
+use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
 use crate::color::mix;
 use crate::cut::tipped_when_cut;
@@ -44,6 +45,7 @@ use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
 use crate::look::{Radius, Shaped as _, Side, Surface, Which, look};
+use crate::menu::{MENU_HINT, opens_menu};
 use crate::motion::{Motion, PANEL, SWAP_FROM};
 use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
@@ -60,6 +62,7 @@ struct Counted {
 
 type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 type OnClose = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+type OnMenu = Box<dyn Fn(usize, Point<Pixels>, &mut Window, &mut App) + 'static>;
 
 /// The widest a tab's name is drawn: a longer one is cut and said whole in a tooltip.
 const MAX_NAME: f32 = 180.;
@@ -127,6 +130,7 @@ pub struct Tabs {
     chosen: usize,
     on_choose: Option<OnChoose>,
     on_close: Option<OnClose>,
+    on_menu: Option<OnMenu>,
 }
 
 impl Tabs {
@@ -141,6 +145,7 @@ impl Tabs {
             chosen,
             on_choose: None,
             on_close: None,
+            on_menu: None,
         }
     }
 
@@ -191,6 +196,19 @@ impl Tabs {
     /// it and says which one is chosen from then on.
     pub fn on_close(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_close = Some(Box::new(f));
+        self
+    }
+
+    /// Called with the index of the tab whose menu is asked for, and where to open it (see
+    /// [`Menu::open_at`]): at the pointer for a right click, under the tab for the Menu key and
+    /// Shift+F10 on the chosen one. A tab that is not chosen stays so.
+    ///
+    /// [`Menu::open_at`]: crate::Menu::open_at
+    pub fn on_menu(
+        mut self,
+        f: impl Fn(usize, Point<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_menu = Some(Box::new(f));
         self
     }
 
@@ -421,6 +439,15 @@ impl RenderOnce for Tabs {
         };
         let on_choose: Option<Arc<OnChoose>> = self.on_choose.map(Arc::new);
         let on_close: Option<Arc<OnClose>> = self.on_close.map(Arc::new);
+        let on_menu: Option<Arc<OnMenu>> = self.on_menu.map(Arc::new);
+        // The bottom left of a tab in the window, wherever the row is scrolled to.
+        let under = {
+            let scroll = scroll.clone();
+            move |left: f32| {
+                let row = scroll.bounds();
+                point(row.left() + scroll.offset().x + px(left), row.bottom())
+            }
+        };
         let live: Vec<bool> = rows
             .iter()
             .filter(|(_, gone, _)| !gone)
@@ -556,6 +583,24 @@ impl RenderOnce for Tabs {
                         }
                     });
                 }
+                if let Some(on_menu) = on_menu.clone() {
+                    let (asked, under, left) = (on_menu.clone(), under.clone(), lefts[row]);
+                    element = asked_where_placed(
+                        element,
+                        window,
+                        AccessibleAction::ShowContextMenu,
+                        move |_, window, cx| asked(at, under(left), window, cx),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        move |event, window, cx| {
+                            cx.stop_propagation();
+                            // It leaves the focus where it was, as any press on the tabs.
+                            window.prevent_default();
+                            on_menu(at, event.position, window, cx);
+                        },
+                    );
+                }
                 element = match on_choose.clone().filter(|_| at != chosen) {
                     Some(on_choose) => element
                         .cursor_pointer()
@@ -653,6 +698,7 @@ impl RenderOnce for Tabs {
             .track_scroll(&scroll)
             .on_scroll(on_wheel)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .when(on_menu.is_some(), |d| d.aria_description(MENU_HINT))
             .children(tabs)
             .child(
                 div()
@@ -680,7 +726,18 @@ impl RenderOnce for Tabs {
         }
         if !live.is_empty() {
             let count = live.len();
+            let chosen_left = rows
+                .iter()
+                .zip(&lefts)
+                .filter(|((_, gone, _), _)| !gone)
+                .nth(chosen)
+                .map_or(0., |(_, left)| *left);
             list = list.on_key_down(move |event, window, cx| {
+                if let Some(on_menu) = on_menu.as_ref().filter(|_| opens_menu(&event.keystroke)) {
+                    cx.stop_propagation();
+                    on_menu(chosen, under(chosen_left), window, cx);
+                    return;
+                }
                 if event.keystroke.modifiers.modified() {
                     return;
                 }

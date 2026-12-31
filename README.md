@@ -948,6 +948,9 @@ one is chosen next; the marker slides to it.
 - Tabs never shrink: without the room they scroll sideways, the chosen one brought into sight.
 - The tabs are one stop of the Tab key: the arrows go round them, Home and End the first and the
   last, Delete closes the chosen one, and the focus stays on the tabs.
+- `.on_menu(f)` is told the index of the tab whose menu is asked for and the point to open it at:
+  the pointer for a right click, under the tab for the Menu key and Shift+F10 on the chosen one.
+  The tab is not chosen by it. The application opens a `Menu::context` there with `open_at`.
 
 ## A list the keys move
 
