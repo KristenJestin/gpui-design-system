@@ -107,6 +107,11 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "a right click opens a row's menu: the row shows the hand its own click needs",
     ),
     (
+        "src/tabs.rs",
+        "element.on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "a right click asks for the menu of a tab: the tab shows the hand its own click needs",
+    ),
+    (
         "src/interact.rs",
         "element.on_mouse_down(MouseButton::Navigate(direction), move |_, window, cx| {",
         "the mouse's back and forward buttons dismiss an overlay: no pointer to show",
