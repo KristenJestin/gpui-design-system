@@ -60,7 +60,7 @@ fn models() -> Vec<ModelEntry> {
 fn providers() -> Vec<ModelProvider> {
     vec![
         ModelProvider::new("aster", "Aster")
-            .mark(Icon::Book)
+            .mark(Icon::Repository)
             .accounts([
                 ModelAccount::new("home", "Home", "Week, 20% used").applies("Default"),
                 ModelAccount::new("work", "Work", "5 hours, 8% used"),
@@ -444,7 +444,7 @@ fn a_hundred_models_of_one_provider_by_search_and_by_keyboard(cx: &mut TestAppCo
             ModelEntry::new("aster", "Aster", Some(id.into()), format!("Wave {n:03}"))
         })
         .collect();
-    let one = vec![ModelProvider::new("aster", "Aster").mark(Icon::Book)];
+    let one = vec![ModelProvider::new("aster", "Aster").mark(Icon::Repository)];
     let (_, cx, seen) = placed(cx, model("aster", "wave-060"), false, hundred, one);
     open(cx);
     assert!(!shown("picker-providers", cx), "one provider: no column");
