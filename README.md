@@ -1448,8 +1448,9 @@ toast(Toast::success("recipes is copied").keyed("copy"), cx);
 
 `.icon(icon)` gives another icon than the kind's, `.leading(draw)` a picture in its place: who speaks.
 
-**Never over a field.** A toast that would cover a text field of the kit goes under it. An
-application says the same of what is its own with `uncovered`, a child that takes no room:
+**Never over a field nor an open list.** A toast that would cover a text field of the kit, or a list
+that is open, goes under it. An application says the same of what is its own with `uncovered`, a
+child that takes no room:
 
 ```rust
 use gpui_design_system::toast::uncovered;

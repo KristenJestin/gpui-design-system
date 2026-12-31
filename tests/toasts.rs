@@ -1,6 +1,6 @@
 //! Where the toasts are and how long: at the top, in the middle, three at most, the newest in
 //! front; unfolded by the pointer or the keyboard, which stop their time; the time left around what
-//! can be undone; what goes on, then ends; never over a field. On GPUI's test platform.
+//! can be undone; what goes on, then ends; never over a field nor an open list. On GPUI's test platform.
 
 mod common;
 
@@ -12,7 +12,9 @@ use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::seen::seen;
 use gpui_design_system::toast::{STAYS, UNDO_STAYS, uncovered};
-use gpui_design_system::{Button, Icon, Modal, TextField, Toast, ToastStack, icon, toast};
+use gpui_design_system::{
+    Button, Dropdown, Icon, MenuItem, Modal, TextField, Toast, ToastStack, icon, toast,
+};
 use gpui_kit::base::Root;
 use gpui_kit::base::input::InputState;
 use gpui_kit::test::TestWindowExt;
@@ -30,6 +32,8 @@ struct Page {
     /// How far down the field and the answers are; none: not drawn.
     field: Option<f32>,
     answers: Option<f32>,
+    /// Whether the list at the top is open.
+    list: bool,
     dialog: bool,
 }
 
@@ -49,6 +53,11 @@ impl Render for Page {
                 .child(uncovered("answers-place"))
                 .test_support()
         });
+        let picker = Dropdown::new("picker", "Pick")
+            .open(self.list)
+            .width(px(400.))
+            .item(MenuItem::new("first", "First"))
+            .on_toggle(|_, _| {});
         let page = cx.entity().downgrade();
         div()
             .size_full()
@@ -56,6 +65,7 @@ impl Render for Page {
             .child(Button::choice("page", "Page", false))
             .children(field)
             .children(answers)
+            .child(at(0.).child(picker))
             .child(
                 Modal::new("form", "Form")
                     .open(self.dialog)
@@ -80,6 +90,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
             input: cx.new(|cx| InputState::new(window, cx)),
             field: None,
             answers: None,
+            list: false,
             dialog: false,
         });
         built = Some(page.clone());
@@ -346,6 +357,29 @@ fn a_toast_never_covers_a_field_nor_what_is_said_uncovered(cx: &mut TestAppConte
     // Nothing in its way: at the top.
     place(Some(300.), Some(400.), cx);
     assert!((bounds("toast-1", cx).top() - px(14.)).abs() < px(1.));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_toast_never_covers_an_open_list(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    say(Toast::failure("Not kept"), cx);
+    let open = |list: bool, cx: &mut VisualTestContext| {
+        page.update(cx, |page, cx| {
+            page.list = list;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        advance(cx, PANEL * 3);
+        bounds("toast-1", cx).top()
+    };
+    let closed = open(false, cx);
+
+    // It was there first: it goes under the list that opens, and comes back once it is closed.
+    let under = open(true, cx);
+    assert!(under >= bounds("picker-menu", cx).bottom());
+    assert_eq!(pending_frames(cx), 0);
+    assert!((open(false, cx) - closed).abs() < px(1.));
     assert_eq!(pending_frames(cx), 0);
 }
 
