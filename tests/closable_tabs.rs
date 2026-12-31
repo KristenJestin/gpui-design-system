@@ -12,8 +12,8 @@ use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
-    IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div, point, px,
+    IntoElement, Modifiers, MouseButton, ParentElement, Pixels, Point, Render, Styled,
+    TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
 const LONG: &str = "The minutes of the meeting held on the first Monday of the month";
@@ -24,6 +24,7 @@ struct Host {
     chosen: usize,
     closed: Vec<usize>,
     told: Vec<usize>,
+    menus: Vec<(usize, Point<Pixels>)>,
     width: f32,
     before: FocusHandle,
 }
@@ -32,6 +33,7 @@ impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen = cx.entity().downgrade();
         let closed = chosen.clone();
+        let asked = chosen.clone();
         let mut tabs = Tabs::new("docs", "Documents", self.chosen)
             .on_choose(move |index, _, cx| {
                 chosen
@@ -52,6 +54,11 @@ impl Render for Host {
                         }
                         cx.notify();
                     })
+                    .ok();
+            })
+            .on_menu(move |index, at, _, cx| {
+                asked
+                    .update(cx, |host, _| host.menus.push((index, at)))
                     .ok();
             });
         for (key, name) in &self.open {
@@ -83,6 +90,7 @@ fn host<'a>(
             chosen,
             closed: Vec::new(),
             told: Vec::new(),
+            menus: Vec::new(),
             width,
             before: cx.focus_handle(),
         });
@@ -171,6 +179,48 @@ fn the_middle_button_closes_a_closable_tab_and_no_other(cx: &mut TestAppContext)
     middle_click("docs-home", cx);
     middle_click("docs-letter", cx);
     cx.update(|_, cx| assert_eq!(view.read(cx).closed, [1]));
+}
+
+#[gpui_kit::test]
+fn a_right_click_on_a_tab_asks_for_its_menu_and_does_not_choose_it(cx: &mut TestAppContext) {
+    let (view, cx) = host(THREE.to_vec(), 0, 600., cx);
+    let at = bounds("docs-notes", cx).center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    frame(cx);
+    cx.update(|_, cx| {
+        let host = view.read(cx);
+        assert_eq!(host.menus, [(2, at)]);
+        assert!(host.told.is_empty() && host.closed.is_empty());
+    });
+    assert_eq!(focused(cx), Some(false));
+}
+
+#[gpui_kit::test]
+fn the_menu_key_and_shift_f10_ask_for_the_menu_under_the_chosen_tab(cx: &mut TestAppContext) {
+    let (view, cx) = host(THREE.to_vec(), 2, 600., cx);
+    press("tab", cx);
+    // Too narrow for its tabs, the row is scrolled to the chosen one.
+    for width in [600., 160.] {
+        change(&view, cx, |host| {
+            host.width = width;
+            host.menus.clear();
+        });
+        advance(cx, PANEL * 2);
+        let (tab, row) = (bounds("docs-notes", cx), bounds("docs", cx));
+        press("menu", cx);
+        press("shift-f10", cx);
+        cx.update(|_, cx| {
+            let menus = &view.read(cx).menus;
+            assert_eq!(menus.len(), 2);
+            for (index, at) in menus {
+                assert_eq!(*index, 2);
+                assert!((at.x - tab.left()).abs() < px(1.), "{at:?} {tab:?}");
+                assert_eq!(at.y, row.bottom());
+            }
+        });
+        assert_eq!(focused(cx), Some(true));
+    }
 }
 
 #[gpui_kit::test]
