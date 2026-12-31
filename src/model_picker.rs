@@ -222,7 +222,7 @@ type OnAccount = Rc<dyn Fn(SharedString, Option<SharedString>, &mut Window, &mut
 enum Shape {
     /// Words alone, in a composer.
     Quiet,
-    /// A field, as wide as its column.
+    /// A field as wide as its words, at most its column.
     Field,
     /// A field as wide as its words, at most this.
     Fit(Pixels),
@@ -327,7 +327,8 @@ impl ModelPicker {
         self
     }
 
-    /// Faded, and a click does nothing.
+    /// Faded, and it does not open. While it is open (what was chosen is being saved), its panel
+    /// stays as it is and takes nothing.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -760,12 +761,10 @@ impl ModelPicker {
         let (on_choose, on_account) = (self.on_choose.clone(), self.on_account.clone());
         let panel = panel.clone();
         Rc::new(move |window, cx| {
-            if taken {
+            let Some(on_choose) = on_choose.as_ref().filter(|_| !taken) else {
                 return;
-            }
-            if let Some(on_choose) = &on_choose {
-                on_choose(chosen.clone(), effort.clone(), window, cx);
-            }
+            };
+            on_choose(chosen.clone(), effort.clone(), window, cx);
             let account = panel.update(cx, |panel, _| panel.waiting.remove(&provider));
             if let (Some(on_account), Some(account)) = (&on_account, account) {
                 on_account(provider.clone(), Some(account), window, cx);
@@ -784,14 +783,17 @@ impl ModelPicker {
         let applies = self
             .account_of(provider, named)
             .map(|account| account.key.clone());
+        let (names, disabled) = (named.is_some(), self.disabled);
         let draw = |account: &ModelAccount| {
             let chosen = applies.as_ref() == Some(&account.key);
+            // The one that applies, named: taking it back names none.
+            let stays = disabled || chosen && !(account.mark.is_some() && names);
             let named = account.mark.is_none().then(|| account.key.clone());
             let (key_of, on_account) = (provider.key.clone(), self.on_account.clone());
             let panel = panel.clone();
             let pick: Handler = Rc::new(move |window, cx| {
                 if own {
-                    if let Some(on_account) = on_account.as_ref().filter(|_| !chosen) {
+                    if let Some(on_account) = on_account.as_ref().filter(|_| !stays) {
                         on_account(key_of.clone(), named.clone(), window, cx);
                     }
                 } else {
@@ -925,12 +927,10 @@ impl ModelPicker {
             .id(named(self.part("efforts")))
             .flex_none()
             .h(px(FOOT))
-            .pt(px(10.))
-            .border_t(look().border)
-            .border_color(p.line)
             .flex()
             .flex_col()
             .gap(px(BETWEEN))
+            .child(div().flex_none().h(look().border).mb(px(2.)).bg(p.line))
             .child(
                 div()
                     .px(px(8.))
@@ -1045,15 +1045,12 @@ impl ModelPicker {
             .role(Role::TabList)
             .flex_none()
             .h_full()
-            .pr(px(BETWEEN))
-            .border_r(look().border)
-            .border_color(p.line)
             .flex()
-            .flex_col()
-            .gap(px(4.))
+            .gap(px(BETWEEN))
             // The caret stays in the search field.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .children(marks)
+            .child(div().flex().flex_col().gap(px(4.)).children(marks))
+            .child(div().w(look().border).h_full().bg(p.line))
             .test_support()
             .into_any_element()
     }
@@ -1281,7 +1278,6 @@ impl ModelPicker {
         let content: Vec<AnyElement> = [
             Some(measure.into_any_element()),
             Some(words.into_any_element()),
-            (self.shape == Shape::Field).then(|| div().flex_1().into_any_element()),
             Some(
                 icon(Icon::Choose)
                     .size(px(if quiet { 10. } else { 12. }))
@@ -1312,7 +1308,7 @@ impl ModelPicker {
             .text_in(FontRole::Control, size)
             .map(|d| match self.shape {
                 Shape::Quiet => d,
-                Shape::Field => d.w_full(),
+                Shape::Field => d.max_w_full(),
                 Shape::Fit(widest) => d.max_w(widest),
             })
             .when(enabled < 1.0, |d| d.opacity(0.35 + 0.65 * enabled));
@@ -1379,8 +1375,8 @@ impl RenderOnce for ModelPicker {
             cx,
         );
         crate::seen::note(&root_id, enabled);
-        if self.disabled && panel.read(cx).open {
-            panel.update(cx, |panel, cx| panel.hide(window, cx));
+        if self.disabled {
+            self.on_choose = None;
         }
         let now = cx.background_executor().now();
         let reduce = cx.reduce_motion();
@@ -1406,10 +1402,7 @@ impl RenderOnce for ModelPicker {
             .role(Role::Group)
             .relative()
             .min_w_0()
-            .map(|d| match self.shape {
-                Shape::Field => d.w_full(),
-                _ => d,
-            })
+            .max_w_full()
             .when(!self.disabled, |d| {
                 d.track_focus(&outside)
                     .on_key_down(move |event, window, cx| {
