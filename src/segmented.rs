@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Pixels, RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, TextRun, Window, canvas, div, px,
 };
 
@@ -80,6 +80,7 @@ pub struct Segmented {
     chosen: Option<usize>,
     /// Gives way to what is beside it, scrolling, instead of keeping its width.
     shrinks: bool,
+    stretched: Option<Pixels>,
     disabled: bool,
     unavailable: Option<usize>,
     alarm: Option<usize>,
@@ -136,6 +137,7 @@ impl Segmented {
             options,
             chosen: Some(chosen),
             shrinks: false,
+            stretched: None,
             disabled: false,
             unavailable: None,
             alarm: None,
@@ -163,6 +165,7 @@ impl Segmented {
                 .collect(),
             chosen,
             shrinks: true,
+            stretched: None,
             disabled: false,
             unavailable: None,
             alarm: None,
@@ -201,6 +204,13 @@ impl Segmented {
     /// The choice at `index` is drawn in the alarm colour when it is the chosen one.
     pub fn alarm(mut self, index: usize) -> Self {
         self.alarm = Some(index);
+        self
+    }
+
+    /// As wide as `width`, its segments sharing it: in a panel, whose width it takes. Words that do
+    /// not fit it scroll as they would.
+    pub(crate) fn stretched(mut self, width: Pixels) -> Self {
+        self.stretched = Some(width);
         self
     }
 
@@ -304,6 +314,16 @@ impl RenderOnce for Segmented {
             let ends = widest(number.widest.clone(), TEXT, FontWeight::NORMAL, window);
             let words = widths[number.index].max(ends + 2. * pad);
             widths[number.index] = words + 2. * step_side;
+        }
+        if let Some(width) = self.stretched {
+            let inner = f32::from(width) - 2. * INSET - 2. * border;
+            let each = inner / count.max(1) as f32;
+            let more = (inner - widths.iter().sum::<f32>()).max(0.) / count.max(1) as f32;
+            // The same width each, unless one's words need more.
+            let same = widths.iter().all(|width| *width <= each);
+            for width in &mut widths {
+                *width = if same { each } else { *width + more };
+            }
         }
         let lefts: Vec<f32> = widths
             .iter()
