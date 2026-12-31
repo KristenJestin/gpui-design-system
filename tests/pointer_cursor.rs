@@ -98,7 +98,7 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
     ),
     (
         "src/tabs.rs",
-        "element = element.on_mouse_down(MouseButton::Right, move |event, window, cx| {",
+        "element.on_mouse_down(MouseButton::Right, move |event, window, cx| {",
         "a right click asks for the menu of a tab: the tab shows the hand its own click needs",
     ),
     (
