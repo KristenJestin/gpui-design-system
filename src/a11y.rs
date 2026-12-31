@@ -310,7 +310,7 @@ pub fn text_input<E: StatefulInteractiveElement + ParentElement, M: InputModeKin
         .children(crate::follow::stop(
             state.focus_handle(cx).is_focused(window),
         ))
-        .child(crate::uncovered::with_around(place, FRAME, window, cx));
+        .child(crate::uncovered::uncovered(place).around(FRAME));
     if !window.is_a11y_active() {
         return element;
     }

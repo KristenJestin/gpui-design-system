@@ -52,7 +52,7 @@ use crate::theme::palette;
 use crate::tokens::{Afloat, Round, hover_over, lasting};
 use crate::typography::{FontRole, Type, lowered};
 
-pub use crate::uncovered::uncovered;
+pub use crate::uncovered::{Uncovered, uncovered};
 
 /// How long a success stays.
 pub const STAYS: Duration = Duration::from_secs(4);

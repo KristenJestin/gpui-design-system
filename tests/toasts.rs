@@ -34,7 +34,7 @@ struct Page {
 }
 
 impl Render for Page {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let at = |top: f32| div().absolute().top(px(top)).left(px(300.)).w(px(400.));
         let field = (self.field).map(|top| {
             at(top)
@@ -46,7 +46,7 @@ impl Render for Page {
             at(top)
                 .id("answers")
                 .h(px(40.))
-                .child(uncovered("answers-place", window, cx))
+                .child(uncovered("answers-place"))
                 .test_support()
         });
         let page = cx.entity().downgrade();

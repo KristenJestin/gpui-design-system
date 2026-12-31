@@ -1451,7 +1451,7 @@ application says the same of what is its own with `uncovered`, a child that take
 ```rust
 use gpui_design_system::toast::uncovered;
 
-div().child(yes).child(no).child(uncovered("answers", window, cx))
+div().child(yes).child(no).child(uncovered("answers"))
 ```
 
 An application with a bar of controls along the bottom, or a column of them at the right, says how
