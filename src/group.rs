@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
 use crate::a11y::Says as _;
@@ -27,12 +28,14 @@ use crate::reveal::{presence, presence_of};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
+use crate::tokens::plain_headings;
 use crate::typography::{FontRole, Type, room};
 use crate::unfolding::chevron;
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
-/// A group of rows. Its parts, for a test: the header `<id>` (it says its hover, 0 to 1), its
+/// A group of rows. Its heading is in mono capitals, or in plain words where the application wants
+/// them so ([`Tokens::plain_headings`](crate::Tokens::plain_headings)). Its parts, for a test: the header `<id>` (it says its hover, 0 to 1), its
 /// chevron `<id>-chevron`, its name `<id>-title`, its count `<id>-count` and its sentence
 /// `<id>-sentence`, each labelled with its text.
 ///
@@ -222,7 +225,10 @@ impl RenderOnce for Shown {
             })
             .flex()
             .items_center()
-            .gap(space::step(space::SM));
+            .gap(match plain_headings() {
+                true => px(6.),
+                false => space::step(space::SM),
+            });
         // The children go in after the chevron, which the hover inks.
         let mut content: Vec<AnyElement> = Vec::new();
         content.extend(self.select.map(|(state, on_select)| {
@@ -238,28 +244,42 @@ impl RenderOnce for Shown {
                 )
                 .into_any_element()
         }));
+        let plain = plain_headings();
+        let words = move |d: Div| match plain {
+            true => d.text_in(FontRole::Ui, 12.5),
+            false => d.mono(11.),
+        };
+        let said = match plain {
+            true => self.title.clone(),
+            false => self.title.to_uppercase().into(),
+        };
         content.push(
-            div()
+            words(div())
                 .id(part(&self.id, "title"))
                 .says_again(self.title.clone())
                 .flex_none()
-                .mono(11.)
                 .medium()
                 .whitespace_nowrap()
-                .child(self.title.to_uppercase())
+                .child(said)
                 .test_support()
                 .into_any_element(),
         );
         content.push(
-            div()
+            words(div())
                 .id(part(&self.id, "count"))
                 .says(self.count.clone())
                 .flex_none()
-                .mono(11.)
+                // With none to say, the chevron is beside the name.
+                .when(plain && self.count.is_empty(), |d| d.ml(px(-6.)))
                 .child(self.count)
                 .test_support()
                 .into_any_element(),
         );
+        // In plain words the chevron is after the name and its count, before them otherwise.
+        let mut after = match plain {
+            true => Vec::new(),
+            false => std::mem::take(&mut content),
+        };
         if let Some(sentence) = self.sentence {
             let said = div()
                 .id(part(&self.id, "sentence"))
@@ -270,11 +290,11 @@ impl RenderOnce for Shown {
                 .text_ellipsis()
                 .text_in(FontRole::Ui, 12.)
                 .child(sentence.clone());
-            content.push(tipped_when_cut(said, sentence, window, cx).into_any_element());
+            after.push(tipped_when_cut(said, sentence, window, cx).into_any_element());
         }
         if let Some(trailing) = self.trailing {
-            content.push(div().flex_1().into_any_element());
-            content.push(
+            after.push(div().flex_1().into_any_element());
+            after.push(
                 div()
                     .id(part(&self.id, "trailing"))
                     .flex_none()
@@ -292,7 +312,10 @@ impl RenderOnce for Shown {
         let header = hoverable(header, move |d, t| {
             seen::note(&header_id, t);
             let ink = mix(p.faint, p.text, t);
-            d.text_color(ink).child(chevron.ink(ink)).children(content)
+            d.text_color(ink)
+                .children(content)
+                .child(chevron.ink(ink))
+                .children(after)
         });
         div()
             .w_full()

@@ -9,10 +9,10 @@ use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::seen::colour;
 use gpui_design_system::theme::palette;
-use gpui_design_system::{CheckState, Group, Grouped, Item};
+use gpui_design_system::{CheckState, Group, Grouped, Identity, Item, Look, Tokens, Typeset};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
+    Bounds, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels, Render,
     StatefulInteractiveElement as _, Styled, TestAppContext, TestSupportExt as _,
     VisualTestContext, Window, div, px,
 };
@@ -88,6 +88,13 @@ fn host<'a>(
 ) -> (Entity<Host>, &'a mut VisualTestContext) {
     init(cx);
     cx.update(|cx| cx.set_reduce_motion(reduce));
+    drawn(rows, cx)
+}
+
+fn drawn<'a>(
+    rows: &[(&'static str, &'static str)],
+    cx: &'a mut TestAppContext,
+) -> (Entity<Host>, &'a mut VisualTestContext) {
     let rows = rows.to_vec();
     let (view, cx) = cx.add_window_view(move |_, _| Host {
         grouped: Grouped::new("rows"),
@@ -618,4 +625,54 @@ fn a_group_s_trailing_control_does_not_fold_it(cx: &mut TestAppContext) {
         !view.read_with(cx, |this, _| this.open),
         "the header's own click folds it"
     );
+}
+
+/// A host whose application wants its headings in plain words.
+fn plain<'a>(
+    rows: &[(&'static str, &'static str)],
+    cx: &'a mut TestAppContext,
+) -> (Entity<Host>, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_design_system::init_with_tokens(
+            Identity::new("Kit"),
+            Look::default(),
+            Typeset::default(),
+            Tokens::new().plain_headings(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    drawn(rows, cx)
+}
+
+fn bounds(id: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.update(|window, _| window.find(id.to_owned()).bounds())
+}
+
+#[gpui_kit::test]
+fn a_heading_in_plain_words_has_its_count_beside_it_and_its_chevron_after(cx: &mut TestAppContext) {
+    let (_, cx) = plain(&[("a", "judged"), ("b", "judged")], cx);
+    let [pick, title, count, chevron, sentence] = ["pick", "title", "count", "chevron", "sentence"]
+        .map(|part| bounds(&format!("judged-{part}"), cx));
+    assert!(pick.right() < title.left());
+    assert_eq!(count.left() - title.right(), px(6.));
+    assert_eq!(chevron.left() - count.right(), px(6.));
+    assert!(chevron.right() < sentence.left());
+    assert_eq!(title.size.height, count.size.height, "the same face");
+    // It folds as the other does.
+    cx.update(|window, cx| window.click("judged-title", cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    advance(cx, PANEL / 3);
+    let turned = value("judged-chevron").unwrap();
+    assert!(0.0 < turned && turned < 1.0, "{turned}");
+    advance(cx, PANEL * 2);
+    assert_eq!(value("judged-chevron"), Some(1.0));
+    assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_heading_is_in_mono_capitals_after_its_chevron_otherwise(cx: &mut TestAppContext) {
+    let (_, cx) = host(&[("a", "judged")], false, cx);
+    let (chevron, title) = (bounds("judged-chevron", cx), bounds("judged-title", cx));
+    assert!(chevron.right() < title.left());
 }

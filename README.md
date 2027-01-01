@@ -209,6 +209,8 @@ let tokens = Tokens::new()
     .heights(Heights { select: Some(px(38.)), row: Some(px(38.)), ..Heights::default() })
     .ring(px(3.))
     .icon(px(20.))
+    .apart(px(2.))
+    .plain_headings()
     .paints(Paints { secondary: Some(Role::Card2), dialog: Some(Role::Bg), ..Paints::default() })
     .dialogs(Dialogs { title: Some(TextStep::Title), foot_line: true, ..Dialogs::default() });
 gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, tokens, cx);
@@ -239,6 +241,10 @@ gpui_design_system::init_with_tokens(Identity::new("Notes"), look, typeset, toke
 - **Dialogs**: the step of the title, the space on each side, the width of one that is not wide, a line
   over the buttons.
 - **Icon**: the side of the icon of a button, of a menu's entry, of a search field.
+- **Apart**: the space between two lines one can touch, in every list, menu and choice; a line that
+  folds away takes it with it. Lines parted by a rule keep none, and so do all of them by default.
+- **Plain headings**: the heading of a `Group` in the words of the interface, its count beside them and
+  its chevron after, in place of mono capitals.
 - `tokens()` gives them back: `tokens().radius(Round::Card)`, `.text_style(..)`, `.soft_shadow(..)`.
 
 Four roles of a `Palette` go with it, each `None` until it is given: `acc_ink` and `wait_ink`, for a
@@ -249,6 +255,25 @@ stand out at 3:1. `examples/own_look` is such a look, whole and invented: `cargo
 GPUI draws no cut corner: a notched surface is drawn by layers under its children, its border
 keeping its room. A child that overflows a notched card or list (a row scrolled under its edge)
 can cover the border and the cut corners, where a rounded one is clipped inside its border.
+
+## Pictures
+
+What a choice names may have a picture of its own, a face, a logo, a mark in a colour: the application
+gives it as a `Picture`, a key and a function that draws it in the side it is told (22 px, less in a
+lower control), and the kit puts it before the name.
+
+```rust
+let cover = Picture::new("sea", |side, _, _| img("covers/sea.png").size(side));
+Select::new("album", [
+    SelectOption::new("sea", "The sea").picture(cover),
+    SelectOption::new("none", "None"),
+], chosen)
+```
+
+`SelectOption`, a `Menu`'s entry, `MenuItem`, `Dropdown`, `Segmented`, `RadioChoices`, `ChoiceRow` and
+`ChipOption` take one. It is the same on the closed control and in its list, where the names of the
+entries that have none start where the others' do; one that draws nothing keeps its place. It is never
+said to a screen reader, which is told the name. Draw it still: a list may hold many.
 
 ## Icons
 

@@ -25,9 +25,10 @@ use crate::interact::{dismiss_on_navigate, fade, hoverable, open_holding_overlay
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL, RISE};
+use crate::picture::{PICTURE, Picture, place, side_in};
 use crate::reveal::changed;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round, hover_over, icon_side, paint, tokens};
+use crate::tokens::{Afloat, Round, apart, hover_over, icon_side, paint, tokens};
 use crate::typography::{FontRole, Type, room};
 use crate::uncovered::uncovered;
 
@@ -68,6 +69,7 @@ pub struct Dropdown {
     label: SharedString,
     leading: Option<Icon>,
     tint: Option<Hsla>,
+    picture: Option<Picture>,
     strong: bool,
     mono: bool,
     open: bool,
@@ -86,6 +88,7 @@ impl Dropdown {
             label: label.into(),
             leading: None,
             tint: None,
+            picture: None,
             strong: false,
             mono: false,
             open: false,
@@ -107,6 +110,13 @@ impl Dropdown {
     /// the label when that changes. `<id>-leading` says its colour to the tests.
     pub fn tint(mut self, tint: Hsla) -> Self {
         self.tint = Some(tint);
+        self
+    }
+
+    /// A picture of the application's before the label, in place of an icon; it fades in with the
+    /// label when that changes. `<id>-leading`.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -156,6 +166,19 @@ impl Dropdown {
         self
     }
 
+    /// Its entries: where some have a picture or an icon, the labels of the others start at the
+    /// same place.
+    pub fn entries(self, entries: impl IntoIterator<Item = MenuItem>) -> Self {
+        let entries: Vec<MenuItem> = entries.into_iter().collect();
+        let pictures = entries.iter().any(|entry| entry.picture.is_some());
+        let icons = entries.iter().any(|entry| entry.leading.is_some());
+        self.items(entries.into_iter().map(|entry| match (pictures, icons) {
+            (true, _) => entry.picture_slot(),
+            (false, true) => entry.slot(),
+            (false, false) => entry,
+        }))
+    }
+
     /// Called by a click on the button, and by a click outside the open list: the owner opens
     /// or closes it.
     pub fn on_toggle(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -174,9 +197,25 @@ impl RenderOnce for Dropdown {
         crate::seen::note(&label_id, said);
         // The words go in after the fill, which the hover paints.
         let leading_id = ElementId::Name(format!("{}-leading", id_text(&self.id)).into());
-        let content: Vec<AnyElement> = self
-            .leading
-            .map(|glyph| {
+        let look = look();
+        let (role, text) = match self.mono {
+            true => (FontRole::Mono, 12.),
+            false => (FontRole::Control, 12.5),
+        };
+        let trigger = room(look.snap(px(TRIGGER)), role, text);
+        let before = match &self.picture {
+            Some(picture) => {
+                let side = side_in(f32::from(trigger));
+                let seat = picture.seat(leading_id, side, window, cx);
+                Some(
+                    div()
+                        .flex_none()
+                        .opacity(said)
+                        .child(seat)
+                        .into_any_element(),
+                )
+            }
+            None => self.leading.map(|glyph| {
                 let ink = self.tint.unwrap_or(p.faint);
                 crate::seen::note_colour(&leading_id, ink);
                 div()
@@ -188,7 +227,9 @@ impl RenderOnce for Dropdown {
                             .text_color(ink),
                     )
                     .into_any_element()
-            })
+            }),
+        };
+        let content: Vec<AnyElement> = before
             .into_iter()
             .chain([
                 div()
@@ -201,12 +242,6 @@ impl RenderOnce for Dropdown {
                     .into_any_element(),
             ])
             .collect();
-        let look = look();
-        let (role, text) = match self.mono {
-            true => (FontRole::Mono, 12.),
-            false => (FontRole::Control, 12.5),
-        };
-        let trigger = room(look.snap(px(TRIGGER)), role, text);
         let button = div()
             .id(self.id.clone())
             .named(Role::Button, self.label.clone())
@@ -290,7 +325,7 @@ impl RenderOnce for Dropdown {
             } else {
                 Width::Fixed(self.width)
             },
-            self.items,
+            vec![stacked(self.items)],
             Some(Role::Menu),
             dismiss,
             t,
@@ -298,6 +333,17 @@ impl RenderOnce for Dropdown {
             cx,
         ))
     }
+}
+
+/// The entries of a menu, the space the application wants between two of them.
+pub(crate) fn stacked(items: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(apart())
+        .children(items)
+        .into_any_element()
 }
 
 /// A right click outside a list closes it and then reaches what is under the pointer (another
@@ -685,11 +731,13 @@ pub struct MenuItem {
     label: SharedString,
     leading: Option<Icon>,
     tint: Option<Hsla>,
+    picture: Option<Picture>,
     checked: Option<bool>,
     switch: Option<bool>,
     note: Option<SharedString>,
     detail: Option<SharedString>,
     slot: bool,
+    picture_slot: bool,
     selected: bool,
     marked: bool,
     danger: bool,
@@ -705,11 +753,13 @@ impl MenuItem {
             label: label.into(),
             leading: None,
             tint: None,
+            picture: None,
             checked: None,
             switch: None,
             note: None,
             detail: None,
             slot: false,
+            picture_slot: false,
             selected: false,
             marked: false,
             danger: false,
@@ -744,6 +794,13 @@ impl MenuItem {
         self
     }
 
+    /// Keeps the room of a picture when the entry has none, an icon of its own in the middle of it,
+    /// so that its label starts where those of the entries that have one start.
+    pub fn picture_slot(mut self) -> Self {
+        self.picture_slot = true;
+        self
+    }
+
     /// In the failure colour: the "Remove…" of a "⋯" menu, which opens a confirmation.
     pub fn danger(mut self) -> Self {
         self.danger = true;
@@ -760,6 +817,13 @@ impl MenuItem {
     /// the tests.
     pub fn tint(mut self, tint: Hsla) -> Self {
         self.tint = Some(tint);
+        self
+    }
+
+    /// A picture of the application's before the label, in place of an icon, `<id>-leading`: it
+    /// fades with the rest of the entry when that is disabled.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -865,30 +929,29 @@ impl RenderOnce for MenuItem {
         let check_id = ElementId::Name(format!("{}-check", id_text(&self.id)).into());
         // The entry's parts go in after the fill, which the hover paints.
         // The icon has a cell of its own, 14 px wide whatever the glyph's scale (the stop's is
-        // larger), so that every label starts at the same x.
-        let cell = match (self.leading, self.slot) {
-            (None, false) => None,
-            (leading, _) => Some(
-                div()
-                    .w(px(icon_side(14.)))
-                    .h(px(icon_side(14.)))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .children(leading.map(|glyph| {
-                        let ink = match self.tint {
-                            Some(tint) if enabled < 1.0 => mix(p.faint, tint, enabled),
-                            Some(tint) => tint,
-                            None => sign,
-                        };
-                        crate::seen::note_colour(&leading_id, ink);
-                        icon(glyph)
-                            .size(px(icon_side(14.) * glyph.scale()))
-                            .text_color(ink)
-                    }))
-                    .into_any_element(),
-            ),
+        // larger), or a picture's, so that every label starts at the same x.
+        let drawn = match &self.picture {
+            Some(picture) => {
+                let seat = picture.seat(leading_id, PICTURE, window, cx);
+                let shown = 0.4 + 0.6 * enabled;
+                Some(div().opacity(shown).child(seat).into_any_element())
+            }
+            None => self.leading.map(|glyph| {
+                let ink = match self.tint {
+                    Some(tint) if enabled < 1.0 => mix(p.faint, tint, enabled),
+                    Some(tint) => tint,
+                    None => sign,
+                };
+                crate::seen::note_colour(&leading_id, ink);
+                icon(glyph)
+                    .size(px(icon_side(14.) * glyph.scale()))
+                    .text_color(ink)
+                    .into_any_element()
+            }),
+        };
+        let cell = match (self.picture.is_some() || self.picture_slot, self.slot) {
+            (true, _) => Some(place(PICTURE, drawn)),
+            (false, slot) => (slot || drawn.is_some()).then(|| place(px(icon_side(14.)), drawn)),
         };
         // An entry is one line: a label is cut, never wrapped, when it cannot fit.
         let words = div()

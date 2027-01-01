@@ -17,9 +17,10 @@ use crate::icons::{Icon, icon};
 use crate::interact::{grow, selectable};
 use crate::look::{Radius, Shaped as _, Surface};
 use crate::motion::PANEL;
+use crate::picture::{PICTURE, Picture, place};
 use crate::theme::palette;
-use crate::tokens::Round;
-use crate::typography::{FontRole, Type as _, lowered};
+use crate::tokens::{Round, apart};
+use crate::typography::{FontRole, Type as _, drawn_line, lowered};
 
 /// The most kinds it offers: more is a [`Select`](crate::Select)'s.
 pub const MAX_RADIO_CHOICES: usize = 4;
@@ -32,6 +33,7 @@ struct Choice {
     line: SharedString,
     leading: Option<Icon>,
     tint: Option<Hsla>,
+    picture: Option<Picture>,
 }
 
 #[derive(IntoElement)]
@@ -74,6 +76,7 @@ impl RadioChoices {
             line: line.into(),
             leading: None,
             tint: None,
+            picture: None,
         });
         self
     }
@@ -91,6 +94,15 @@ impl RadioChoices {
     pub fn tint(mut self, tint: Hsla) -> Self {
         if let Some(choice) = self.choices.last_mut() {
             choice.tint = Some(tint);
+        }
+        self
+    }
+
+    /// A picture of the application's before the last choice's title, in place of an icon. Where some
+    /// choices have one, the titles of the others start at the same place.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        if let Some(choice) = self.choices.last_mut() {
+            choice.picture = Some(picture);
         }
         self
     }
@@ -120,6 +132,12 @@ impl RenderOnce for RadioChoices {
                 other => ElementId::NamedChild(Arc::new(other.clone()), text.into()),
             }
         };
+        let has_pictures = self.choices.iter().any(|choice| choice.picture.is_some());
+        // A picture is taller than the line of its title, whose middle the ring keeps.
+        let over_line = match has_pictures {
+            true => (f32::from(PICTURE) - drawn_line(FontRole::Ui, 13., 20.)).max(0.) / 2.,
+            false => 0.,
+        };
         let choices = self.choices.iter().enumerate().map(|(index, choice)| {
             let chosen = index == self.chosen;
             let dot_id = name(&choice.key, Some("dot"));
@@ -144,6 +162,19 @@ impl RenderOnce for RadioChoices {
             } else {
                 row = row.idle(false);
             }
+            let leading_id = name(&choice.key, Some("leading"));
+            let before = match &choice.picture {
+                Some(picture) => Some(picture.seat(leading_id, PICTURE, window, cx)),
+                None => choice.leading.map(|glyph| {
+                    let ink = choice.tint.unwrap_or(p.faint);
+                    crate::seen::note_colour(&leading_id, ink);
+                    icon(glyph).size(px(12.)).text_color(ink).into_any_element()
+                }),
+            };
+            let before = match has_pictures {
+                true => Some(place(PICTURE, before)),
+                false => before,
+            };
             let title = div()
                 .flex()
                 .items_center()
@@ -151,12 +182,14 @@ impl RenderOnce for RadioChoices {
                 .text_lines(FontRole::Ui, 13., 20.)
                 .medium()
                 .text_color(p.text)
-                .children(choice.leading.map(|glyph| {
-                    let ink = choice.tint.unwrap_or(p.faint);
-                    crate::seen::note_colour(&name(&choice.key, Some("leading")), ink);
-                    icon(glyph).size(px(12.)).text_color(ink)
-                }))
-                .child(choice.title.clone());
+                .children(before)
+                .child(
+                    div()
+                        .id(name(&choice.key, Some("title")))
+                        .says_again(choice.title.clone())
+                        .child(choice.title.clone())
+                        .test_support(),
+                );
             let line = div()
                 .id(name(&choice.key, Some("line")))
                 .says(choice.line.clone())
@@ -167,7 +200,7 @@ impl RenderOnce for RadioChoices {
             let words = div().flex().flex_col().child(title).child(line);
             selectable(row, chosen, move |d, hover, on| {
                 let ring = div()
-                    .mt(px(2. + lowered(FontRole::Ui, 13., 20.)))
+                    .mt(px(2. + over_line + lowered(FontRole::Ui, 13., 20.)))
                     .size(px(16.))
                     .flex_none()
                     .surface(Surface::full().line(mix(p.line2, p.acc, on)))
@@ -193,7 +226,7 @@ impl RenderOnce for RadioChoices {
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(2.))
+            .gap(px(2.).max(apart()))
             .children(choices)
             .test_support()
     }
