@@ -326,6 +326,7 @@ pub struct Tokens {
     ring: Option<Pixels>,
     icon: Option<Pixels>,
     apart: Pixels,
+    plain_headings: bool,
     paints: Paints,
     dialogs: Dialogs,
 }
@@ -408,6 +409,15 @@ impl Tokens {
     /// with it. [`lines_apart`](Self::lines_apart) gives it to the lists the application stacks.
     pub fn apart(mut self, gap: Pixels) -> Self {
         self.apart = gap;
+        self
+    }
+
+    /// The heading of a [`Group`](crate::Group), and a
+    /// [`section_label`](crate::section_label), in plain words: the interface's face, quiet, the
+    /// count beside the name and the chevron after them. In the kit's own design they are in mono
+    /// capitals, after the chevron.
+    pub fn plain_headings(mut self) -> Self {
+        self.plain_headings = true;
         self
     }
 
@@ -547,6 +557,11 @@ pub(crate) fn curve(small: bool) -> Curve {
 /// The side of a control's icon, `own` in the kit's own design.
 pub(crate) fn icon_side(own: f32) -> f32 {
     tokens().icon.map_or(own, f32::from)
+}
+
+/// Whether the headings are in plain words.
+pub(crate) fn plain_headings() -> bool {
+    tokens().plain_headings
 }
 
 /// The space between two lines one can touch.

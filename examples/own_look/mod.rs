@@ -141,6 +141,8 @@ pub fn tokens() -> Tokens {
         })
         .ring(px(3.))
         .icon(px(20.))
+        .apart(px(3.))
+        .plain_headings()
         .paints(Paints {
             secondary: Some(Role::Card2),
             hover_over: Some(Role::Sel),

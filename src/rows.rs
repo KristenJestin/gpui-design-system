@@ -32,7 +32,7 @@ use crate::rename::{Rename, Renaming, renaming};
 use crate::reveal::{Shown, changed, drive};
 use crate::tag::Tag;
 use crate::theme::{palette, radius};
-use crate::tokens::{Round, card_line, hover_over, tokens};
+use crate::tokens::{Round, card_line, hover_over, plain_headings, tokens};
 use crate::typography::{FontRole, Type, room};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -788,17 +788,22 @@ pub fn meta(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .child(text.into())
 }
 
-/// A section label: mono 11 px, uppercase, faint (`PLACES`, `RECENT`).
+/// A section label: mono 11 px, uppercase, faint (`PLACES`, `RECENT`), or in plain words when the
+/// application wants its headings so ([`Tokens::plain_headings`](crate::Tokens::plain_headings)).
 pub fn section_label(text: &str, cx: &App) -> impl IntoElement {
     let p = palette(cx);
     div()
         .px(px(8.))
         .pt(px(10.))
         .pb(px(6.))
-        .mono(11.)
-        .medium()
+        .map(|d| match plain_headings() {
+            true => d
+                .text_in(FontRole::Ui, 12.5)
+                .medium()
+                .child(text.to_owned()),
+            false => d.mono(11.).medium().child(text.to_uppercase()),
+        })
         .text_color(p.faint)
-        .child(text.to_uppercase())
 }
 
 /// What a list row remembers of its tags: how many slots it has drawn.
