@@ -1,6 +1,7 @@
 //! A list with pictures that says which row is pointed at, on GPUI's test platform: by the pointer
 //! and by the keys, once each, and when none is any more; closed by a choice, by Escape and by a
-//! click outside, told apart; searched when it is long, gone through by the letters of its names when it is short; opened with the current row in sight.
+//! click outside, told apart; searched when it is long, gone through by the letters of its names
+//! when it is short; opened with the current row in sight.
 
 mod common;
 

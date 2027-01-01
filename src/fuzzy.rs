@@ -81,6 +81,12 @@ pub(crate) fn same_name(a: &str, b: &str) -> bool {
     chars(a).eq(chars(b))
 }
 
+/// Whether `name` begins with `typed`, case and accents aside.
+pub(crate) fn begins(name: &str, typed: &str) -> bool {
+    let chars = |text: &str| -> Vec<char> { folded(text).into_iter().map(|(c, _)| c).collect() };
+    chars(name).starts_with(&chars(typed))
+}
+
 /// What `query` makes of `title`, with `context` (more words that may hold some of the query's)
 /// beside it. `None` when a word typed is in neither. A query with no word matches everything
 /// with nothing marked.

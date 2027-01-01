@@ -16,11 +16,13 @@
 //! nothing until it moves.
 //!
 //! The list opens with the current row in sight and the keys on it. Up, Down, Home and End go from
-//! row to row, Enter chooses, Escape closes; the Menu key or Shift+F10 opens the row's menu. Past
-//! [`SEARCHED_PAST`] rows a [`SearchField`] stands above them, which has the caret: what does not
-//! match folds away over [`PANEL`], the keys are on the first match, and Home and End are the
-//! text's once there is one. Escape clears the text, then closes. Closed, the keyboard is back where
-//! it was.
+//! row to row, Enter chooses, Escape closes; the Menu key or Shift+F10 opens the row's menu. A
+//! letter goes to the next row whose name begins with what was typed in the last second, case and
+//! accents aside, and the same letter again to the next such row; a space goes on with a name being
+//! typed. Past [`SEARCHED_PAST`] rows a [`SearchField`] stands above them instead, which has the
+//! caret: what does not match folds away over [`PANEL`], the keys are on the first match, and Home
+//! and End are the text's once there is one. Escape clears the text, then closes. Closed, the
+//! keyboard is back where it was.
 //!
 //! Every row is built on every frame while the list is open, which suits some dozens of them.
 //!
@@ -32,16 +34,17 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::input::{InputState, MoveEnd, MoveHome};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AccessibleAction, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, ElementId,
-    Entity, FocusHandle, Focusable as _, ImageSource, InteractiveElement, IntoElement, MouseButton,
-    MouseExitEvent, MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point, RenderOnce, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, StyledImage as _,
-    TestSupportExt, WeakEntity, Window, canvas, div, img, point, px,
+    Entity, FocusHandle, Focusable as _, ImageSource, InteractiveElement, IntoElement, Keystroke,
+    MouseButton, MouseExitEvent, MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point,
+    RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    StyledImage as _, TestSupportExt, WeakEntity, Window, canvas, div, img, point, px,
 };
 
 use crate::a11y::Says as _;
@@ -77,6 +80,8 @@ const LIST_MAX: Pixels = px(424.);
 const LIST_FRAME: Pixels = px(24.);
 /// The space between the search field and the rows.
 const SEARCH_GAP: Pixels = px(4.);
+/// How soon a letter must follow the one before to go on with the same name.
+const TYPED_WITHIN: Duration = Duration::from_secs(1);
 
 /// What a [`PointedList`] tells its owner. A row is said by its index among the rows given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,6 +188,9 @@ struct Open {
     search: Entity<InputState>,
     searched: bool,
     query: SharedString,
+    /// What was typed to go to a name, and when its last letter was.
+    typed: String,
+    typed_at: Option<Instant>,
     /// The tallest the rows have been since the list opened.
     tall: Pixels,
     menu_open: bool,
@@ -224,6 +232,8 @@ impl Open {
             }),
             searched: false,
             query: SharedString::default(),
+            typed: String::new(),
+            typed_at: None,
             tall: px(0.),
             menu_open: false,
             on_change: None,
@@ -251,6 +261,8 @@ impl Open {
         self.rows = Listing::default().at_rest();
         self.searched = self.count > SEARCHED_PAST;
         self.query = SharedString::default();
+        self.typed.clear();
+        self.typed_at = None;
         self.tall = px(0.);
         self.search.update(cx, |input, cx| input.clean(window, cx));
         window.focus(&self.home(cx), cx);
@@ -364,12 +376,63 @@ impl Hand {
         let Some(next) = next.or(at) else {
             return;
         };
+        self.go(next, window, cx);
+    }
+
+    /// Points at the row `at` and brings it into sight.
+    fn go(&self, at: usize, window: &mut Window, cx: &mut App) {
         let s = self.state.read(cx);
-        let slot = s.rows.rows().position(|row| row.key == &*self.keys[next]);
+        let slot = s.rows.rows().position(|row| row.key == &*self.keys[at]);
         if let Some(slot) = slot {
             s.scroll.scroll_to_item(slot);
         }
-        self.point(Some(next), false, window, cx);
+        self.point(Some(at), false, window, cx);
+    }
+
+    /// Adds `text` to what was typed in the last second and goes to the next row whose name begins
+    /// so, if any. A space that begins nothing is not taken: whether `text` was.
+    fn letter(&self, text: &str, window: &mut Window, cx: &mut App) -> bool {
+        let now = cx.background_executor().now();
+        let typed = self.state.update(cx, |s, _| {
+            if s.typed_at
+                .is_none_or(|at| now.duration_since(at) >= TYPED_WITHIN)
+            {
+                s.typed.clear();
+            }
+            if s.typed.is_empty() && text.trim().is_empty() {
+                return None;
+            }
+            s.typed.push_str(text);
+            s.typed_at = Some(now);
+            Some(s.typed.clone())
+        });
+        let Some(typed) = typed else {
+            return false;
+        };
+        let at = self.active(cx);
+        let mut letters = typed.chars().map(String::from);
+        let first = letters.next().unwrap_or_default();
+        let again = letters.all(|letter| fuzzy::same_name(&letter, &first));
+        // The same letter again goes on to the next name that begins with it; a longer beginning
+        // may still be the row the keys are on.
+        let (wanted, from) = match again {
+            true => (first, at.map_or(0, |at| at + 1)),
+            false => (typed, at.unwrap_or(0)),
+        };
+        let s = self.state.read(cx);
+        let begins = |at: usize| {
+            let key = &*self.keys[at];
+            let row = s.rows.rows().find(|row| row.key == key);
+            row.is_some_and(|row| fuzzy::begins(&row.value.name, &wanted))
+        };
+        let count = self.keys.len();
+        let next = (0..count)
+            .map(|step| (from + step) % count)
+            .find(|at| self.found[*at] && begins(*at));
+        if let Some(next) = next {
+            self.go(next, window, cx);
+        }
+        true
     }
 
     /// The pointer is at `to`, wherever that is in the window: off the rows, it points at none.
@@ -769,7 +832,15 @@ impl RenderOnce for PointedList {
                         keys_hand.point(Some(at), false, window, cx);
                         menu.update(cx, |menu, cx| menu.open_at(None, window, cx));
                     }
-                    _ => return,
+                    // A short list goes to a name by its letters; a long one searches them.
+                    _ => {
+                        let taken = !searched
+                            && typed(&event.keystroke)
+                                .is_some_and(|text| keys_hand.letter(text, window, cx));
+                        if !taken {
+                            return;
+                        }
+                    }
                 }
                 cx.stop_propagation();
             })
@@ -809,6 +880,14 @@ impl RenderOnce for PointedList {
         ))
         .test_support()
     }
+}
+
+/// The text `key` writes, when it writes one without Ctrl, Alt or Super.
+fn typed(key: &Keystroke) -> Option<&str> {
+    let text = key.key_char.as_deref()?;
+    let modified = key.modifiers.control || key.modifiers.alt || key.modifiers.platform;
+    let writes = !text.is_empty() && !text.chars().any(char::is_control);
+    (!modified && writes).then_some(text)
 }
 
 /// What a row is in the frame it is drawn for.
