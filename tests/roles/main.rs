@@ -16,8 +16,8 @@ use gpui_design_system::{
     Drawer, DrawnBlock, Dropdown, EmptyState, Excerpt, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
     ListPicker, ListRow, Lit, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
-    ModelEntry, ModelPicker, NumberField, Piece, PointedList, PointedRow, Popover, Progress,
-    ProgressRing, QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices,
+    ModelEntry, ModelPicker, NumberField, Picture, Piece, PointedList, PointedRow, Popover,
+    Progress, ProgressRing, QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices,
     RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select,
     SelectOption, SetHere, SettingRow, Slider, Split, SplitChange, Stepper, StripHandle, Subject,
     Subjects, Subpage, Summary, Swatch, Swatches, Switch, Tabs, TextField, Toast, ToastStack,
@@ -568,6 +568,33 @@ fn a_select_is_a_combo_box_whose_options_a_client_opens_and_chooses() {
     client.click(Role::ListBoxOption, "Auto");
     assert_eq!(told(&client, &view), ["mode 1"]);
     client.find(Role::ComboBox, "Auto");
+}
+
+fn pictured(_: &Page, _: &mut Window, _: &mut Context<Page>) -> Vec<AnyElement> {
+    let cover = || {
+        Picture::new("cover", |side, _, _| {
+            let named = div().id("cover").role(Role::Image).aria_label("The sea");
+            named.size(side)
+        })
+    };
+    let options = [
+        SelectOption::new("sea", "The sea").picture(cover()),
+        SelectOption::new("hills", "Hills"),
+    ];
+    vec![Select::new("album", options, 0).into_any_element()]
+}
+
+#[test]
+fn a_name_with_a_picture_is_said_once() {
+    let (client, _) = page(pictured);
+    let said = || {
+        let nodes = client.nodes();
+        let named = nodes.iter().filter(|found| found.name == "The sea");
+        named.map(|found| found.node.role()).collect::<Vec<_>>()
+    };
+    assert_eq!(said(), [Role::ComboBox]);
+    client.click(Role::ComboBox, "The sea");
+    assert_eq!(said(), [Role::ComboBox, Role::ListBoxOption]);
 }
 
 #[test]

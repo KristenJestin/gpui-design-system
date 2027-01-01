@@ -27,6 +27,7 @@ use crate::icons::Icon;
 use crate::interact::fade as fading;
 use crate::look::look;
 use crate::motion::{ENTER, HOVER, Motion};
+use crate::picture::Picture;
 use crate::popover::{Shape, Toggle};
 use crate::split_button::SplitButton;
 
@@ -37,6 +38,7 @@ struct Entry {
     id: ElementId,
     label: SharedString,
     leading: Option<Icon>,
+    picture: Option<Picture>,
     detail: Option<SharedString>,
     /// Why it cannot be picked now: set, it is inert and says so in its second line.
     disabled: Option<SharedString>,
@@ -209,6 +211,7 @@ impl Menu {
             id: id.into(),
             label: label.into(),
             leading,
+            picture: None,
             detail: None,
             disabled: None,
             switch: None,
@@ -247,6 +250,15 @@ impl Menu {
             entry.switch = Some(on);
             cx.notify();
         }
+    }
+
+    /// A picture of the application's before the last entry's label, in place of an icon. The labels
+    /// of the others then start at the same place.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        if let Some(entry) = self.entries.last_mut() {
+            entry.picture = Some(picture);
+        }
+        self
     }
 
     /// A second, fainter line under the last entry's label, cut to one line.
@@ -295,6 +307,7 @@ impl Menu {
             id: id.into(),
             label: label.into(),
             leading: Some(Icon::Trash),
+            picture: None,
             detail: None,
             disabled: None,
             switch: None,
@@ -477,6 +490,7 @@ impl Render for Menu {
         let menu = cx.entity().downgrade();
         let p = crate::theme::palette(cx);
         let slot = self.entries.iter().any(|e| e.leading.is_some());
+        let pictures = self.entries.iter().any(|e| e.picture.is_some());
         let item = |entry: &Entry, window: &mut Window, cx: &mut gpui_kit::App| {
             let (menu, pick) = (menu.clone(), entry.pick.clone());
             let item = MenuItem::new(entry.id.clone(), entry.label.clone());
@@ -490,6 +504,11 @@ impl Render for Menu {
             let item = match entry.leading {
                 Some(glyph) => item.leading(glyph),
                 None if slot => item.slot(),
+                None => item,
+            };
+            let item = match &entry.picture {
+                Some(picture) => item.picture(picture.clone()),
+                None if pictures => item.picture_slot(),
                 None => item,
             };
             let item = match (&entry.detail, &entry.disabled) {

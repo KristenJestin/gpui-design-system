@@ -46,6 +46,7 @@ use crate::interact::{fade, focus_ring, hoverable};
 use crate::listing::Listing;
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
+use crate::picture::{Picture, side_in};
 use crate::reveal::{Shown, drive, presence};
 use crate::search_field::SearchField;
 use crate::theme::palette;
@@ -80,6 +81,7 @@ pub struct RemovableChip {
     id: ElementId,
     label: SharedString,
     detail: Option<SharedString>,
+    picture: Option<Picture>,
     present: bool,
     rest: bool,
     under_way: Option<bool>,
@@ -94,6 +96,7 @@ impl RemovableChip {
             id: id.into(),
             label: label.into(),
             detail: None,
+            picture: None,
             present: true,
             rest: false,
             under_way: None,
@@ -105,6 +108,12 @@ impl RemovableChip {
     /// A second part in the faint ink: what the label stands for.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// A picture of the application's before the label, `<id>-leading`.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -192,6 +201,11 @@ impl RenderOnce for RemovableChip {
             cut |= seen.cut;
             element.test_support()
         });
+        let side = side_in(f32::from(height));
+        let leading = part(&self.id, "leading");
+        let picture = self
+            .picture
+            .map(|picture| picture.seat(leading, side, window, cx));
         // One tooltip for both, over the words: a detail with no room left cannot be hovered.
         let words = div()
             .id(part(&self.id, "words"))
@@ -199,6 +213,7 @@ impl RenderOnce for RemovableChip {
             .flex()
             .items_center()
             .gap(px(6.))
+            .children(picture)
             .child(name.test_support())
             .children(detail);
         let words = match cut {
@@ -386,6 +401,7 @@ pub struct ChipOption {
     key: SharedString,
     label: SharedString,
     detail: Option<SharedString>,
+    picture: Option<Picture>,
 }
 
 impl ChipOption {
@@ -394,7 +410,15 @@ impl ChipOption {
             key: key.into(),
             label: label.into(),
             detail: None,
+            picture: None,
         }
+    }
+
+    /// A picture of the application's before the label, in the menu and on the chip. Where some of
+    /// the menu's have one, the labels of the others start at the same place.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
+        self
     }
 
     /// A second, fainter line in the menu and a faint part on the chip.
@@ -414,7 +438,7 @@ struct Picker {
     width: Rc<Cell<Pixels>>,
     scroll: ScrollHandle,
     /// The chips, so that one that left is still drawn while it folds away.
-    chips: Listing<(SharedString, Option<SharedString>)>,
+    chips: Listing<ChipOption>,
     /// The last count above zero, drawn while the count fades out.
     count: usize,
     /// Whether the caret was in the field in the last frame: it opens the menu as it arrives.
@@ -509,9 +533,8 @@ impl RenderOnce for ChipPicker {
             self.options
                 .iter()
                 .find(|option| &option.key == key)
-                .map_or((key.clone(), None), |option| {
-                    (option.label.clone(), option.detail.clone())
-                })
+                .cloned()
+                .unwrap_or_else(|| ChipOption::new(key.clone(), key.clone()))
         };
 
         // The menu: what is not chosen, the best match first.
@@ -662,13 +685,14 @@ impl RenderOnce for ChipPicker {
                 .child("None")
                 .test_support(),
         );
-        let chips = rows.into_iter().map(|(key, (label, detail), placement)| {
+        let chips = rows.into_iter().map(|(key, option, placement)| {
             let remove = remove.clone();
             let kept = SharedString::from(key.clone());
-            RemovableChip::new(part(&id, &format!("chip-{key}")), label)
+            RemovableChip::new(part(&id, &format!("chip-{key}")), option.label)
                 .present(!placement.is_gone())
                 .when(placement.is_rest(), |chip| chip.at_rest())
-                .when_some(detail, |chip, detail| chip.detail(detail))
+                .when_some(option.detail, |chip, detail| chip.detail(detail))
+                .when_some(option.picture, |chip, picture| chip.picture(picture))
                 .on_remove(move |_, window, cx| remove(&kept, window, cx))
         });
         let chips = div()
@@ -702,6 +726,7 @@ impl RenderOnce for ChipPicker {
             .child(measure);
         if t > 0.0 || open {
             let focus = self.input.focus_handle(cx);
+            let has_pictures = found.iter().any(|option| option.picture.is_some());
             let items: Vec<AnyElement> = if found.is_empty() {
                 let words = if query.trim().is_empty() {
                     "Nothing left to add"
@@ -730,6 +755,10 @@ impl RenderOnce for ChipPicker {
                             option.label.clone(),
                         )
                         .when_some(option.detail.clone(), |item, detail| item.detail(detail))
+                        .when_some(option.picture.clone(), |item, picture| {
+                            item.picture(picture)
+                        })
+                        .when(has_pictures, MenuItem::picture_slot)
                         .marked(at == marked)
                         .on_click(move |window, cx| {
                             add(key.clone(), window, cx);
