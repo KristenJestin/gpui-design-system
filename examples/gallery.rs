@@ -29,15 +29,15 @@ use gpui_design_system::look::Role;
 use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
-    ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
-    FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, NumberField, Piece, PointedList,
-    PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
-    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
-    SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
-    Swatches, Switch, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode,
-    TreeRow, TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette,
-    presence, section_label, selectable, text_input, tree_children, typography,
+    ColourPicker, ColourRow, Corners, Curtain, CutText, Disclosure, DotKind, Drawer, EmptyState,
+    Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow,
+    Look, MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, NumberField, Picture, Piece,
+    PointedList, PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode,
+    RemovableChip, Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener,
+    SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle,
+    Swatch, Swatches, Switch, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens,
+    TreeNode, TreeRow, TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta,
+    palette, presence, section_label, selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -168,6 +168,8 @@ struct Gallery {
     album_focus: FocusHandle,
     album_opener: SelectOpener,
     renaming: Option<usize>,
+    /// Whether what the albums are is unfolded.
+    about: bool,
     /// Whether the name of the view to keep is asked, and the views kept.
     asking: bool,
     kept: Vec<SharedString>,
@@ -584,6 +586,7 @@ impl Gallery {
             album_focus: cx.focus_handle(),
             album_opener: SelectOpener::new(),
             renaming: None,
+            about: false,
             asking: false,
             kept: vec!["Morning".into()],
             members,
@@ -936,10 +939,14 @@ impl Gallery {
     /// room.
     fn names(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let (chosen, added) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let options = self
-            .albums
-            .iter()
-            .map(|name| SelectOption::new(name.clone(), name.clone()));
+        let options = self.albums.iter().enumerate().map(|(n, name)| {
+            let option = SelectOption::new(name.clone(), name.clone());
+            // The last one has none: its name starts where the others' do.
+            match n + 1 < self.albums.len() {
+                true => option.picture(cover(n)),
+                false => option,
+            }
+        });
         let mut album = Select::new("g-album", options, self.album.unwrap_or(0))
             .searchable("Search albums")
             .track_focus(&self.album_focus)
@@ -1000,9 +1007,22 @@ impl Gallery {
         let opener = self.album_opener.clone();
         let change = Button::quiet("g-album-change", "Change the album")
             .on_click(move |_, window, cx| opener.open(window, cx));
+        let turns = cx.entity().downgrade();
+        let about = Disclosure::new("g-about", "About the albums", self.about)
+            .summary("What a name may be")
+            .body(div().child("Any words but a slash."))
+            .on_toggle(move |open, _, cx| {
+                turns
+                    .update(cx, |gallery, cx| {
+                        gallery.about = open;
+                        cx.notify();
+                    })
+                    .ok();
+            });
         panel("Names", cx)
             .child(album)
             .child(change)
+            .child(about)
             .children(rows)
             .child(CutText::new("g-cut", long).keep("_08"))
             .child(CutText::new("g-cut-lines", long).keep("_08").two_lines())
@@ -1295,6 +1315,16 @@ impl Gallery {
         albums = albums.child(presence("g-carry-album-coming", carried, new));
         panel("Albums: carry photographs to one", cx).child(albums)
     }
+}
+
+/// The cover of an album, before its name.
+fn cover(n: usize) -> Picture {
+    Picture::new(format!("{n}"), move |side, _, _| {
+        div()
+            .size(side)
+            .rounded(px(6.))
+            .bg(hsla(n as f32 * 0.17 % 1., 0.5, 0.55, 1.))
+    })
 }
 
 fn panel(title: &str, cx: &App) -> gpui_kit::Div {
