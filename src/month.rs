@@ -316,18 +316,12 @@ impl RenderOnce for Month {
             )))
             .child(turn(
                 "before",
-                Icon::ChevronLeft,
+                Icon::Previous,
                 &self.words.before,
                 -1,
                 none_before,
             ))
-            .child(turn(
-                "after",
-                Icon::ChevronRight,
-                &self.words.after,
-                1,
-                none_after,
-            ));
+            .child(turn("after", Icon::Next, &self.words.after, 1, none_after));
 
         let days_id = part(&self.id, "days");
         let focus = window
