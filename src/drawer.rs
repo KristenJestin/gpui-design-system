@@ -171,7 +171,9 @@ impl Render for Drawer {
             .test_support();
         let scrim = dismiss_on_navigate(scrim, close.clone());
         let panel = dismiss_on_navigate(panel, close);
-        root.child(scrim).child(self.held(panel)).test_support()
+        root.child(self.held(scrim))
+            .child(self.held(panel))
+            .test_support()
     }
 }
 

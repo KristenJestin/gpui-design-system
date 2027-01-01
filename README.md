@@ -708,7 +708,8 @@ take the window; `is_open` says where it is.
 From the moment a list, a menu or a popover is closed, and while it is still drawn fading out, it
 takes neither the clicks nor the moves of the pointer: what is behind has them, and what it holds (a
 menu's entries, a button of a popover's content) is not lit, not pressed, not chosen. The click that
-closes an open one is still taken by its backdrop, and is not for what is behind. A modal and a
+closes an open one is still taken by its backdrop, and is not for what is behind; the second press of a
+double click that closed it stops on the panel too. A modal and a
 drawer do the same as they close. What an application draws itself in a panel, with its own mouse
 handlers, is its own to quiet while `is_open` is false.
 

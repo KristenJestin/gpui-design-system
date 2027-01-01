@@ -352,6 +352,10 @@ impl RenderOnce for Modal {
             })
             .test_support();
         let scrim = dismiss_on_navigate(scrim, close.clone());
+        let scrim = match self.open {
+            true => scrim.into_any_element(),
+            false => inert(scrim).into_any_element(),
+        };
         let search = self.search;
         let large = self.large;
         let fit = self.fit;
