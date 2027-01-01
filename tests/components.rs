@@ -5,13 +5,13 @@ mod common;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{Drawer, Side};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    Window, div, px,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement as _, Styled, TestAppContext, TestSupportExt as _, Window, div, px,
 };
 
 struct Empty;
@@ -24,11 +24,23 @@ impl Render for Empty {
 
 struct Host {
     drawer: Entity<Drawer>,
+    /// How many times the page under the drawer was clicked.
+    under: usize,
 }
 
 impl Render for Host {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().relative().child(self.drawer.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .relative()
+            .child(
+                div()
+                    .id("under")
+                    .size_full()
+                    .on_click(cx.listener(|host, _, _, _| host.under += 1))
+                    .test_support(),
+            )
+            .child(self.drawer.clone())
     }
 }
 
@@ -39,6 +51,7 @@ fn a_drawer_is_closed_by_its_scrim(cx: &mut TestAppContext) {
         let content = cx.new(|_| Empty);
         Host {
             drawer: cx.new(|_| Drawer::new("drawer", Side::Right, px(290.), content)),
+            under: 0,
         }
     });
     let drawer = host.read_with(cx, |h, _| h.drawer.clone());
@@ -64,6 +77,35 @@ fn a_drawer_is_closed_by_its_scrim(cx: &mut TestAppContext) {
         "nothing left in the way"
     );
     assert_eq!(pending_frames(cx), 0);
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_drawer_that_closes_is_for_what_is_behind(cx: &mut TestAppContext) {
+    init(cx);
+    let (host, cx) = cx.add_window_view(|_, cx| {
+        let content = cx.new(|_| Empty);
+        Host {
+            drawer: cx.new(|_| Drawer::new("drawer", Side::Right, px(290.), content)),
+            under: 0,
+        }
+    });
+    let drawer = host.read_with(cx, |h, _| h.drawer.clone());
+    cx.update(|_, cx| drawer.update(cx, |d, cx| d.open(cx)));
+    advance(cx, PANEL * 2);
+    cx.update(|_, cx| drawer.update(cx, |d, cx| d.close(cx)));
+    advance(cx, PANEL / 3);
+    // The panel is against the right edge, 290 px wide, whatever it is that is drawn of it.
+    let inside = cx.update(|window, cx| {
+        window.render_frame(cx);
+        let window = window.viewport_size();
+        gpui_kit::point(window.width - px(145.), window.height / 2.)
+    });
+    flick(inside, inside, cx);
+    assert_eq!(
+        host.read_with(cx, |h, _| h.under),
+        1,
+        "the page under the drawer took the click"
+    );
 }
 
 struct Toggled {

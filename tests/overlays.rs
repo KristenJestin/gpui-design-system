@@ -438,6 +438,25 @@ fn a_modal_and_its_scrim_move_in_when_opened_and_stop_asking_for_frames(cx: &mut
 }
 
 #[gpui_kit::test]
+fn a_click_at_once_behind_a_modal_that_closes_is_for_what_is_behind(cx: &mut TestAppContext) {
+    let (dialog, cx) = dialog(cx);
+    open(&dialog, cx);
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, MODAL / 3);
+    let panel = cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find("dialog").bounds()
+    });
+    flick(panel.center(), panel.center(), cx);
+    let corner = gpui_kit::point(px(5.), px(5.));
+    flick(corner, corner, cx);
+    dialog.read_with(cx, |d, _| {
+        assert_eq!(d.under, 2, "the page under the modal took both clicks");
+        assert_eq!(d.closed, 1, "the scrim, leaving, closed nothing again");
+    });
+}
+
+#[gpui_kit::test]
 fn a_modal_stays_until_its_close_animation_ends_then_goes(cx: &mut TestAppContext) {
     let (dialog, cx) = dialog(cx);
     open(&dialog, cx);
