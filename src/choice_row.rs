@@ -30,10 +30,11 @@ use crate::icons::{Icon, icon};
 use crate::interact::{focus_ring, grow, selectable};
 use crate::look::{Corners, Radius, Shaped as _, Surface, look};
 use crate::motion::{Motion, PANEL};
+use crate::picture::{PICTURE, Picture, place};
 use crate::reveal::{Around, Shown, changing, drive, shown_frame};
 use crate::theme::palette;
 use crate::tokens::Round;
-use crate::typography::{FontRole, Type as _, lowered};
+use crate::typography::{FontRole, Type as _, drawn_line, lowered};
 
 /// The room between the label and its field.
 const FIELD_GAP: f32 = 8.;
@@ -54,6 +55,8 @@ pub struct ChoiceRow {
     label: SharedString,
     description: Option<SharedString>,
     shape: Shape,
+    picture: Option<Picture>,
+    picture_slot: bool,
     chosen: bool,
     faint: bool,
     field: Option<(SharedString, AnyElement)>,
@@ -70,6 +73,8 @@ impl ChoiceRow {
             label: label.into(),
             description: None,
             shape: Shape::Round,
+            picture: None,
+            picture_slot: false,
             chosen: false,
             faint: false,
             field: None,
@@ -87,6 +92,19 @@ impl ChoiceRow {
     /// A square mark with a tick: the row is one of several that may all be chosen.
     pub fn square(mut self) -> Self {
         self.shape = Shape::Square;
+        self
+    }
+
+    /// A picture of the application's between the mark and the words, `<id>-leading`.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
+        self
+    }
+
+    /// Keeps the room of a picture when the row has none, so that its words start where those of
+    /// the rows that have one do.
+    pub fn picture_slot(mut self) -> Self {
+        self.picture_slot = true;
         self
     }
 
@@ -245,6 +263,17 @@ impl RenderOnce for ChoiceRow {
             .min_w_0()
             .child(top)
             .children(line);
+        let before = (self.picture_slot || self.picture.is_some()).then(|| {
+            let drawn = self
+                .picture
+                .map(|picture| picture.seat(part("leading"), PICTURE, window, cx));
+            // Its middle is the middle of the label's first line.
+            let over = (drawn_line(FontRole::Ui, 14., 20.) - f32::from(PICTURE)) / 2.;
+            div()
+                .flex_none()
+                .mt(px(drop + over))
+                .child(place(PICTURE, drawn))
+        });
         let shape = self.shape;
         let look = look();
         let own_border = look.border == px(1.) && !matches!(look.corners, Corners::Notch { .. });
@@ -290,6 +319,7 @@ impl RenderOnce for ChoiceRow {
                     .line(mix(p.line2.opacity(on), ring.1, ring.0)),
             )
             .child(mark)
+            .children(before)
             .child(words)
         })
         .track_focus(kept)

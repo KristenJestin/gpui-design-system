@@ -42,6 +42,7 @@ use crate::ids::part;
 use crate::interact::{fade, focus_ring, hoverable};
 use crate::look::{Shaped as _, Surface, look};
 use crate::motion::{HOVER, Motion, PANEL};
+use crate::picture::{Picture, side_in};
 use crate::reveal::changed;
 use crate::scroll_strip::keeps_wheel;
 use crate::stepper::{StepFace, step_button, stepped, widest};
@@ -71,6 +72,8 @@ const UNAVAILABLE: f32 = 0.6;
 /// The dot of a choice, and how far it is from the top and the right of its segment.
 const DOT: f32 = 5.;
 const DOT_INSET: f32 = 3.;
+/// Between the picture of a choice and its words.
+const BESIDE: f32 = 6.;
 
 #[derive(IntoElement)]
 pub struct Segmented {
@@ -86,6 +89,7 @@ pub struct Segmented {
     alarm: Option<usize>,
     unkept: Vec<(usize, SharedString)>,
     number: Option<Number>,
+    pictures: Vec<(usize, Picture)>,
     on_choose: Option<OnChoose>,
 }
 
@@ -143,6 +147,7 @@ impl Segmented {
             alarm: None,
             unkept: Vec::new(),
             number: None,
+            pictures: Vec::new(),
             on_choose: None,
         }
     }
@@ -171,6 +176,7 @@ impl Segmented {
             alarm: None,
             unkept: Vec::new(),
             number: None,
+            pictures: Vec::new(),
             on_choose: None,
         }
     }
@@ -235,6 +241,13 @@ impl Segmented {
         self
     }
 
+    /// A picture of the application's before the words of the choice at `index`, `<id>-<key>-leading`:
+    /// 22 px, or what the control has room for.
+    pub fn picture(mut self, index: usize, picture: Picture) -> Self {
+        self.pictures.push((index, picture));
+        self
+    }
+
     /// Called with the index of the segment clicked or reached by a key, when it is not the
     /// chosen one.
     pub fn on_choose(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
@@ -292,10 +305,12 @@ impl RenderOnce for Segmented {
         let text = px(drawn(FontRole::Control, TEXT));
         // The buttons of a number are as high as its segment.
         let step_side = height - 2. * INSET - 2. * border;
+        let picture_side = side_in(step_side + 2.);
         let mut widths: Vec<f32> = self
             .options
             .iter()
-            .map(|(_, words)| {
+            .enumerate()
+            .map(|(index, (_, words))| {
                 let run = TextRun {
                     len: words.len(),
                     font: face.clone(),
@@ -307,7 +322,11 @@ impl RenderOnce for Segmented {
                 let line = window
                     .text_system()
                     .shape_line(words.clone(), text, &[run], None);
-                (f32::from(line.width) + 2. * pad).ceil()
+                let picture = match self.pictures.iter().any(|(at, _)| *at == index) {
+                    true => f32::from(picture_side) + BESIDE,
+                    false => 0.,
+                };
+                (f32::from(line.width) + picture + 2. * pad).ceil()
             })
             .collect();
         if let Some(number) = &self.number {
@@ -403,6 +422,13 @@ impl RenderOnce for Segmented {
                     .corners(Round::Small.or(px(6.)))
                     .control_face()
                     .text_in(FontRole::Control, TEXT);
+                if let Some((_, picture)) = self.pictures.iter().find(|(at, _)| *at == index) {
+                    let id = part(&name(key), "leading");
+                    segment =
+                        segment
+                            .gap(px(BESIDE))
+                            .child(picture.seat(id, picture_side, window, cx));
+                }
                 segment = if counted {
                     let id = part(&name(key), "number");
                     let fading = changed(&id, words, window, cx);

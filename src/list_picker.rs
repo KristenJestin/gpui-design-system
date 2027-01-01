@@ -16,7 +16,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div,
+    RenderOnce, Role, SharedString, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -25,8 +25,9 @@ use crate::icons::Icon;
 use crate::ids::part;
 use crate::listing::{Item, Listing};
 use crate::look::{Shaped as _, Surface, look};
+use crate::picture::place;
 use crate::reveal::presence;
-use crate::select::{Select, SelectOption};
+use crate::select::{Select, SelectOption, place_of};
 use crate::setting::SettingRow;
 use crate::space;
 use crate::theme::{palette, radius};
@@ -133,6 +134,7 @@ impl RenderOnce for ListPicker {
             (lines, state.add.clone(), state.last.clone())
         });
         let last_key = chosen.last().cloned();
+        let seat = place_of(&options);
         let rows: Vec<_> = lines
             .into_iter()
             .enumerate()
@@ -165,8 +167,9 @@ impl RenderOnce for ListPicker {
                 if let Some(sentence) = option.line.clone() {
                     line = line.line(sentence);
                 }
-                if let Some(mark) = option.before(part(&row, "leading"), &p) {
-                    line = line.leading(mark);
+                if seat > px(0.) {
+                    let mark = option.before(part(&row, "leading"), seat, window, cx);
+                    line = line.leading(place(seat, mark));
                 }
                 let over = (at > 0).then(|| div().h(look().border).bg(p.line));
                 let content = div().flex().flex_col().children(over).child(line);

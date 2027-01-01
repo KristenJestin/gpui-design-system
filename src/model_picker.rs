@@ -45,7 +45,7 @@ use crate::search_field::SearchField;
 use crate::segmented::Segmented;
 use crate::select::SelectOption;
 use crate::theme::{Palette, palette};
-use crate::tokens::{Round, hover_over, paint, tokens};
+use crate::tokens::{Round, apart, hover_over, paint, tokens};
 use crate::typography::{FontRole, Type as _, room};
 
 /// How wide the panel is, less in a narrow window.
@@ -64,7 +64,7 @@ const FOOT: f32 = 76.;
 const SIDE: f32 = 40.;
 /// The height of the line above the models.
 const HEAD: f32 = 32.;
-/// The space between two lines that can be touched.
+/// The least space between two lines that can be touched.
 const APART: f32 = 2.;
 /// The least height of a line, and of one with a second line under its words.
 const ROW: f32 = 36.;
@@ -1610,11 +1610,12 @@ impl ModelPicker {
         let shown = changed(&models_id, &listed, window, cx);
         crate::seen::note(&named(self.part("models-fade")), shown);
 
+        let gap = f32::from(apart()).max(APART);
         let extra: f32 = before
             .iter()
-            .map(|line| APART + if line.under.is_some() { TALL_ROW } else { ROW })
+            .map(|line| gap + if line.under.is_some() { TALL_ROW } else { ROW })
             .sum::<f32>()
-            + if first > 0 { BETWEEN - APART } else { 0. };
+            + if first > 0 { BETWEEN - gap } else { 0. };
         let sizes = look().sizes;
         let border = look().border;
         // The panel stays whole in a short window: the list gives way.
@@ -1655,11 +1656,7 @@ impl ModelPicker {
                         ScrollArea::new(named(self.part("list")), &scroll, None)
                             .role(Role::ListBox)
                             .children(rows.into_iter().map(|row| {
-                                div()
-                                    .flex_none()
-                                    .pb(px(APART))
-                                    .child(row)
-                                    .into_any_element()
+                                div().flex_none().pb(px(gap)).child(row).into_any_element()
                             })),
                     ),
                 )
@@ -1689,7 +1686,7 @@ impl ModelPicker {
             keeps_focus(div())
                 .flex()
                 .flex_col()
-                .gap(px(APART))
+                .gap(px(gap))
                 .children(drawn)
         });
         let foot = self.foot(seen, inner, p, window, cx);

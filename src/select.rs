@@ -69,12 +69,13 @@ use crate::icons::{Icon, icon};
 use crate::interact::{fade, focus_ring, hoverable, selectable};
 use crate::look::{Radius, Shaped as _, Surface, look};
 use crate::motion::{ENTER, HOVER, Motion, PANEL};
+use crate::picture::{PICTURE, Picture, place, side_in};
 use crate::reveal::{changed, growing, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::tokens::{Round, hover_over, icon_side, lasting, paint, tokens};
-use crate::typography::{FontRole, Type as _, lowered, room};
+use crate::tokens::{Round, apart, hover_over, icon_side, lasting, paint, tokens};
+use crate::typography::{FontRole, Type as _, drawn_line, lowered, room};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
 const COMPACT_LIST: f32 = 220.;
@@ -221,6 +222,7 @@ pub struct SelectOption {
     leading: Option<Icon>,
     tint: Option<Hsla>,
     swatch: Option<Hsla>,
+    picture: Option<Picture>,
     pub(crate) line: Option<SharedString>,
     group: Option<SharedString>,
     tone: Option<Tone>,
@@ -235,6 +237,7 @@ impl SelectOption {
             leading: None,
             tint: None,
             swatch: None,
+            picture: None,
             line: None,
             group: None,
             tone: None,
@@ -256,10 +259,19 @@ impl SelectOption {
 
     /// A round mark filled with `colour` before the title, in place of an icon, for an option that is
     /// a colour or stands for one. A thin line around it keeps a colour near the background's in
-    /// sight. It has the ids of [`leading`](Self::leading). In a list where some options have one, the
-    /// titles of the others line up with theirs.
+    /// sight. It has the ids of [`leading`](Self::leading).
     pub fn swatch(mut self, colour: Hsla) -> Self {
         self.swatch = Some(colour);
+        self
+    }
+
+    /// A picture of the application's before the title, in place of an icon: the same in the list and
+    /// on the field. It has the ids of [`leading`](Self::leading).
+    ///
+    /// In a list where some options have a picture, a mark or an icon, the titles of the others
+    /// line up with theirs.
+    pub fn picture(mut self, picture: Picture) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -286,8 +298,18 @@ impl SelectOption {
         self
     }
 
-    /// What is before the title: the round mark, else the icon.
-    pub(crate) fn before(&self, id: ElementId, p: &Palette) -> Option<AnyElement> {
+    /// What is before the title: the picture, `side` px, else the round mark, else the icon.
+    pub(crate) fn before(
+        &self,
+        id: ElementId,
+        side: Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let p = &palette(cx);
+        if let Some(picture) = &self.picture {
+            return Some(picture.seat(id, side, window, cx));
+        }
         if let Some(colour) = self.swatch {
             let mark = well(id, px(SWATCH), Radius::Px(px(SWATCH / 2.)), colour, 1., p);
             return Some(mark.into_any_element());
@@ -301,6 +323,25 @@ impl SelectOption {
                 .into_any_element()
         })
     }
+
+    /// The side of what is before the title.
+    fn side(&self) -> Pixels {
+        match (&self.picture, self.swatch, self.leading) {
+            (Some(_), ..) => PICTURE,
+            (None, Some(_), _) => px(SWATCH),
+            (None, None, Some(glyph)) => px(14. * glyph.scale()),
+            (None, None, None) => px(0.),
+        }
+    }
+}
+
+/// The side of the place every option of a list keeps before its title, so that the titles start at
+/// the same place: none when no option has anything there.
+pub(crate) fn place_of(options: &[SelectOption]) -> Pixels {
+    options
+        .iter()
+        .map(SelectOption::side)
+        .fold(px(0.), |most, side| most.max(side))
 }
 
 /// What a select remembers between frames: whether its list is open, its fade, where the field
@@ -817,7 +858,8 @@ impl RenderOnce for Select {
         let leading = chosen.as_ref().and_then(|o| {
             let key = o.key.clone();
             let shown = changed(&leading_id, &key, window, cx);
-            o.before(leading_id.clone(), &p).map(|before| {
+            let before = o.before(leading_id.clone(), side_in(height), window, cx);
+            before.map(|before| {
                 crate::seen::note(&leading_id, shown);
                 div()
                     .flex_none()
@@ -843,13 +885,51 @@ impl RenderOnce for Select {
             window,
             cx,
         );
+        // Two names at most, each after its picture.
+        let pictured = self.several.as_ref().and_then(|ticked| {
+            let named: Vec<&SelectOption> = ticked
+                .iter()
+                .take(2)
+                .filter_map(|at| self.options.get(at + 1))
+                .collect();
+            if !named.iter().any(|option| option.picture.is_some()) {
+                return None;
+            }
+            let more = ticked.len() - named.len();
+            let names = named.into_iter().map(|option| {
+                let id = part(&self.id, &format!("leading-{}", option.key));
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .children(option.before(id, side_in(height), window, cx))
+                    .child(div().min_w_0().child(option.title.clone()))
+                    .into_any_element()
+            });
+            let names = names.collect::<Vec<_>>();
+            let more = (more > 0).then(|| div().child(format!("+{more}")).into_any_element());
+            let line = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(10.))
+                .gap_y(px(4.))
+                .children(names)
+                .children(more);
+            Some(line.into_any_element())
+        });
         let words = match (&said, several && !compact) {
             // Two names may need a second line, which the field makes room for.
             (Some(said), true) => {
                 let id = part(&self.id, "words");
                 let shown = changed(&id, said, window, cx);
                 crate::seen::note(&id, shown);
-                let words = div().py(px(6.)).opacity(shown).child(said.clone());
+                let words = div().opacity(shown);
+                let words = match pictured {
+                    Some(names) => words.py(px(4.)).child(names),
+                    None => words.py(px(6.)).child(said.clone()),
+                };
                 div()
                     .flex_1()
                     .min_w_0()
@@ -1081,7 +1161,15 @@ impl RenderOnce for Select {
         let over = hover_over(&p);
         let least = tokens().height().row.unwrap_or(px(30.));
         let mut groups = 0;
-        let has_swatches = self.options.iter().any(|option| option.swatch.is_some());
+        let seat = place_of(&self.options);
+        let has_pictures = self.options.iter().any(|option| option.picture.is_some());
+        // A picture is taller than the line of its title, whose middle it keeps.
+        let over_line = (f32::from(seat) - drawn_line(FontRole::Ui, 13., 18.)).max(0.) / 2.;
+        let beside = px(if has_pictures { 8. } else { 6. });
+        // Every option has the space between two lines under it, which folds away with it; the last
+        // one's goes into the list's padding.
+        let gap = apart();
+        let spaced = |row: AnyElement| div().flex_none().pb(gap).child(row).into_any_element();
         // What does not match what is typed folds away; without a search nothing ever does.
         let folding = |name: String, shown: bool, row: AnyElement| match searchable {
             true => div()
@@ -1174,22 +1262,28 @@ impl RenderOnce for Select {
                             on_choose(index, window, cx);
                         }
                     });
-                let before = option.before(part(&self.id, &format!("{name}-leading")), &p);
-                let before = before.or_else(|| {
-                    let room = div().flex_none().size(px(SWATCH));
-                    has_swatches.then(|| room.into_any_element())
+                let before = (seat > px(0.)).then(|| {
+                    let id = part(&self.id, &format!("{name}-leading"));
+                    place(seat, option.before(id, seat, window, cx))
                 });
                 // The words go in after the fill, which the hover paints.
                 let mut content: Vec<AnyElement> = vec![
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(beside)
                         .text_lines(FontRole::Ui, 13., 18.)
                         .medium()
                         .text_color(p.text)
                         .children(before)
-                        .child(div().min_w_0().child(option.title.clone()))
+                        .child(
+                            div()
+                                .id(part(&self.id, &format!("{name}-title")))
+                                .says_again(option.title.clone())
+                                .min_w_0()
+                                .child(option.title.clone())
+                                .test_support(),
+                        )
                         .into_any_element(),
                 ];
                 if let Some(line) = &option.line {
@@ -1197,6 +1291,8 @@ impl RenderOnce for Select {
                         div()
                             .id(part(&self.id, &format!("{name}-line")))
                             .says(line.clone())
+                            // Under the title, past its picture.
+                            .when(has_pictures, |d| d.ml(seat + beside))
                             .text_lines(FontRole::Ui, 11.5, 16.)
                             .text_color(p.faint)
                             .child(line.clone())
@@ -1214,7 +1310,7 @@ impl RenderOnce for Select {
                         div()
                             .absolute()
                             .left(px(10.))
-                            .top(px(8. + lowered(FontRole::Ui, 13., 18.)))
+                            .top(px(8. + over_line + lowered(FontRole::Ui, 13., 18.)))
                             .opacity(on)
                             .child(icon(Icon::Check).size(px(12.)).text_color(p.text)),
                     )
@@ -1227,7 +1323,7 @@ impl RenderOnce for Select {
                         .child(item)
                         .child(div().my(px(4.)).h(look().border).bg(p.line))
                         .into_any_element(),
-                    false => item,
+                    false => spaced(item),
                 };
                 let item = folding(format!("{name}-fold"), matches[index], item);
                 header.into_iter().chain([item])
@@ -1310,7 +1406,7 @@ impl RenderOnce for Select {
             let line = div()
                 .flex()
                 .flex_col()
-                .child(line)
+                .child(spaced(line.into_any_element()))
                 .child(refused)
                 .into_any_element();
             items.push(folding("add-fold".into(), adds, line));
@@ -1356,20 +1452,18 @@ impl RenderOnce for Select {
             Some(_) => room - sizes.field - px(SEARCH_GAP),
             None => room,
         };
-        let most = room.min(px(LIST_MAX)).max(px(30.));
+        let most = room.min(px(LIST_MAX) + gap * 8.).max(px(30.));
         let list = ScrollArea::new(part(&self.id, "list"), &scroll, most)
             .role(Role::ListBox)
             .children(items)
             .into_any_element();
-        let list = match search {
+        let list = div()
+            .flex_none()
+            .mb(-gap)
             // As tall as it opened, however few options are left.
-            Some(_) => div()
-                .flex_none()
-                .min_h(tall.min(most))
-                .child(list)
-                .into_any_element(),
-            None => list,
-        };
+            .when(search.is_some(), |d| d.min_h(tall.min(most)))
+            .child(list)
+            .into_any_element();
         root.child(list_overlay(
             &self.id,
             drawn_height,

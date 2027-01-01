@@ -5,12 +5,14 @@ mod common;
 
 use std::time::Duration;
 
-use common::{advance, init, pending_frames};
-use gpui_design_system::Disclosure;
+use common::{advance, init, init_as, pending_frames};
 use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::seen::colour;
+use gpui_design_system::theme::Shade;
+use gpui_design_system::{Disclosure, Identity, Palette, Theme, palette};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, Styled,
+    Context, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement, Render, Styled,
     TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
 };
 
@@ -161,4 +163,50 @@ fn a_disclosure_jumps_with_reduced_motion(cx: &mut TestAppContext) {
     assert_eq!(value("notes-chevron", cx), Some(0.0), "the chevron jumps");
     cx.update(|window, _| assert!(window.try_find("notes-text").is_some(), "the body jumps"));
     assert_eq!(pending_frames(cx), 0);
+}
+
+/// A chevron is drawn in an ink of its own, as it inherits none: the quiet one of the palette,
+/// which goes to the text's under the pointer.
+fn has_its_ink(cx: &mut VisualTestContext) {
+    let p = cx.update(|_, cx| palette(cx));
+    is_drawn_in(p.faint);
+    assert!(p.faint.a > 0.);
+    cx.update(|window, cx| window.hover("notes", cx));
+    advance(cx, HOVER * 2);
+    is_drawn_in(p.text);
+}
+
+/// The colour it is mixed to may be a rounding away from the palette's.
+fn is_drawn_in(ink: Hsla) {
+    let drawn = colour("notes-chevron").expect("the chevron is drawn");
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    assert!(
+        near(drawn.h, ink.h) && near(drawn.s, ink.s) && near(drawn.l, ink.l) && drawn.a == ink.a,
+        "{drawn:?} and not {ink:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_chevron_of_a_disclosure_has_an_ink(cx: &mut TestAppContext) {
+    let (_, cx) = host(false, false, cx);
+    has_its_ink(cx);
+}
+
+#[gpui_kit::test]
+fn the_chevron_of_a_disclosure_has_the_ink_of_an_application_s_palette(cx: &mut TestAppContext) {
+    fn own(shade: Shade) -> Palette {
+        Palette {
+            faint: gpui_design_system::color::hex(0x8f6a2b),
+            ..Palette::own(shade)
+        }
+    }
+    init_as(
+        Identity::new("Kit").themes([Theme::new("own", "Own", own)]),
+        cx,
+    );
+    let (_, cx) = cx.add_window_view(|_, _| Host { open: false });
+    cx.update(|window, cx| window.render_frame(cx));
+    has_its_ink(cx);
+    let p = cx.update(|_, cx| palette(cx));
+    assert_eq!(p.faint, gpui_design_system::color::hex(0x8f6a2b));
 }

@@ -50,7 +50,7 @@ use crate::reveal::{changed, presence};
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round, lasting};
+use crate::tokens::{Afloat, Round, apart, lasting};
 use crate::typography::{FontRole, Type, room};
 use crate::unfolding::chevron;
 
@@ -182,7 +182,7 @@ impl Reorderable {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            gap: 0.0,
+            gap: f32::from(apart()),
             groups: Vec::new(),
             rows: Vec::new(),
             on_move_row: None,
@@ -201,7 +201,8 @@ impl Reorderable {
         self
     }
 
-    /// The space below each row.
+    /// The space below each row, when it is not the one the application keeps between two lines
+    /// ([`Tokens::apart`](crate::Tokens::apart)).
     pub fn gap(mut self, gap: Pixels) -> Self {
         self.gap = f32::from(gap);
         self
