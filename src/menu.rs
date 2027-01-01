@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
-use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at};
+use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at, stacked};
 use crate::icons::Icon;
 use crate::interact::fade as fading;
 use crate::look::look;
@@ -30,6 +30,7 @@ use crate::motion::{ENTER, HOVER, Motion};
 use crate::picture::Picture;
 use crate::popover::{Shape, Toggle};
 use crate::split_button::SplitButton;
+use crate::tokens::apart;
 
 /// Draws the button a split menu's arrow is beside.
 type First = Rc<dyn Fn(&mut Window, &mut App) -> Button>;
@@ -540,12 +541,14 @@ impl Render for Menu {
                 div()
                     .h(look().border)
                     .mx(px(2.))
-                    .my(px(4.))
+                    // The space between two entries is not added to a rule's.
+                    .my((px(4.) - apart()).max(px(0.)))
                     .bg(p.line)
                     .into_any_element(),
             );
         }
         items.extend(dangers);
+        let items = vec![stacked(items)];
         // While it closes, nothing is over the window to take a click.
         let dismiss: Option<Handler> = self.open.then(|| {
             let menu = menu.clone();

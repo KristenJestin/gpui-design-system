@@ -325,6 +325,7 @@ pub struct Tokens {
     heights: Heights,
     ring: Option<Pixels>,
     icon: Option<Pixels>,
+    apart: Pixels,
     paints: Paints,
     dialogs: Dialogs,
 }
@@ -402,6 +403,14 @@ impl Tokens {
         self
     }
 
+    /// The space between two lines one can touch, in every list, menu and choice of the kit: none in
+    /// its own design. Lines parted by a rule keep none. A line that comes, goes or moves takes it
+    /// with it. [`lines_apart`](Self::lines_apart) gives it to the lists the application stacks.
+    pub fn apart(mut self, gap: Pixels) -> Self {
+        self.apart = gap;
+        self
+    }
+
     pub fn paints(mut self, paints: Paints) -> Self {
         self.paints = paints;
         self
@@ -436,7 +445,12 @@ impl Tokens {
         self.heights
     }
 
-    /// Its heights on the grid of `look`.
+    /// The space between two lines one can touch.
+    pub fn lines_apart(&self) -> Pixels {
+        self.apart
+    }
+
+    /// Its heights, and the space between two lines, on the grid of `look`.
     fn resolved(&self, look: &Look) -> Self {
         let snap = |height: Option<Pixels>| height.map(|height| look.snap(height));
         let mut tokens = self.clone();
@@ -447,6 +461,7 @@ impl Tokens {
             header: snap(self.heights.header),
             switch: snap(self.heights.switch),
         };
+        tokens.apart = look.snap(self.apart);
         tokens
             .steps
             .sort_by(|a, b| f32::from(*a).total_cmp(&f32::from(*b)));
@@ -532,6 +547,11 @@ pub(crate) fn curve(small: bool) -> Curve {
 /// The side of a control's icon, `own` in the kit's own design.
 pub(crate) fn icon_side(own: f32) -> f32 {
     tokens().icon.map_or(own, f32::from)
+}
+
+/// The space between two lines one can touch.
+pub(crate) fn apart() -> Pixels {
+    tokens().apart
 }
 
 /// The colour `p` has for the role the application gives to what `which` picks, if it gives one.

@@ -62,7 +62,7 @@ use crate::seen;
 use crate::space;
 use crate::theme::{palette, radius};
 use crate::through::Through;
-use crate::tokens::Round;
+use crate::tokens::{Round, apart};
 use crate::typography::{FontRole, Type as _, room};
 
 type OnChoose = Rc<dyn Fn(usize, Modifiers, &mut Window, &mut App) + 'static>;
@@ -1383,6 +1383,12 @@ impl RenderOnce for KeyList {
                                 index - 1
                             });
                             let row = framed(mine, row, window, cx);
+                            // The space between two rows is under each, and goes with it.
+                            let row = div()
+                                .flex_none()
+                                .w_full()
+                                .when(mine.is_some(), |d| d.pb(apart()))
+                                .child(row);
                             match child {
                                 Child::Item(id, placement) => {
                                     Item::new(id, placement, row).into_any_element()

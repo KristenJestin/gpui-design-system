@@ -19,7 +19,7 @@ use crate::look::{Radius, Shaped as _, Surface};
 use crate::motion::PANEL;
 use crate::picture::{PICTURE, Picture, place};
 use crate::theme::palette;
-use crate::tokens::Round;
+use crate::tokens::{Round, apart};
 use crate::typography::{FontRole, Type as _, drawn_line, lowered};
 
 /// The most kinds it offers: more is a [`Select`](crate::Select)'s.
@@ -226,7 +226,7 @@ impl RenderOnce for RadioChoices {
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(2.))
+            .gap(px(2.).max(apart()))
             .children(choices)
             .test_support()
     }

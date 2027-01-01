@@ -50,7 +50,7 @@ use crate::picture::{Picture, side_in};
 use crate::reveal::{Shown, drive, presence};
 use crate::search_field::SearchField;
 use crate::theme::palette;
-use crate::tokens::Round;
+use crate::tokens::{Round, apart};
 use crate::typography::{FontRole, Type as _, room};
 
 type OnRemove = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -771,7 +771,8 @@ impl RenderOnce for ChipPicker {
             let list = div()
                 .id(part(&id, "list"))
                 .named(Role::Menu, self.label.clone())
-                .max_h(px(MENU_MAX))
+                .max_h(px(MENU_MAX) + apart() * 8.)
+                .gap(apart())
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .flex()

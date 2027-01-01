@@ -28,7 +28,7 @@ use crate::motion::{ENTER, HOVER, Motion, PANEL, RISE};
 use crate::picture::{PICTURE, Picture, place, side_in};
 use crate::reveal::changed;
 use crate::theme::palette;
-use crate::tokens::{Afloat, Round, hover_over, icon_side, paint, tokens};
+use crate::tokens::{Afloat, Round, apart, hover_over, icon_side, paint, tokens};
 use crate::typography::{FontRole, Type, room};
 use crate::uncovered::uncovered;
 
@@ -325,7 +325,7 @@ impl RenderOnce for Dropdown {
             } else {
                 Width::Fixed(self.width)
             },
-            self.items,
+            vec![stacked(self.items)],
             Some(Role::Menu),
             dismiss,
             t,
@@ -333,6 +333,17 @@ impl RenderOnce for Dropdown {
             cx,
         ))
     }
+}
+
+/// The entries of a menu, the space the application wants between two of them.
+pub(crate) fn stacked(items: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(apart())
+        .children(items)
+        .into_any_element()
 }
 
 /// A right click outside a list closes it and then reaches what is under the pointer (another

@@ -64,7 +64,7 @@ use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::seen;
 use crate::theme::palette;
-use crate::tokens::{Round, hover_over};
+use crate::tokens::{Round, apart, hover_over};
 use crate::typography::{FontRole, Type as _};
 
 /// A list of more rows than this has a search.
@@ -725,7 +725,8 @@ impl RenderOnce for PointedList {
             px(0.)
         };
         let room = (viewport.height - at.bottom()).max(at.top()) - LIST_FRAME - above;
-        let most = room.min(LIST_MAX).max(ROW);
+        let gap = apart();
+        let most = room.min(LIST_MAX + gap * SEARCHED_PAST as f32).max(ROW);
 
         let nothing = !query.trim().is_empty() && !hand.found.contains(&true);
         let has_buttons = rows.iter().any(|(row, _)| {
@@ -744,7 +745,9 @@ impl RenderOnce for PointedList {
                 has_buttons,
             };
             let shown = index.is_none_or(|index| hand.found[index]);
+            // The space between two rows is under each, and folds away with it.
             let drawn = draw_row(&row_id, row, now, &hand, window, cx);
+            let drawn = div().pb(gap).child(drawn);
             let folding = presence(part(&row_id, "fold"), shown, drawn);
             items.push(
                 div()
@@ -770,6 +773,8 @@ impl RenderOnce for PointedList {
         );
         let list = div()
             .flex_none()
+            // The last row's space goes into the padding.
+            .mb(-gap)
             // As tall as it opened, however few rows match.
             .when(searched, |d| d.min_h(tall.min(most)))
             .child(

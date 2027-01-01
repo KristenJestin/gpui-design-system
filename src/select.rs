@@ -74,7 +74,7 @@ use crate::reveal::{changed, growing, presence, presence_of};
 use crate::scroll_area::ScrollArea;
 use crate::search_field::SearchField;
 use crate::theme::{Palette, palette};
-use crate::tokens::{Round, hover_over, icon_side, lasting, paint, tokens};
+use crate::tokens::{Round, apart, hover_over, icon_side, lasting, paint, tokens};
 use crate::typography::{FontRole, Type as _, drawn_line, lowered, room};
 
 /// The least width of the list of a compact select, whose pill may be narrower than its words.
@@ -1166,6 +1166,10 @@ impl RenderOnce for Select {
         // A picture is taller than the line of its title, whose middle it keeps.
         let over_line = (f32::from(seat) - drawn_line(FontRole::Ui, 13., 18.)).max(0.) / 2.;
         let beside = px(if has_pictures { 8. } else { 6. });
+        // Every option has the space between two lines under it, which folds away with it; the last
+        // one's goes into the list's padding.
+        let gap = apart();
+        let spaced = |row: AnyElement| div().flex_none().pb(gap).child(row).into_any_element();
         // What does not match what is typed folds away; without a search nothing ever does.
         let folding = |name: String, shown: bool, row: AnyElement| match searchable {
             true => div()
@@ -1319,7 +1323,7 @@ impl RenderOnce for Select {
                         .child(item)
                         .child(div().my(px(4.)).h(look().border).bg(p.line))
                         .into_any_element(),
-                    false => item,
+                    false => spaced(item),
                 };
                 let item = folding(format!("{name}-fold"), matches[index], item);
                 header.into_iter().chain([item])
@@ -1402,7 +1406,7 @@ impl RenderOnce for Select {
             let line = div()
                 .flex()
                 .flex_col()
-                .child(line)
+                .child(spaced(line.into_any_element()))
                 .child(refused)
                 .into_any_element();
             items.push(folding("add-fold".into(), adds, line));
@@ -1448,20 +1452,18 @@ impl RenderOnce for Select {
             Some(_) => room - sizes.field - px(SEARCH_GAP),
             None => room,
         };
-        let most = room.min(px(LIST_MAX)).max(px(30.));
+        let most = room.min(px(LIST_MAX) + gap * 8.).max(px(30.));
         let list = ScrollArea::new(part(&self.id, "list"), &scroll, most)
             .role(Role::ListBox)
             .children(items)
             .into_any_element();
-        let list = match search {
+        let list = div()
+            .flex_none()
+            .mb(-gap)
             // As tall as it opened, however few options are left.
-            Some(_) => div()
-                .flex_none()
-                .min_h(tall.min(most))
-                .child(list)
-                .into_any_element(),
-            None => list,
-        };
+            .when(search.is_some(), |d| d.min_h(tall.min(most)))
+            .child(list)
+            .into_any_element();
         root.child(list_overlay(
             &self.id,
             drawn_height,
