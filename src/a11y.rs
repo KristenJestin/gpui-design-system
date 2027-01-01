@@ -16,6 +16,8 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, Toggled, Window, WindowId, canvas, px,
 };
 
+use crate::inert::is_inert;
+
 /// The kit's own shorthands over GPUI's setters.
 pub(crate) trait Says: StatefulInteractiveElement {
     /// Its role and its name, which only reach a client together.
@@ -56,6 +58,10 @@ pub(crate) trait Says: StatefulInteractiveElement {
         window: &mut Window,
         f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
+        // A list that closes takes no click, a client's included.
+        if is_inert() {
+            return self.idle(false);
+        }
         let f = Rc::new(f);
         let asked = f.clone();
         self.on_click(move |event, window, cx| f(event, window, cx))

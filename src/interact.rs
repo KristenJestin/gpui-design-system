@@ -18,6 +18,7 @@ use gpui_kit::{
 
 use crate::color::mix;
 use crate::ids::part;
+use crate::inert::is_inert;
 use crate::motion::{HOVER, Motion, PANEL, PRESS, PRESSED};
 use crate::theme::palette;
 
@@ -432,6 +433,10 @@ pub(crate) fn wire_with(
     presses: bool,
     also: impl Fn(bool, &mut App) + 'static,
 ) -> Stateful<Div> {
+    // What leaves with its list is not lit by a pointer that is no longer its own.
+    if is_inert() {
+        return element;
+    }
     let on_hover = feel.clone();
     let element = element.on_hover(move |hovered, _, cx| {
         let target = if *hovered { 1.0 } else { 0.0 };

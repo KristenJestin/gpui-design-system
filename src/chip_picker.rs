@@ -791,6 +791,7 @@ impl RenderOnce for ChipPicker {
                 vec![list],
                 None,
                 dismiss,
+                open,
                 t,
                 window,
                 cx,

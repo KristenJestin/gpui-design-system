@@ -879,6 +879,7 @@ impl RenderOnce for PointedList {
             vec![panel],
             None,
             dismiss,
+            open,
             t,
             window,
             cx,

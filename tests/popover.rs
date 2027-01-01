@@ -8,7 +8,7 @@ mod common;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::{PANEL, RISE};
 use gpui_design_system::{
     Align, Badge, Button, DotKind, Icon, Popover, ProgressRing, dismiss_top_overlay, palette, seen,
@@ -17,8 +17,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyElement, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, Styled, TestAppContext,
-    TestSupportExt as _, VisualTestContext, Window, div, px, size,
+    InteractiveElement as _, IntoElement, Modifiers, ParentElement, Pixels, Render,
+    StatefulInteractiveElement as _, Styled, TestAppContext, TestSupportExt as _,
+    VisualTestContext, Window, div, px, size,
 };
 
 /// A way to close the popover.
@@ -44,10 +45,14 @@ struct Host {
     place: Place,
     /// Somewhere else the focus can be, to see that a popover closed by a navigation leaves it.
     other: FocusHandle,
+    /// How many times the block behind the popover was clicked, and how many times the pointer
+    /// moved over it.
+    behind: Rc<Cell<[usize; 2]>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (clicked, moved) = (self.behind.clone(), self.behind.clone());
         let spot = div().absolute().right(px(40.));
         let spot = match self.place {
             Place::Top => spot.top(px(10.)),
@@ -56,6 +61,21 @@ impl Render for Host {
         div()
             .size_full()
             .relative()
+            .child(
+                div()
+                    .id("behind")
+                    .absolute()
+                    .size_full()
+                    .on_click(move |_, _, _| {
+                        let [clicks, moves] = clicked.get();
+                        clicked.set([clicks + 1, moves]);
+                    })
+                    .on_mouse_move(move |_, _, _| {
+                        let [clicks, moves] = moved.get();
+                        moved.set([clicks, moves + 1]);
+                    })
+                    .test_support(),
+            )
             .child(spot.child(self.popover.clone()))
             .child(
                 div()
@@ -122,6 +142,7 @@ struct Built {
     popover: Entity<Popover>,
     state: Entity<State>,
     other: FocusHandle,
+    behind: Rc<Cell<[usize; 2]>>,
 }
 
 fn host(
@@ -130,8 +151,10 @@ fn host(
     cx: &mut TestAppContext,
 ) -> (Built, &mut VisualTestContext) {
     init(cx);
+    let behind = Rc::new(Cell::new([0, 0]));
     let kept = Rc::new(std::cell::RefCell::new(None));
     let keep = kept.clone();
+    let under = behind.clone();
     let (_, cx) = cx.add_window_view(move |_, cx| {
         let state = cx.new(|_| State {
             dot: None,
@@ -169,11 +192,13 @@ fn host(
             popover: popover.clone(),
             state,
             other: other.clone(),
+            behind: under.clone(),
         });
         Host {
             popover,
             place,
             other,
+            behind: under,
         }
     });
     cx.simulate_resize(size(px(600.), px(400.)));
@@ -369,6 +394,67 @@ fn a_popover_closes_on_escape_outside_click_and_its_trigger(cx: &mut TestAppCont
         assert!(bounds("pop-menu", cx).is_none(), "gone after {name}");
     }
     assert_eq!(picked.get(), 3, "the clicks inside reached the content");
+}
+
+/// Opens the popover, closes it with Escape, and lets a third of the close go by: the panel is
+/// still drawn, leaving. Where it is.
+fn leaving(popover: &Entity<Popover>, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.update(|window, cx| window.click("bell", cx));
+    advance(cx, PANEL * 2);
+    assert!(is_open(popover, cx));
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, PANEL / 3);
+    bounds("pop-menu", cx).expect("it is still leaving")
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_popover_closed_by_escape_is_for_what_is_behind(
+    cx: &mut TestAppContext,
+) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let panel = leaving(&built.popover, cx);
+    let before = built.behind.get()[0];
+    flick(panel.center(), panel.center(), cx);
+    assert_eq!(built.behind.get()[0], before + 1);
+}
+
+#[gpui_kit::test]
+fn a_move_at_once_behind_a_popover_closed_by_escape_is_seen_by_what_is_behind(
+    cx: &mut TestAppContext,
+) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    let panel = leaving(&built.popover, cx);
+    let before = built.behind.get()[1];
+    cx.simulate_mouse_move(panel.center(), None, Modifiers::default());
+    assert!(built.behind.get()[1] > before);
+}
+
+#[gpui_kit::test]
+fn a_button_of_a_popover_that_fades_does_nothing(cx: &mut TestAppContext) {
+    let picked = Rc::new(Cell::new(0));
+    let (built, cx) = host(Place::Top, picked.clone(), cx);
+    leaving(&built.popover, cx);
+    cx.update(|window, cx| window.click("apply", cx));
+    cx.update(|window, cx| window.click("later", cx));
+    assert_eq!(picked.get(), 0, "neither button was pressed");
+}
+
+#[gpui_kit::test]
+fn a_click_outside_an_open_popover_only_closes_it(cx: &mut TestAppContext) {
+    let (built, cx) = host(Place::Top, Rc::default(), cx);
+    cx.update(|window, cx| window.click("bell", cx));
+    advance(cx, PANEL * 2);
+    let before = built.behind.get()[0];
+    cx.update(|window, cx| {
+        window.click_at("pop-backdrop", gpui_kit::point(px(100.), px(300.)), cx)
+    });
+    advance(cx, PANEL * 2);
+    assert!(!is_open(&built.popover, cx));
+    assert_eq!(
+        built.behind.get()[0],
+        before,
+        "the block behind took nothing"
+    );
 }
 
 #[gpui_kit::test]

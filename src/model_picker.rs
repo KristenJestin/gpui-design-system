@@ -1464,6 +1464,7 @@ impl RenderOnce for ModelPicker {
             vec![content],
             None,
             dismiss,
+            open,
             t,
             window,
             cx,

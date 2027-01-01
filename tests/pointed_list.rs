@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{advance, init, pending_frames};
+use common::{advance, flick, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, PANEL};
 use gpui_design_system::popover::Toggle;
 use gpui_design_system::seen;
@@ -44,6 +44,9 @@ struct Page {
     trailing: usize,
     drawn: bool,
     told: Vec<Pointing>,
+    /// What the block behind the list, where it opens, was clicked and moved over.
+    behind: usize,
+    moved: usize,
 }
 
 fn picture() -> Arc<Image> {
@@ -106,6 +109,18 @@ impl Render for Page {
             )
             .child(
                 div()
+                    .id("behind")
+                    .absolute()
+                    .left(px(20.))
+                    .top(px(0.))
+                    .w(px(400.))
+                    .h(px(400.))
+                    .on_click(cx.listener(|page, _, _, _| page.behind += 1))
+                    .on_mouse_move(cx.listener(|page, _, _, _| page.moved += 1))
+                    .test_support(),
+            )
+            .child(
+                div()
                     .absolute()
                     .left(px(40.))
                     .top(self.top)
@@ -133,6 +148,8 @@ fn page(
                 trailing: 0,
                 drawn: true,
                 told: Vec::new(),
+                behind: 0,
+                moved: 0,
             };
             set(&mut page, cx);
             page
@@ -368,6 +385,100 @@ fn closing_without_a_choice_gives_back(cx: &mut TestAppContext) {
     open(cx);
     cx.update(|window, cx| assert!(dismiss_top_overlay(window, cx)));
     assert_eq!(told(&page, cx), [Pointing::Outside]);
+}
+
+/// Closes the list `how`, and lets a third of its close go by: it is still drawn, leaving.
+/// Where it is.
+fn leaving(how: impl FnOnce(&mut VisualTestContext), cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    open(cx);
+    how(cx);
+    advance(cx, HOVER / 3);
+    assert!(drawn("colours-menu", cx), "it is still leaving");
+    bounds("colours-menu", cx)
+}
+
+fn key(name: &'static str) -> impl FnOnce(&mut VisualTestContext) {
+    move |cx| cx.update(|window, cx| window.press(name, cx))
+}
+
+fn choice(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.click("colours-Emerald", cx));
+}
+
+/// A click at once behind the list, where it was, and how many the block there took: the click
+/// that opened the list was on the trigger, which is over that block too, and is not counted.
+fn clicked_behind(
+    page: &Entity<Page>,
+    how: impl FnOnce(&mut VisualTestContext),
+    cx: &mut VisualTestContext,
+) -> usize {
+    let list = leaving(how, cx);
+    let before = page.read_with(cx, |page, _| page.behind);
+    flick(list.center(), list.center(), cx);
+    page.read_with(cx, |page, _| page.behind) - before
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_list_closed_by_enter_is_for_what_is_behind(cx: &mut TestAppContext) {
+    let (page, cx) = page(|_, _| {}, cx);
+    assert_eq!(clicked_behind(&page, key("enter"), cx), 1);
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_list_closed_by_escape_is_for_what_is_behind(cx: &mut TestAppContext) {
+    let (page, cx) = page(|_, _| {}, cx);
+    assert_eq!(clicked_behind(&page, key("escape"), cx), 1);
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_list_closed_by_a_choice_is_for_what_is_behind(cx: &mut TestAppContext) {
+    let (page, cx) = page(|_, _| {}, cx);
+    assert_eq!(clicked_behind(&page, choice, cx), 1);
+}
+
+#[gpui_kit::test]
+fn a_move_at_once_behind_a_list_closed_by_escape_is_seen_by_what_is_behind(
+    cx: &mut TestAppContext,
+) {
+    let (page, cx) = page(|_, _| {}, cx);
+    let list = leaving(key("escape"), cx);
+    let before = page.read_with(cx, |page, _| page.moved);
+    cx.simulate_mouse_move(list.center(), None, Modifiers::default());
+    assert!(
+        page.read_with(cx, |page, _| page.moved) > before,
+        "the block behind the list saw the pointer move"
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_of_a_list_that_fades_is_neither_pointed_at_nor_chosen(cx: &mut TestAppContext) {
+    let (page, cx) = page(|_, _| {}, cx);
+    leaving(key("escape"), cx);
+    told(&page, cx);
+    let coral = row("Coral", cx);
+    cx.simulate_mouse_move(coral, None, Modifiers::default());
+    cx.update(|window, cx| window.click("colours-Emerald", cx));
+    assert!(
+        told(&page, cx).is_empty(),
+        "a row of the list that leaves told nothing"
+    );
+}
+
+#[gpui_kit::test]
+fn a_click_outside_an_open_list_only_closes_it(cx: &mut TestAppContext) {
+    let (page, cx) = page(|_, _| {}, cx);
+    open(cx);
+    let before = page.read_with(cx, |page, _| page.behind);
+    // Over the block behind the list, below the list.
+    cx.update(|window, cx| window.click_at("colours-backdrop", point(px(100.), px(350.)), cx));
+    advance(cx, HOVER * 2);
+    assert_eq!(told(&page, cx), [Pointing::Outside]);
+    assert_eq!(
+        page.read_with(cx, |page, _| page.behind),
+        before,
+        "the block behind the list took nothing"
+    );
+    assert!(!drawn("colours-menu", cx));
 }
 
 #[gpui_kit::test]

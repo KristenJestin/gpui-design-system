@@ -2,15 +2,15 @@
 
 mod common;
 
-use common::{advance, count_redraws, init, pending_frames};
+use common::{advance, count_redraws, flick, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, MODAL};
-use gpui_design_system::{Align, Dropdown, MenuItem, Modal, Select, SelectOption};
+use gpui_design_system::{Align, Dropdown, MenuItem, Modal, Select, SelectOption, seen};
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, TestAppContext,
-    TestSupportExt as _, VisualTestContext, Window, div, px, size,
+    AppContext as _, Bounds, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    Modifiers, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled, TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px, size,
 };
 
 /// A dropdown at the top or the bottom of the window, and a block drawn after it where its list
@@ -20,6 +20,8 @@ struct Page {
     open: bool,
     picked: Option<&'static str>,
     under: usize,
+    /// How many times the pointer moved over the block under the list.
+    moves: usize,
 }
 
 impl Render for Page {
@@ -60,6 +62,7 @@ impl Render for Page {
                 this.under += 1;
                 cx.notify();
             }))
+            .on_mouse_move(cx.listener(|this, _, _, _| this.moves += 1))
             .test_support();
         // At the top, the block comes after the picker, where its list opens; at the bottom, the
         // picker is the last thing in the window.
@@ -82,6 +85,7 @@ fn page(bottom: bool, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTest
         open: false,
         picked: None,
         under: 0,
+        moves: 0,
     });
     cx.simulate_resize(size(px(600.), px(500.)));
     (page, cx)
@@ -221,6 +225,61 @@ fn picking_an_entry_closes_the_dropdown_with_the_same_animation(cx: &mut TestApp
     cx.update(|window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("picker-menu").is_none());
+    });
+}
+
+/// Opens the list, chooses `entry`, and lets a third of the close go by: the list is still drawn,
+/// leaving. Where it is.
+fn leaving(entry: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.update(|window, cx| window.click("picker", cx));
+    advance(cx, ENTER * 2);
+    cx.update(|window, cx| window.click(entry.to_owned(), cx));
+    advance(cx, HOVER / 3);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find("picker-menu").bounds()
+    })
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_dropdown_closed_by_a_choice_is_for_what_is_behind(
+    cx: &mut TestAppContext,
+) {
+    let (page, cx) = page(false, cx);
+    let list = leaving("choice-high", cx);
+    flick(list.center(), list.center(), cx);
+    page.read_with(cx, |p, _| {
+        assert_eq!(p.under, 1, "the block under the list took the click");
+        assert_eq!(p.picked, Some("high"), "the list took nothing more");
+    });
+}
+
+#[gpui_kit::test]
+fn a_move_at_once_behind_a_dropdown_closed_by_a_choice_is_seen_by_what_is_behind(
+    cx: &mut TestAppContext,
+) {
+    let (page, cx) = page(false, cx);
+    let list = leaving("choice-high", cx);
+    let before = page.read_with(cx, |p, _| p.moves);
+    cx.simulate_mouse_move(list.center(), None, Modifiers::default());
+    assert!(
+        page.read_with(cx, |p, _| p.moves) > before,
+        "the block under the list saw the pointer move"
+    );
+}
+
+#[gpui_kit::test]
+fn an_entry_of_a_dropdown_that_fades_is_neither_lit_nor_chosen(cx: &mut TestAppContext) {
+    let (page, cx) = page(false, cx);
+    leaving("choice-high", cx);
+    let low = cx.update(|window, _| window.find("choice-low").bounds().center());
+    cx.simulate_mouse_move(low, None, Modifiers::default());
+    advance(cx, HOVER / 3);
+    let fill = seen::colour("choice-low-fill").expect("the entry was drawn");
+    assert_eq!(fill.a, 0.0, "the pointer over it lit nothing");
+    cx.update(|window, cx| window.click("choice-low", cx));
+    page.read_with(cx, |p, _| {
+        assert_eq!(p.picked, Some("high"), "a click on it chose nothing");
     });
 }
 
@@ -376,6 +435,25 @@ fn a_modal_and_its_scrim_move_in_when_opened_and_stop_asking_for_frames(cx: &mut
     );
     assert_eq!(pending_frames(cx), 0, "nothing is redrawn once it rests");
     cx.update(|window, _| assert!(window.find("dialog-scrim").visible()));
+}
+
+#[gpui_kit::test]
+fn a_click_at_once_behind_a_modal_that_closes_is_for_what_is_behind(cx: &mut TestAppContext) {
+    let (dialog, cx) = dialog(cx);
+    open(&dialog, cx);
+    cx.update(|window, cx| window.press("escape", cx));
+    advance(cx, MODAL / 3);
+    let panel = cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find("dialog").bounds()
+    });
+    flick(panel.center(), panel.center(), cx);
+    let corner = gpui_kit::point(px(5.), px(5.));
+    flick(corner, corner, cx);
+    dialog.read_with(cx, |d, _| {
+        assert_eq!(d.under, 2, "the page under the modal took both clicks");
+        assert_eq!(d.closed, 1, "the scrim, leaving, closed nothing again");
+    });
 }
 
 #[gpui_kit::test]
