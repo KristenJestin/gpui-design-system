@@ -52,6 +52,16 @@ const NOT_CONTROLS: &[(&str, &str, &str)] = &[
         "a call on a `Button`, which sets its own hand while it can act",
     ),
     (
+        "src/month.rs",
+        ".on_click(move |_, _, cx| {",
+        "a call on a `Button`, which sets its own hand while it can act",
+    ),
+    (
+        "src/month.rs",
+        ".on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())",
+        "keeps a press from taking the focus: a day sets its own hand",
+    ),
+    (
         "src/quote.rs",
         "button.on_click(move |event, window, cx| on_remove(event, window, cx))",
         "a call on a `Button`, which sets its own hand while it can act",

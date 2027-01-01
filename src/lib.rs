@@ -64,6 +64,7 @@ pub mod menu;
 pub mod modal;
 pub mod model_choice;
 pub mod model_picker;
+pub mod month;
 pub mod motion;
 pub mod number_field;
 #[cfg(feature = "omarchy")]
@@ -173,6 +174,7 @@ pub use menu::{MENU_HINT, Menu, with_menu};
 pub use modal::Modal;
 pub use model_choice::{Chosen, ModelChoice, ModelEntry};
 pub use model_picker::{ModelAccount, ModelPicker, ModelProvider, ModelWords};
+pub use month::{Day, Month, MonthWords};
 pub use number_field::{NumberChange, NumberField};
 pub use page::{EmptyLine, EmptyState, PageHeader, Section};
 pub use pager::{Dots, Sliding, sliding};

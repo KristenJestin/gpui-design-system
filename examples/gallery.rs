@@ -29,15 +29,16 @@ use gpui_design_system::look::Role;
 use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
-    ColourPicker, ColourRow, Corners, Curtain, CutText, DotKind, Drawer, EmptyState, Field, Fold,
-    FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
-    MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, NumberField, Piece, PointedList,
-    PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip,
-    Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption,
-    SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch,
-    Swatches, Switch, Tabs, Tag, Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode,
-    TreeRow, TreeTile, Type, Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette,
-    presence, section_label, selectable, text_input, tree_children, typography,
+    ColourPicker, ColourRow, Corners, Curtain, CutText, Day, DotKind, Drawer, EmptyState, Field,
+    Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList, ListKeys, ListRow, Look,
+    MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, Month, MonthWords, NumberField,
+    Piece, PointedList, PointedRow, Pointing, Popover, Progress, ProgressRing, PulsingLabel,
+    QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip, SearchField, Segmented, Select,
+    SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes, Slider, Split, SplitButton,
+    SplitPane, StripHandle, Swatch, Swatches, Switch, Tabs, Tag, Theme, Token, TokenField,
+    TokenLook, TokenText, Tokens, TreeNode, TreeRow, TreeTile, Type, Typeset, carrying, enter,
+    follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable, text_input,
+    tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -198,6 +199,7 @@ struct Gallery {
     picked: Vec<SharedString>,
     /// The swatch chosen, and the custom colour once one is picked (then the chosen one).
     swatch: usize,
+    day: Option<Day>,
     custom: Option<Hsla>,
     /// The colour of the picker on its own.
     tint: Hsla,
@@ -594,6 +596,7 @@ impl Gallery {
             before_focus: cx.focus_handle().tab_stop(true),
             picked: vec!["database".into(), "cache".into()],
             swatch: 0,
+            day: Day::new(2027, 1, 11),
             custom: None,
             tint: hsla(0.55, 0.6, 0.45, 1.0),
             ink: INK,
@@ -1928,6 +1931,50 @@ impl Render for Gallery {
                 ))
         };
 
+        // A day chosen in a small month, from the day it is to a year ahead.
+        let month = {
+            const NAMES: [&str; 12] = [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ];
+            let name = |month: u8| NAMES[usize::from(month) - 1];
+            let choose = cx.entity().downgrade();
+            let words = MonthWords::new(
+                move |year, month| format!("{} {year}", name(month)).into(),
+                move |day| format!("{} {} {}", day.day(), name(day.month()), day.year()).into(),
+                ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(Into::into),
+                "The month before",
+                "The month after",
+            );
+            let today = Day::new(2027, 1, 6).unwrap();
+            panel("A month", cx).child(Field::new(
+                "g-day",
+                "Which day",
+                Month::new("g-month", "Which day", words, self.day)
+                    .today(today)
+                    .earliest(today)
+                    .latest(Day::new(2028, 1, 6).unwrap())
+                    .on_choose(move |day, _, cx| {
+                        choose
+                            .update(cx, |gallery, cx| {
+                                gallery.day = Some(day);
+                                cx.notify();
+                            })
+                            .ok();
+                    }),
+            ))
+        };
+
         // Colours among the settings of a narrow panel, picked in place: one that can be given back,
         // and one of several things.
         let colour_rows = {
@@ -2316,6 +2363,7 @@ impl Render for Gallery {
                             .child(chips)
                             .child(fields)
                             .child(colours)
+                            .child(month)
                             .child(colour_rows)
                             .child(machine_marks)
                             .child(self.short_list.clone()),
