@@ -21,9 +21,8 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
-    div, px,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
@@ -307,7 +306,7 @@ impl RenderOnce for Month {
                         .id(name_id)
                         .says(name.clone())
                         .text_in(FontRole::Ui, TEXT)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .semibold()
                         .text_color(ink)
                         .child(name)
                         .test_support()
@@ -465,7 +464,7 @@ impl Month {
             .items_center()
             .justify_center()
             .text_in(FontRole::Ui, TEXT)
-            .when(self.today == Some(day), |d| d.font_weight(FontWeight::BOLD));
+            .when(self.today == Some(day), |d| d.semibold());
         let takes = self.on_choose.clone().filter(|_| !chosen && !taken);
         cell = match takes {
             Some(on_choose) => cell
