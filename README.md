@@ -617,6 +617,22 @@ chevron `<id>-chevron`, its remove button `<id>-remove`, its slot `<id>-slot`.
 quote: a bar on its left, the whole passage wrapped in the muted ink. With `on_click`, its fill
 fades in and its bar takes the accent under the pointer. Its text is `<id>-text`.
 
+## A month, to choose a day
+
+`Month::new(id, label, words, chosen).on_choose(f)` is a small month: its name between the two buttons that
+turn it, its days a week a row. `chosen` is a `Day` or none, `Day::new(2027, 1, 31)` being none for a day no
+calendar has. `.today(day)` is in a stronger weight, `.earliest(day)` and `.latest(day)` bound what can be
+chosen (the days out of them are faint, and the month is not turned past them), `.starts_on(6)` starts a week
+on a Sunday (0, a Monday, when nothing is said). The kit knows no language and reads no clock: `MonthWords::new(month,
+day, week, before, after)` gives the name of a month, a day in full, the seven names of the days of the week, a Monday
+first, and what the two buttons say.
+
+Its days are one stop of the Tab key: the arrows go a day and a week, Page Up and Page Down a month (its last day
+when it is shorter), with Shift a year, Home and End to the ends of the week; each chooses the day it reaches, and a
+screen reader is told that day in full. The chosen day's fill and ink fade over `PANEL`, a day under the
+pointer over `HOVER`, the month turned to slides in from its side and the height follows its weeks. Parts:
+`<id>-name`, `<id>-before`, `<id>-after`, `<id>-days` (it takes the keys) and a day `<id>-2027-01-31`.
+
 ## Swatches, and a menu entry that waits
 
 `Swatches::new(id, label).swatch(Swatch::new(key, title, colour))…` is a few colours to choose
@@ -1545,6 +1561,7 @@ With no client attached nothing of it is built, and a page at rest still draws n
 | `TokenField`, `CodeEditor`, a field given to `text_input` | (multi-line) text input | its text, its placeholder, disabled |
 | `Checkbox`, `Switch`, a square `ChoiceRow` | check box, switch | on, off, mixed, disabled |
 | `RadioChoices`, `Segmented`, `FilterChips`, `Swatches`, a round `ChoiceRow` | radio group, radio button | chosen |
+| `Month` | radio group, its value the day the keys are on; radio button | chosen, disabled out of its limits |
 | `Stepper` | spin button, its two buttons | value, limits, step; a button off at its limit is disabled; it takes `Increment` and `Decrement` |
 | The number of a `Reorderable`'s row | spin button | its place and how many there are; it takes `Increment` and `Decrement` |
 | `ToggleChips` | button | pressed |

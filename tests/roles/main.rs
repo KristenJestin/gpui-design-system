@@ -12,17 +12,17 @@ use client::Client;
 use gpui_design_system::markdown_field::MarkdownField;
 use gpui_design_system::{
     BulkBar, Button, CheckState, Checkbox, Chip, ChipOption, ChipPicker, ChoiceRow, Chosen,
-    ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Disclosure, Dots,
+    ColourChange, ColourPicker, ColourRow, Confirm, Curtain, CurtainChange, Day, Disclosure, Dots,
     Drawer, DrawnBlock, Dropdown, EmptyState, Excerpt, Field, FilterChip, FilterChips, FlatRow,
     FooterAction, GridCell, Group, GroupHeading, Icon, KeyList, LabelledLine, ListCard, ListKeys,
     ListPicker, ListRow, Lit, MachineMark, MachineState, Menu, MenuItem, Modal, ModelChoice,
-    ModelEntry, ModelPicker, NumberField, Picture, Piece, PointedList, PointedRow, Popover,
-    Progress, ProgressRing, QrCode, Question, QuestionPicture, QuoteBlock, QuoteChip, RadioChoices,
-    RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField, Section, Segmented, Select,
-    SelectOption, SetHere, SettingRow, Slider, Split, SplitChange, Stepper, StripHandle, Subject,
-    Subjects, Subpage, Summary, Swatch, Swatches, Switch, Tabs, TextField, Toast, ToastStack,
-    ToggleChips, Token, TokenField, TokenLook, TokenText, TreeNode, TreeRow, TreeTile, Unfolding,
-    Usage, follow_theme, palette, text_input,
+    ModelEntry, ModelPicker, Month, MonthWords, NumberField, Picture, Piece, PointedList,
+    PointedRow, Popover, Progress, ProgressRing, QrCode, Question, QuestionPicture, QuoteBlock,
+    QuoteChip, RadioChoices, RemovableChip, ReorderGroup, Reorderable, ScrollStrip, SearchField,
+    Section, Segmented, Select, SelectOption, SetHere, SettingRow, Slider, Split, SplitChange,
+    Stepper, StripHandle, Subject, Subjects, Subpage, Summary, Swatch, Swatches, Switch, Tabs,
+    TextField, Toast, ToastStack, ToggleChips, Token, TokenField, TokenLook, TokenText, TreeNode,
+    TreeRow, TreeTile, Unfolding, Usage, follow_theme, palette, text_input,
 };
 use gpui_kit::accesskit::{Action as Asked, ActionData, Live};
 use gpui_kit::base::input::{Input, InputState};
@@ -413,6 +413,23 @@ fn sets(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Vec<AnyElement> 
                 format!("ink {at}")
             }))
             .into_any_element(),
+        Month::new(
+            "day",
+            "Day",
+            MonthWords::new(
+                |year, month| format!("{month}/{year}").into(),
+                |day| format!("Day {}", day.day()).into(),
+                ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(Into::into),
+                "Before",
+                "After",
+            ),
+            Day::new(2027, 1, page.at as u8 + 1),
+        )
+        .on_choose(tell!(cx, |page, day| {
+            page.at = usize::from(day.day()) - 1;
+            format!("day {}", page.at)
+        }))
+        .into_any_element(),
     ]
 }
 
@@ -424,6 +441,7 @@ fn one_of_a_set_says_whether_it_is_the_chosen_one_and_a_client_chooses_it() {
         (Role::Tab, "First", "Second", "page 1"),
         (Role::RadioButton, "All 3", "Open 1", "show 1"),
         (Role::RadioButton, "Red", "Blue", "ink 1"),
+        (Role::RadioButton, "Day 1", "Day 2", "day 1"),
     ] {
         let (client, view) = page(sets);
         assert_eq!(client.find(role, first).node.is_selected(), Some(true));
@@ -441,7 +459,7 @@ fn one_of_a_set_says_whether_it_is_the_chosen_one_and_a_client_chooses_it() {
 #[test]
 fn a_set_says_what_it_is_about() {
     let (client, _) = page(sets);
-    for name in ["Start from", "Size", "Show", "Ink"] {
+    for name in ["Start from", "Size", "Show", "Ink", "Day"] {
         client.find(Role::RadioGroup, name);
     }
     client.find(Role::TabList, "Pages");
