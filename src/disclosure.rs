@@ -7,27 +7,24 @@
 //! is folded, 0 to 1), the summary `<id>-summary` (how far it is shown, 0 to 1), the body
 //! `<id>-body`. The line says its hover (0 to 1) as its value.
 
-use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div,
-    px, radians,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div,
 };
 
 use crate::a11y::Says as _;
 use crate::color::mix;
-use crate::icons::{Icon, icon};
 use crate::interact::{fade, hoverable};
 use crate::motion::HOVER;
 use crate::reveal::presence;
-use crate::rows::turning;
 use crate::seen;
 use crate::space;
 use crate::theme::palette;
 use crate::typography::{FontRole, Type as _};
+use crate::unfolding::chevron;
 
 type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
@@ -84,21 +81,10 @@ impl RenderOnce for Disclosure {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let open = self.open;
-        let chevron_id = part(&self.id, "chevron");
-        let turned = turning(chevron_id.clone(), open, window, cx);
+        let chevron = chevron(part(&self.id, "chevron"), open, window, cx);
         let summary_id = part(&self.id, "summary");
         let shown = fade(summary_id.clone(), !open, HOVER, window, cx);
-        seen::note(&chevron_id, turned);
         seen::note(&summary_id, shown);
-        let chevron = div()
-            .id(chevron_id)
-            .flex_none()
-            .child(
-                icon(Icon::Chevron)
-                    .size(px(12.))
-                    .with_transformation(Transformation::rotate(radians(-FRAC_PI_2 * turned))),
-            )
-            .test_support();
         let mut line = div()
             .id(self.id.clone())
             .named(Role::Button, self.title.clone())
@@ -106,11 +92,11 @@ impl RenderOnce for Disclosure {
             .flex()
             .items_center()
             .gap(space::step(space::XS))
-            .text_in(FontRole::Ui, 12.)
-            .child(chevron)
-            .child(self.title);
+            .text_in(FontRole::Ui, 12.);
+        // The children go in after the chevron, which the hover inks.
+        let mut content = vec![self.title.into_any_element()];
         if let Some(summary) = self.summary {
-            line = line.child(
+            content.push(
                 div()
                     .id(summary_id)
                     .says(summary.clone())
@@ -121,7 +107,8 @@ impl RenderOnce for Disclosure {
                     .text_color(p.faint)
                     .opacity(shown)
                     .child(summary)
-                    .test_support(),
+                    .test_support()
+                    .into_any_element(),
             );
         }
         if let Some(on_toggle) = self.on_toggle {
@@ -133,6 +120,8 @@ impl RenderOnce for Disclosure {
         let line = hoverable(line, move |d, t| {
             seen::note(&line_id, t);
             d.text_color(mix(p.mute, p.text, t))
+                .child(chevron.ink(mix(p.faint, p.text, t)))
+                .children(content)
         });
         div()
             .id(part(&self.id, "root"))
