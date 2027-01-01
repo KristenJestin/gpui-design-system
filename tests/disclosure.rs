@@ -12,8 +12,8 @@ use gpui_design_system::theme::Shade;
 use gpui_design_system::{Disclosure, Identity, Palette, Theme, palette};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Context, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement, Render, Rgba,
-    Styled, TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
+    Context, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement, Render, Styled,
+    TestAppContext, TestSupportExt as _, VisualTestContext, Window, div, px,
 };
 
 struct Host {
