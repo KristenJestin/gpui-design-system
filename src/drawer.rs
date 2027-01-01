@@ -5,13 +5,15 @@
 
 use std::sync::Arc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyView, App, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Render, Role, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, Window, div, px,
+    AnyElement, AnyView, App, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::a11y::Says as _;
+use crate::inert::inert;
 use crate::interact::{dismiss_on_navigate, open_overlay};
 use crate::look::{Shaped as _, Side as Edge};
 use crate::motion::{Motion, PANEL};
@@ -141,7 +143,7 @@ impl Render for Drawer {
         let panel = div()
             .id("drawer-panel")
             .maybe_named(Role::Complementary, self.label.clone())
-            .occlude()
+            .when(self.open, |d| d.occlude())
             .absolute()
             .top_0()
             .bottom_0()
@@ -167,9 +169,9 @@ impl Render for Drawer {
             .bg(p.scrim.opacity(t))
             .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
             .test_support();
-        root.child(dismiss_on_navigate(scrim, close.clone()))
-            .child(dismiss_on_navigate(panel, close))
-            .test_support()
+        let scrim = dismiss_on_navigate(scrim, close.clone());
+        let panel = dismiss_on_navigate(panel, close);
+        root.child(scrim).child(self.held(panel)).test_support()
     }
 }
 
@@ -201,7 +203,7 @@ impl Drawer {
             .id(panel_id)
             .maybe_named(Role::Complementary, self.label.clone())
             .track_focus(&focus)
-            .occlude()
+            .when(self.open, |d| d.occlude())
             .absolute()
             .top_0()
             .bottom_0()
@@ -229,6 +231,14 @@ impl Drawer {
             .right_0()
             .w(self.width)
             .max_w_full()
-            .child(dismiss_on_navigate(panel, close))
+            .child(self.held(dismiss_on_navigate(panel, close)))
+    }
+
+    /// `panel` as it is while the drawer is open, and as what takes no pointer while it closes.
+    fn held(&self, panel: impl IntoElement) -> AnyElement {
+        match self.open {
+            true => panel.into_any_element(),
+            false => inert(panel).into_any_element(),
+        }
     }
 }

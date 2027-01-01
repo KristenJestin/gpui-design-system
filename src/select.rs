@@ -1378,6 +1378,7 @@ impl RenderOnce for Select {
             search.into_iter().chain([list]).collect(),
             None,
             dismiss,
+            open,
             t,
             window,
             cx,

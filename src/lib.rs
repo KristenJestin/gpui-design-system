@@ -49,6 +49,7 @@ pub mod icons;
 pub mod identity;
 mod ids;
 mod in_place;
+mod inert;
 mod interact;
 pub mod key_list;
 pub mod layer;

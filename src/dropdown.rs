@@ -21,6 +21,7 @@ use gpui_kit::{
 use crate::a11y::Says as _;
 use crate::color::mix;
 use crate::icons::{Icon, icon};
+use crate::inert::inert;
 use crate::interact::{dismiss_on_navigate, fade, hoverable, open_holding_overlay};
 use crate::layer;
 use crate::look::{Shaped as _, Surface, look};
@@ -293,6 +294,7 @@ impl RenderOnce for Dropdown {
             self.items,
             Some(Role::Menu),
             dismiss,
+            self.open,
             t,
             window,
             cx,
@@ -324,7 +326,8 @@ pub(crate) struct Dismissal {
 /// window has no room below, on the opaque card colour. With a `dismiss`, a backdrop over the
 /// whole window takes the click that closes it. `fade` is how far into view it is (1 at rest):
 /// an entering list rises into place while it grows opaque. `role` is what the list is to a screen
-/// reader, `None` when what it holds says it.
+/// reader, `None` when what it holds says it. `open` is whether its owner has it open: one that is
+/// not is leaving, still drawn while it fades, and takes no pointer (see [`overlay`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn list_overlay(
     id: &ElementId,
@@ -334,6 +337,7 @@ pub(crate) fn list_overlay(
     items: Vec<AnyElement>,
     role: Option<Role>,
     dismiss: Option<Handler>,
+    open: bool,
     fade: f32,
     window: &mut Window,
     cx: &mut App,
@@ -343,7 +347,7 @@ pub(crate) fn list_overlay(
         navigate: dismiss,
     });
     list_overlay_with(
-        id, trigger, align, width, items, role, dismissal, fade, window, cx,
+        id, trigger, align, width, items, role, dismissal, open, fade, window, cx,
     )
 }
 
@@ -357,6 +361,7 @@ pub(crate) fn list_overlay_with(
     items: Vec<AnyElement>,
     role: Option<Role>,
     dismiss: Option<Dismissal>,
+    open: bool,
     fade: f32,
     window: &mut Window,
     cx: &mut App,
@@ -368,6 +373,7 @@ pub(crate) fn list_overlay_with(
         items,
         role,
         dismiss,
+        open,
         fade,
         window,
         cx,
@@ -384,6 +390,7 @@ pub(crate) fn list_overlay_at(
     items: Vec<AnyElement>,
     role: Option<Role>,
     dismiss: Option<Handler>,
+    open: bool,
     fade: f32,
     window: &mut Window,
     cx: &mut App,
@@ -399,6 +406,7 @@ pub(crate) fn list_overlay_at(
         items,
         role,
         dismissal,
+        open,
         fade,
         window,
         cx,
@@ -421,6 +429,7 @@ pub(crate) fn held_overlay(
     width: Width,
     items: Vec<AnyElement>,
     dismiss: Option<Dismissal>,
+    open: bool,
     fade: f32,
     window: &mut Window,
     cx: &mut App,
@@ -432,6 +441,7 @@ pub(crate) fn held_overlay(
         items,
         None,
         dismiss,
+        open,
         fade,
         window,
         cx,
@@ -528,6 +538,9 @@ enum Place {
     Held(Bounds<Pixels>, Align),
 }
 
+/// A list its owner has not open any more, still drawn while it fades out, is over the window and
+/// takes nothing of the pointer: a click on it or a move over it is for what is behind, and what it
+/// holds is not lit, not pressed, not chosen.
 #[allow(clippy::too_many_arguments)]
 fn overlay(
     id: &ElementId,
@@ -536,6 +549,7 @@ fn overlay(
     items: Vec<AnyElement>,
     role: Option<Role>,
     dismiss: Option<Dismissal>,
+    open: bool,
     fade: f32,
     window: &mut Window,
     cx: &mut App,
@@ -587,7 +601,7 @@ fn overlay(
     let panel = div()
         .id(menu)
         .when_some(role, |d, role| d.role(role))
-        .occlude()
+        .when(open, |d| d.occlude())
         .when(fade < 1.0, |d| {
             d.relative().top(px(RISE * (1.0 - fade))).opacity(fade)
         })
@@ -620,6 +634,10 @@ fn overlay(
         Some(dismiss) => dismiss_on_navigate(panel, move |window, cx| dismiss(window, cx)),
         None => panel,
     };
+    let panel = match open {
+        true => panel.into_any_element(),
+        false => inert(panel).into_any_element(),
+    };
     // The padding is the gap on either side.
     let list = anchored()
         .anchor(match align {
@@ -647,7 +665,7 @@ fn overlay(
             None => list.offset(point(px(0.), px(trigger - GAP))),
         })
         .child(match width {
-            _ if held.is_some() => panel.into_any_element(),
+            _ if held.is_some() => panel,
             Width::Room(room) => div()
                 .w(room.min(viewport.width - px(16.)))
                 .py(px(GAP))

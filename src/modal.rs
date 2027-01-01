@@ -49,6 +49,7 @@ use crate::a11y::Says as _;
 use crate::button::{Button, dialog_buttons};
 use crate::follow::FollowFocus;
 use crate::icons::Icon;
+use crate::inert::inert;
 use crate::interact::{dismiss_on_navigate, open_holding_overlay};
 use crate::layer;
 use crate::look::{Shaped as _, Side, Surface, look};
@@ -343,8 +344,12 @@ impl RenderOnce for Modal {
             .absolute()
             .inset_0()
             .bg(p.scrim.opacity(t))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| on_scrim(window, cx))
+            // One that closes is over the window and takes no more of the pointer: a click on it
+            // is for the page.
+            .when(self.open, |d| {
+                d.occlude()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| on_scrim(window, cx))
+            })
             .test_support();
         let scrim = dismiss_on_navigate(scrim, close.clone());
         let search = self.search;
@@ -526,7 +531,7 @@ impl RenderOnce for Modal {
         let on_other_key = self.on_key;
         let panel = div()
             .id(self.id.clone())
-            .occlude()
+            .when(self.open, |d| d.occlude())
             .relative()
             .top(px(RISE * (1.0 - t)))
             .opacity(t)
@@ -597,7 +602,10 @@ impl RenderOnce for Modal {
                         }
                     })
                     .child(scrim)
-                    .child(panel),
+                    .child(match self.open {
+                        true => panel.into_any_element(),
+                        false => inert(panel).into_any_element(),
+                    }),
             ),
         )
         .priority(layer::MODAL);
