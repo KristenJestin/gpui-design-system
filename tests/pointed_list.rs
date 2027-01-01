@@ -1,12 +1,14 @@
 //! A list with pictures that says which row is pointed at, on GPUI's test platform: by the pointer
 //! and by the keys, once each, and when none is any more; closed by a choice, by Escape and by a
-//! click outside, told apart; searched when it is long; opened with the current row in sight.
+//! click outside, told apart; searched when it is long, gone through by the letters of its names
+//! when it is short; opened with the current row in sight.
 
 mod common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{advance, init, pending_frames};
 use gpui_design_system::motion::{ENTER, HOVER, PANEL};
@@ -538,6 +540,180 @@ fn the_list_is_as_wide_as_it_is_told_and_stays_in_the_window(cx: &mut TestAppCon
     assert_eq!(list.size.width, px(286.));
     assert!(list.bottom() <= bounds("trigger", cx).top(), "above it");
     assert!(list.top() >= px(0.));
+}
+
+// ── Letters in a short list ────────────────────────────────────────────────────────────────────
+
+const WOODS: [&str; 6] = ["Ash", "Cedar", "Cherry", "Cypress", "Elm", "Oak"];
+
+fn woods(page: &mut Page, _: &mut Context<Page>) {
+    page.names = WOODS.to_vec();
+    page.current = Some(0);
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_in_a_short_list_goes_to_the_next_name_that_begins_so(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    types("e", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(4)]);
+    press("enter", cx);
+    assert_eq!(
+        told(&page, cx),
+        [Pointing::Chosen(4)],
+        "Enter takes the row it went to"
+    );
+}
+
+#[gpui_kit::test]
+fn a_letter_goes_around_the_end_of_the_list(cx: &mut TestAppContext) {
+    let (page, cx) = page(
+        |page, cx| {
+            woods(page, cx);
+            page.current = Some(4);
+        },
+        cx,
+    );
+    open(cx);
+    types("a", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(0)]);
+}
+
+#[gpui_kit::test]
+fn letters_typed_within_a_second_are_one_beginning(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    types("ch", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(1), Pointing::At(2)]);
+    types("e", cx);
+    assert_eq!(told(&page, cx), [], "Cherry still begins with \"che\"");
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_after_a_second_begins_again(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    types("c", cx);
+    advance(cx, Duration::from_millis(1100));
+    types("o", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(1), Pointing::At(5)]);
+}
+
+#[gpui_kit::test]
+fn the_same_letter_again_goes_to_the_next_name_that_begins_with_it(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    for _ in 0..4 {
+        press("c", cx);
+    }
+    assert_eq!(
+        told(&page, cx),
+        [
+            Pointing::At(1),
+            Pointing::At(2),
+            Pointing::At(3),
+            Pointing::At(1)
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn capitals_and_accents_do_not_matter_to_a_letter(cx: &mut TestAppContext) {
+    let (page, cx) = page(
+        |page, _| {
+            page.names = vec!["Ash", "\u{c9}rable", "Oak"];
+            page.current = Some(0);
+        },
+        cx,
+    );
+    open(cx);
+    types("e", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(1)]);
+    advance(cx, Duration::from_millis(1100));
+    types("O", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(2)]);
+    advance(cx, Duration::from_millis(1100));
+    types("\u{e9}", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(1)]);
+}
+
+#[gpui_kit::test]
+fn a_letter_that_begins_no_name_moves_nothing(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    types("z", cx);
+    assert_eq!(told(&page, cx), []);
+    press("enter", cx);
+    assert_eq!(
+        told(&page, cx),
+        [Pointing::Chosen(0)],
+        "still on the current one"
+    );
+}
+
+#[gpui_kit::test]
+fn a_letter_with_ctrl_alt_or_super_goes_nowhere(cx: &mut TestAppContext) {
+    let (page, cx) = page(woods, cx);
+    open(cx);
+    for key in ["ctrl-e", "alt-e", "super-e"] {
+        press(key, cx);
+    }
+    assert_eq!(told(&page, cx), []);
+}
+
+#[gpui_kit::test]
+fn the_row_a_letter_goes_to_comes_into_sight(cx: &mut TestAppContext) {
+    let (page, cx) = page(|page, _| page.names = COLOURS[..9].to_vec(), cx);
+    cx.simulate_resize(size(px(900.), px(300.)));
+    open(cx);
+    types("i", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(8)]);
+    let list = bounds("colours-list-scroll", cx);
+    let ivory = bounds("colours-Ivory", cx);
+    assert!(
+        list.top() <= ivory.top() && ivory.bottom() <= list.bottom() + px(0.5),
+        "{ivory:?} in {list:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_space_is_written_in_a_name_being_typed(cx: &mut TestAppContext) {
+    let (page, cx) = page(
+        |page, _| {
+            page.names = vec!["Ash", "Red alder", "Red oak"];
+            page.current = Some(0);
+        },
+        cx,
+    );
+    open(cx);
+    types("red", cx);
+    press("space", cx);
+    types("o", cx);
+    assert_eq!(told(&page, cx), [Pointing::At(1), Pointing::At(2)]);
+}
+
+#[gpui_kit::test]
+fn a_space_typed_alone_goes_to_no_name(cx: &mut TestAppContext) {
+    let (page, cx) = page(
+        |page, _| {
+            page.names = vec!["Ash", " Cedar"];
+            page.current = Some(0);
+        },
+        cx,
+    );
+    open(cx);
+    press("space", cx);
+    assert_eq!(told(&page, cx), []);
+    assert!(drawn("colours-menu", cx), "still open");
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_in_a_long_list_is_searched(cx: &mut TestAppContext) {
+    let (page, cx) = page(|page, _| page.names = COLOURS.to_vec(), cx);
+    open(cx);
+    types("k", cx);
+    assert_eq!(told(&page, cx), [], "it goes to no row");
+    assert!(drawn("colours-Khaki", cx) && !drawn("colours-Amber", cx));
 }
 
 // ── What a row carries ─────────────────────────────────────────────────────────────────────────
