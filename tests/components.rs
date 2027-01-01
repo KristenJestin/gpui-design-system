@@ -94,11 +94,12 @@ fn a_click_at_once_behind_a_drawer_that_closes_is_for_what_is_behind(cx: &mut Te
     advance(cx, PANEL * 2);
     cx.update(|_, cx| drawer.update(cx, |d, cx| d.close(cx)));
     advance(cx, PANEL / 3);
-    // The panel is against the right edge, 290 px wide, whatever it is that is drawn of it.
+    // The panel slides out to the right: its edge at the window's own is the last thing it covers.
     let inside = cx.update(|window, cx| {
         window.render_frame(cx);
+        assert!(window.try_find("drawer-scrim").is_some(), "still leaving");
         let window = window.viewport_size();
-        gpui_kit::point(window.width - px(145.), window.height / 2.)
+        gpui_kit::point(window.width - px(5.), window.height / 2.)
     });
     flick(inside, inside, cx);
     assert_eq!(
