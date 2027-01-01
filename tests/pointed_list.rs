@@ -405,15 +405,17 @@ fn choice(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.click("colours-Emerald", cx));
 }
 
-/// A click at once behind the list, where it was, and how many the block there took.
+/// A click at once behind the list, where it was, and how many the block there took: the click
+/// that opened the list was on the trigger, which is over that block too, and is not counted.
 fn clicked_behind(
     page: &Entity<Page>,
     how: impl FnOnce(&mut VisualTestContext),
     cx: &mut VisualTestContext,
 ) -> usize {
     let list = leaving(how, cx);
+    let before = page.read_with(cx, |page, _| page.behind);
     flick(list.center(), list.center(), cx);
-    page.read_with(cx, |page, _| page.behind)
+    page.read_with(cx, |page, _| page.behind) - before
 }
 
 #[gpui_kit::test]
@@ -466,11 +468,16 @@ fn a_row_of_a_list_that_fades_is_neither_pointed_at_nor_chosen(cx: &mut TestAppC
 fn a_click_outside_an_open_list_only_closes_it(cx: &mut TestAppContext) {
     let (page, cx) = page(|_, _| {}, cx);
     open(cx);
+    let before = page.read_with(cx, |page, _| page.behind);
     // Over the block behind the list, below the list.
     cx.update(|window, cx| window.click_at("colours-backdrop", point(px(100.), px(350.)), cx));
     advance(cx, HOVER * 2);
     assert_eq!(told(&page, cx), [Pointing::Outside]);
-    assert_eq!(page.read_with(cx, |page, _| page.behind), 0);
+    assert_eq!(
+        page.read_with(cx, |page, _| page.behind),
+        before,
+        "the block behind the list took nothing"
+    );
     assert!(!drawn("colours-menu", cx));
 }
 
