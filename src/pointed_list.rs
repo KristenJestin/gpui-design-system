@@ -48,7 +48,9 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
-use crate::dropdown::{Align, Dismissal, Handler, ListAnchor, Width, list_overlay_with};
+use crate::dropdown::{
+    Align, Dismissal, Handler, ListAnchor, Width, list_overlay_under, list_overlay_with,
+};
 use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
@@ -492,6 +494,7 @@ pub struct PointedList {
     search: SharedString,
     width: Pixels,
     align: Align,
+    under: Option<ListAnchor>,
     on_change: Option<OnChange>,
 }
 
@@ -516,6 +519,7 @@ impl PointedList {
             search: "Search".into(),
             width: WIDTH,
             align: Align::Start,
+            under: None,
             on_change: None,
         }
     }
@@ -548,7 +552,8 @@ impl PointedList {
 
     /// The list opens under `anchor`'s element, lined up with its edge, and what `trigger` draws
     /// is not drawn (see [`ListAnchor`]); `None` leaves it as it is.
-    pub fn under(self, _anchor: Option<&ListAnchor>) -> Self {
+    pub fn under(mut self, anchor: Option<&ListAnchor>) -> Self {
+        self.under = anchor.cloned();
         self
     }
 
@@ -699,22 +704,37 @@ impl RenderOnce for PointedList {
         )
         .measuring(shape.clone());
         let at = trigger.clone();
-        let root = div()
-            .id(part(&id, "root"))
-            .relative()
-            .flex_none()
-            .child((self.trigger)(open, toggle, window, cx))
-            .child(
-                canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
-            );
+        // Drawn elsewhere, the trigger is still built: the application keeps its toggle.
+        let built = (self.trigger)(open, toggle, window, cx);
+        let root =
+            div()
+                .id(part(&id, "root"))
+                .relative()
+                .flex_none()
+                .when(self.under.is_none(), |d| {
+                    d.child(built).child(
+                        canvas(
+                            move |bounds, window, _| {
+                                // Back from elsewhere while open: the list moves under it.
+                                if at.replace(bounds) != bounds && open {
+                                    window.request_animation_frame();
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                });
         let t = motion.value(now);
         if t == 0.0 && !open {
             return root.test_support();
         }
 
-        let at = trigger.get();
+        let at = match &self.under {
+            Some(anchor) => anchor.follow(),
+            None => trigger.get(),
+        };
         let viewport = window.viewport_size();
         let width = self.width.max(shape.get().width);
         let width = width.min(viewport.width - px(16.));
@@ -877,20 +897,36 @@ impl RenderOnce for PointedList {
                 navigate: close,
             }
         });
-        root.child(list_overlay_with(
-            &id,
-            f32::from(at.size.height),
-            align,
-            Width::Fixed(width),
-            vec![panel],
-            None,
-            dismiss,
-            open,
-            t,
-            window,
-            cx,
-        ))
-        .test_support()
+        let list = match &self.under {
+            Some(anchor) => list_overlay_under(
+                &id,
+                anchor,
+                Width::Fixed(width),
+                vec![panel],
+                None,
+                dismiss.map(|dismiss| dismiss.click),
+                open,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+            None => list_overlay_with(
+                &id,
+                f32::from(at.size.height),
+                align,
+                Width::Fixed(width),
+                vec![panel],
+                None,
+                dismiss,
+                open,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+        };
+        root.child(list).test_support()
     }
 }
 

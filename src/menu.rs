@@ -23,7 +23,8 @@ use gpui_kit::{
 use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
 use crate::dropdown::{
-    Align, Handler, ListAnchor, MenuItem, Width, list_overlay, list_overlay_at, stacked,
+    Align, Handler, ListAnchor, MenuItem, Width, list_overlay, list_overlay_at, list_overlay_under,
+    stacked,
 };
 use crate::icons::Icon;
 use crate::interact::fade as fading;
@@ -73,6 +74,8 @@ pub struct Menu {
     held: Option<Option<FocusHandle>>,
     /// A row's menu closed: the focus to give back once it is drawn closed.
     give_back: Option<Option<FocusHandle>>,
+    /// The element it opens under in place of its button.
+    under: Option<ListAnchor>,
 }
 
 /// What a row with a menu says of it to a screen reader, since nothing on the row shows it.
@@ -180,6 +183,7 @@ impl Menu {
             at: None,
             held: None,
             give_back: None,
+            under: None,
         }
     }
 
@@ -356,7 +360,12 @@ impl Menu {
     /// The list opens under `anchor`'s element, and the menu draws no button of its own (see
     /// [`ListAnchor`]); `None` gives it its button back. Closed, the keyboard goes back where it
     /// was as the menu opened.
-    pub fn under(&mut self, _anchor: Option<&ListAnchor>, _cx: &mut Context<Self>) {}
+    pub fn under(&mut self, anchor: Option<&ListAnchor>, cx: &mut Context<Self>) {
+        if self.under.as_ref() != anchor {
+            self.under = anchor.cloned();
+            cx.notify();
+        }
+    }
 
     /// Whether it draws a button of its own: a [`context`](Self::context) one does not.
     pub(crate) fn has_button(&self) -> bool {
@@ -381,9 +390,9 @@ impl Menu {
             return;
         }
         self.at = at;
-        if self.context {
+        if self.context || self.under.is_some() {
             // Given back on closing: to the row opened from the keyboard, to what held it
-            // (a field, nothing) when a right click opened it.
+            // (a field, nothing) when a right click opened it, or it opened under another element.
             self.held = Some(window.focused(cx));
             self.give_back = None;
         } else if self.split.is_some() {
@@ -478,7 +487,7 @@ impl Render for Menu {
             }))
             .relative()
             .flex_none()
-            .when(!self.context, |d| d.child(trigger));
+            .when(!self.context && self.under.is_none(), |d| d.child(trigger));
         if let Some(back) = self.give_back.take() {
             // Once the menu is drawn closed, and only if nothing took the focus from it meanwhile
             // (an entry that opens a dialog keeps its own).
@@ -563,8 +572,21 @@ impl Render for Menu {
                 menu.update(cx, |menu, cx| menu.close(cx)).ok();
             }) as Handler
         });
-        let list = match (self.context, self.at) {
-            (true, Some(at)) => list_overlay_at(
+        let list = match (self.context, self.at, &self.under) {
+            (false, _, Some(under)) => list_overlay_under(
+                &self.id,
+                under,
+                Width::Fit(self.width),
+                items,
+                Some(Role::Menu),
+                dismiss,
+                self.open,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+            (true, Some(at), _) => list_overlay_at(
                 &self.id,
                 at,
                 Width::Fit(self.width),
@@ -579,7 +601,7 @@ impl Render for Menu {
             .into_any_element(),
             // The list opens below the icon button that opens it, or right where a row's menu
             // is placed.
-            (context, _) => list_overlay(
+            (context, _, _) => list_overlay(
                 &self.id,
                 match context {
                     true => 0.,

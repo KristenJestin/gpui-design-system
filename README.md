@@ -763,6 +763,35 @@ What moves: the list rises and fades in over `ENTER` and out over `HOVER`; the l
 ring under the keys and its "⋯" button fade over `HOVER`; a picture that comes, the check, a row
 that comes, goes or does not match, over `PANEL`.
 
+## A list under another element
+
+A bar with no room left puts some of its controls into a menu at its end, "More". Their lists then
+open under the button of that menu: a `ListAnchor`, which the screen keeps, measures it, and a
+`Select`, a `PointedList` and a `Menu` are given it the same way, `under(Some(&anchor))`:
+
+```rust
+// kept by the screen: more: ListAnchor::new(Align::End), and who is in the menu: folded
+let under = self.folded.then_some(&self.more);
+let kind = Select::new("kind", options, chosen).opened_by(&self.opener).under(under);
+bar.child(kind).child(self.more.around(self.more_popover.clone()))
+// as the bar folds, for a menu, which lives on: self.sort.update(cx, |menu, cx| menu.under(under, cx))
+```
+
+Given one, the component draws no trigger of its own and takes no room; it stays where it was drawn,
+where its state lives, so that a `SelectOpener` opens it as before. It is no stop of the Tab key.
+What the `trigger` of a `PointedList` builds is not drawn, and its `Toggle` is still given. The list
+opens under the anchor's element, lined up with its `align` edge, above it when the window has no
+room below, and kept whole inside the window at its sides; it follows the element as it moves.
+
+A line of the menu opens it: the line closes the menu first, which gives the keyboard back to its
+button, then opens the list (`opener.open`, `toggle.call`, `menu.open`), which takes the keyboard.
+Escape, a choice or a click outside give it back to what had it, the button of the menu. A key of
+the application opens it there too, with the menu closed, and gives the keyboard back where it was.
+
+Given `None` while the list is open, as a window that widens gives the trigger its place back, the
+list stays open, under its trigger now: it is never in two places. Without an anchor nothing
+changes.
+
 ## A list that scrolls past a height
 
 `ScrollArea::new(id, &scroll, max_height)` holds rows (it is a parent: `.children(..)`, each row in
