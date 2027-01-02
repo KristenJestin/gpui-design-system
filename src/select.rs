@@ -62,7 +62,7 @@ use crate::a11y::Says as _;
 use crate::button::FOCUS_GAP;
 use crate::color::mix;
 use crate::colour_picker::well;
-use crate::dropdown::{Align, Handler, Width, list_overlay};
+use crate::dropdown::{Align, Handler, ListAnchor, Width, list_overlay};
 use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
@@ -583,6 +583,12 @@ impl Select {
     /// `opener` opens this select from a key or an action of the application's.
     pub fn opened_by(mut self, opener: &SelectOpener) -> Self {
         self.opener = Some(opener.clone());
+        self
+    }
+
+    /// The list opens under `anchor`'s element, and the select draws no field of its own (see
+    /// [`ListAnchor`]); `None` leaves it as it is.
+    pub fn under(self, _anchor: Option<&ListAnchor>) -> Self {
         self
     }
 

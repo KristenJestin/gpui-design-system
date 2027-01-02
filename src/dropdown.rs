@@ -49,6 +49,56 @@ pub enum Align {
 
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
+/// Another element for a list to open under than its own trigger: a button of a bar that holds
+/// what had no room ("More"). The screen keeps one, draws that element through
+/// [`around`](Self::around), and gives it to a [`Select`](crate::Select), a
+/// [`PointedList`](crate::PointedList) or a [`Menu`](crate::Menu) (`under(Some(&anchor))`), which
+/// then draws no trigger of its own and opens its list under that element, lined up with its
+/// `align` edge. Given to none, nothing changes.
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct ListAnchor {
+    at: Rc<Cell<Bounds<Pixels>>>,
+    /// A list hangs from it in this frame: one that moves is drawn again at its new place.
+    followed: Rc<Cell<bool>>,
+    align: Align,
+}
+
+impl ListAnchor {
+    pub fn new(align: Align) -> Self {
+        Self {
+            at: Rc::default(),
+            followed: Rc::default(),
+            align,
+        }
+    }
+
+    /// `element`, drawn as it is, measured for the lists that open under it.
+    pub fn around(&self, element: impl IntoElement) -> impl IntoElement {
+        let (at, followed) = (self.at.clone(), self.followed.clone());
+        let measure = canvas(
+            move |bounds, window, _| {
+                if at.replace(bounds) != bounds && followed.get() {
+                    window.request_animation_frame();
+                }
+                followed.set(false);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        div().relative().flex_none().child(element).child(measure)
+    }
+}
+
+impl PartialEq for ListAnchor {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.at, &other.at)
+    }
+}
+
 /// How wide a list is: a picker's list has the width its owner gave it, a menu's is as wide as
 /// its longest row, at least `Fit.0` and at most [`MENU_MAX`] (less in a narrow window), so that
 /// a label never wraps and is cut only when it could not fit the window.

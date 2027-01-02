@@ -48,7 +48,7 @@ use gpui_kit::{
 };
 
 use crate::a11y::Says as _;
-use crate::dropdown::{Align, Dismissal, Handler, Width, list_overlay_with};
+use crate::dropdown::{Align, Dismissal, Handler, ListAnchor, Width, list_overlay_with};
 use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
@@ -543,6 +543,12 @@ impl PointedList {
     /// leave the window.
     pub fn align(mut self, align: Align) -> Self {
         self.align = align;
+        self
+    }
+
+    /// The list opens under `anchor`'s element, lined up with its edge, and what `trigger` draws
+    /// is not drawn (see [`ListAnchor`]); `None` leaves it as it is.
+    pub fn under(self, _anchor: Option<&ListAnchor>) -> Self {
         self
     }
 

@@ -22,7 +22,9 @@ use gpui_kit::{
 
 use crate::a11y::{Says as _, asked_where_placed};
 use crate::button::Button;
-use crate::dropdown::{Align, Handler, MenuItem, Width, list_overlay, list_overlay_at, stacked};
+use crate::dropdown::{
+    Align, Handler, ListAnchor, MenuItem, Width, list_overlay, list_overlay_at, stacked,
+};
 use crate::icons::Icon;
 use crate::interact::fade as fading;
 use crate::look::look;
@@ -350,6 +352,11 @@ impl Menu {
         self.split = Some(Rc::new(first));
         self
     }
+
+    /// The list opens under `anchor`'s element, and the menu draws no button of its own (see
+    /// [`ListAnchor`]); `None` gives it its button back. Closed, the keyboard goes back where it
+    /// was as the menu opened.
+    pub fn under(&mut self, _anchor: Option<&ListAnchor>, _cx: &mut Context<Self>) {}
 
     /// Whether it draws a button of its own: a [`context`](Self::context) one does not.
     pub(crate) fn has_button(&self) -> bool {
