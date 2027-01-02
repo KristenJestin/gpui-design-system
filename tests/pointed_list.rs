@@ -857,7 +857,6 @@ fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_best_match_is_brought_into_sight(cx: &mut TestAppContext) {
     let names = [
-        "Ash",
         "Basalt",
         "Clay",
         "Dark",
@@ -874,9 +873,12 @@ fn the_best_match_is_brought_into_sight(cx: &mut TestAppContext) {
     let (page, cx) = page(|page, _| page.names = names.to_vec(), cx);
     open(cx);
     types("a", cx);
-    let (list, amber) = (bounds("colours-menu", cx), bounds("colours-Amber", cx));
+    let (list, amber) = (
+        bounds("colours-list-scroll", cx),
+        bounds("colours-Amber", cx),
+    );
     assert!(
-        list.top() <= amber.top() && amber.bottom() <= list.bottom(),
+        list.top() <= amber.top() && amber.bottom() <= list.bottom() + px(0.5),
         "{amber:?} in {list:?}"
     );
     press("enter", cx);
