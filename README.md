@@ -752,8 +752,9 @@ stays pointed at.
 It opens with the current row in sight, a check on it and the keys on it. Up, Down, Home and End
 move, Enter chooses, Escape closes, the Menu key or Shift+F10 opens the row's menu, and the
 keyboard goes back where it was. Past nine rows (`SEARCHED_PAST`) a search field stands above them:
-what is typed goes there, the names and the second lines are searched, the keys are on the first
-match, Home and End are the text's once there is one, and Escape clears it before it closes the
+what is typed goes there, the names and the second lines are searched, the keys are on the best
+match, in sight (a name that begins with the text first, then one with a word that does; of two as
+good, the first), Home and End are the text's once there is one, and Escape clears it before it closes the
 list. The list keeps its height meanwhile.
 
 A picture is 48 by 36, cut to fill; its place is kept until it comes. The list is 286 px wide unless
