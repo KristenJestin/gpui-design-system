@@ -49,6 +49,61 @@ pub enum Align {
 
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
+/// Another element for a list to open under than its own trigger: a button of a bar that holds
+/// what had no room ("More"). The screen keeps one, draws that element through
+/// [`around`](Self::around), and gives it to a [`Select`](crate::Select), a
+/// [`PointedList`](crate::PointedList) or a [`Menu`](crate::Menu) (`under(Some(&anchor))`), which
+/// then draws no trigger of its own and opens its list under that element, lined up with its
+/// `align` edge. Given to none, nothing changes.
+#[derive(Clone)]
+pub struct ListAnchor {
+    at: Rc<Cell<Bounds<Pixels>>>,
+    /// A list hangs from it in this frame: one that moves is drawn again at its new place.
+    followed: Rc<Cell<bool>>,
+    align: Align,
+}
+
+impl ListAnchor {
+    pub fn new(align: Align) -> Self {
+        Self {
+            at: Rc::default(),
+            followed: Rc::default(),
+            align,
+        }
+    }
+
+    /// `element`, drawn as it is, measured for the lists that open under it.
+    pub fn around(&self, element: impl IntoElement) -> impl IntoElement {
+        let (at, followed) = (self.at.clone(), self.followed.clone());
+        let measure = canvas(
+            move |bounds, window, _| {
+                if at.replace(bounds) != bounds && followed.get() {
+                    window.request_animation_frame();
+                }
+                followed.set(false);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        div().relative().flex_none().child(element).child(measure)
+    }
+
+    /// Where the element was drawn last; a list drawn from it is drawn again once it moves.
+    pub(crate) fn follow(&self) -> Bounds<Pixels> {
+        self.followed.set(true);
+        self.at.get()
+    }
+}
+
+impl PartialEq for ListAnchor {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.at, &other.at)
+    }
+}
+
 /// How wide a list is: a picker's list has the width its owner gave it, a menu's is as wide as
 /// its longest row, at least `Fit.0` and at most [`MENU_MAX`] (less in a narrow window), so that
 /// a label never wraps and is cut only when it could not fit the window.
@@ -459,6 +514,39 @@ pub(crate) fn list_overlay_at(
     )
 }
 
+/// [`list_overlay`] for a list that opens under another element than its trigger: the one
+/// `anchor` measures, lined up with its edge.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn list_overlay_under(
+    id: &ElementId,
+    anchor: &ListAnchor,
+    width: Width,
+    items: Vec<AnyElement>,
+    role: Option<Role>,
+    dismiss: Option<Handler>,
+    open: bool,
+    fade: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let dismissal = dismiss.map(|dismiss| Dismissal {
+        click: dismiss.clone(),
+        navigate: dismiss,
+    });
+    overlay(
+        id,
+        Place::Under(anchor.follow(), anchor.align),
+        width,
+        items,
+        role,
+        dismissal,
+        open,
+        fade,
+        window,
+        cx,
+    )
+}
+
 /// How far a held panel is from what holds it, and how far its tail goes back to it.
 const HELD_GAP: f32 = 12.;
 const TAIL: f32 = 7.;
@@ -582,6 +670,8 @@ enum Place {
     At(Point<Pixels>),
     /// Held by what is there in the window, lined up with its edge.
     Held(Bounds<Pixels>, Align),
+    /// Below what is there in the window, lined up with its edge.
+    Under(Bounds<Pixels>, Align),
 }
 
 /// A list its owner has not open any more, still drawn while it fades out, is over the window and
@@ -603,7 +693,7 @@ fn overlay(
     let (trigger, align) = match place {
         Place::Below(trigger, align) => (trigger, align),
         Place::At(_) => (0., Align::Start),
-        Place::Held(_, align) => (0., align),
+        Place::Held(_, align) | Place::Under(_, align) => (0., align),
     };
     let held = match place {
         Place::Held(at, _) => Some(at),
@@ -693,22 +783,22 @@ fn overlay(
         .when_some(
             match place {
                 Place::At(at) => Some(at),
-                Place::Below(..) | Place::Held(..) => None,
+                Place::Below(..) | Place::Held(..) | Place::Under(..) => None,
             },
             |list, at| list.position(at),
         )
-        .map(|list| match held {
+        .map(|list| {
+            let corner = match align {
+                Align::Start => Anchor::BottomLeft,
+                Align::End => Anchor::BottomRight,
+            };
             // On the other side when it has no room, its gap with it.
-            Some(at) => list
-                .attach(
-                    at,
-                    match align {
-                        Align::Start => Anchor::BottomLeft,
-                        Align::End => Anchor::BottomRight,
-                    },
-                )
-                .offset(point(px(0.), px(HELD_GAP))),
-            None => list.offset(point(px(0.), px(trigger - GAP))),
+            match place {
+                Place::Held(at, _) => list.attach(at, corner).offset(point(px(0.), px(HELD_GAP))),
+                // The padding below is the gap, as under a trigger.
+                Place::Under(at, _) => list.attach(at, corner).offset(point(px(0.), px(-GAP))),
+                Place::Below(..) | Place::At(_) => list.offset(point(px(0.), px(trigger - GAP))),
+            }
         })
         .child(match width {
             _ if held.is_some() => panel,

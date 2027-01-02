@@ -146,7 +146,7 @@ pub use disclosure::Disclosure;
 pub use dot::DotKind;
 pub use drawer::{Drawer, Side};
 pub use drawn::DrawnBlock;
-pub use dropdown::{Align, Dropdown, MenuItem};
+pub use dropdown::{Align, Dropdown, ListAnchor, MenuItem};
 pub use excerpt::Excerpt;
 pub use field::{Field, StyledField, field_style, follow_theme};
 pub use field_list::{FieldList, FieldListEvent, FieldListWords};

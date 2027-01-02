@@ -62,7 +62,7 @@ use crate::a11y::Says as _;
 use crate::button::FOCUS_GAP;
 use crate::color::mix;
 use crate::colour_picker::well;
-use crate::dropdown::{Align, Handler, Width, list_overlay};
+use crate::dropdown::{Align, Handler, ListAnchor, Width, list_overlay, list_overlay_under};
 use crate::field::follow_theme;
 use crate::fuzzy;
 use crate::icons::{Icon, icon};
@@ -451,6 +451,7 @@ pub struct Select {
     adding: bool,
     focus: Option<FocusHandle>,
     opener: Option<SelectOpener>,
+    under: Option<ListAnchor>,
 }
 
 impl Select {
@@ -478,6 +479,7 @@ impl Select {
             adding: false,
             focus: None,
             opener: None,
+            under: None,
         }
     }
 
@@ -583,6 +585,13 @@ impl Select {
     /// `opener` opens this select from a key or an action of the application's.
     pub fn opened_by(mut self, opener: &SelectOpener) -> Self {
         self.opener = Some(opener.clone());
+        self
+    }
+
+    /// The list opens under `anchor`'s element, and the select draws no field of its own (see
+    /// [`ListAnchor`]); `None` leaves it as it is.
+    pub fn under(mut self, anchor: Option<&ListAnchor>) -> Self {
+        self.under = anchor.cloned();
         self
     }
 
@@ -737,7 +746,10 @@ impl RenderOnce for Select {
                 s.start = start;
                 s.disabled = self.disabled;
                 if let Some(focus) = &self.focus {
-                    s.focus = focus.clone().tab_stop(!self.disabled);
+                    // What is not drawn is no stop of the Tab key.
+                    s.focus = focus
+                        .clone()
+                        .tab_stop(!self.disabled && self.under.is_none());
                 }
                 if self.disabled {
                     s.open = false;
@@ -828,7 +840,12 @@ impl RenderOnce for Select {
         let chosen = checked.and_then(|chosen| self.options.get(chosen)).cloned();
         let measured = field_bounds.clone();
         let measure = canvas(
-            move |bounds: Bounds<Pixels>, _, _| measured.set(bounds),
+            move |bounds: Bounds<Pixels>, window, _| {
+                // Back from elsewhere while open: the list takes its width and its place.
+                if measured.replace(bounds) != bounds && open {
+                    window.request_animation_frame();
+                }
+            },
             |_, _, _, _| {},
         )
         .absolute()
@@ -1147,13 +1164,14 @@ impl RenderOnce for Select {
             .flex()
             .flex_col()
             .map(|d| match (self.width, self.fit) {
+                // Its field is drawn elsewhere: it takes no room.
+                _ if self.under.is_some() => d.flex_none(),
                 (Some(width), _) => d.flex_none().w(width),
                 _ if compact || adding => d.self_start(),
                 (None, true) => d.self_start(),
                 (None, false) => d.w_full(),
             })
-            .child(field)
-            .children(ring);
+            .when(self.under.is_none(), |d| d.child(field).children(ring));
         if t == 0.0 && !open {
             return root.test_support();
         }
@@ -1415,9 +1433,13 @@ impl RenderOnce for Select {
             let close = set_open.clone();
             Rc::new(move |window: &mut Window, cx: &mut App| close(false, window, cx)) as Handler
         });
-        let field_bounds = field_bounds.get();
+        // Under another element, the list is placed by it, and as wide as a compact one's.
+        let field_bounds = match &self.under {
+            Some(anchor) => anchor.follow(),
+            None => field_bounds.get(),
+        };
         let drawn = scroll.bounds().size.width;
-        let compact = compact || adding;
+        let compact = compact || adding || self.under.is_some();
         let list_width = if compact {
             Width::Fit(px(COMPACT_LIST))
         } else {
@@ -1464,19 +1486,27 @@ impl RenderOnce for Select {
             .when(search.is_some(), |d| d.min_h(tall.min(most)))
             .child(list)
             .into_any_element();
-        root.child(list_overlay(
-            &self.id,
-            drawn_height,
-            align,
-            list_width,
-            search.into_iter().chain([list]).collect(),
-            None,
-            dismiss,
-            open,
-            t,
-            window,
-            cx,
-        ))
-        .test_support()
+        let items = search.into_iter().chain([list]).collect();
+        let list = match &self.under {
+            Some(anchor) => list_overlay_under(
+                &self.id, anchor, list_width, items, None, dismiss, open, t, window, cx,
+            )
+            .into_any_element(),
+            None => list_overlay(
+                &self.id,
+                drawn_height,
+                align,
+                list_width,
+                items,
+                None,
+                dismiss,
+                open,
+                t,
+                window,
+                cx,
+            )
+            .into_any_element(),
+        };
+        root.child(list).test_support()
     }
 }

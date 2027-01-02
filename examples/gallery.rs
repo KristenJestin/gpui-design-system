@@ -31,14 +31,14 @@ use gpui_design_system::{
     Align, AskedName, Badge, Button, Card, Carry, CarryPlace, ChipOption, ChipPicker, ColourChange,
     ColourPicker, ColourRow, Corners, Curtain, CutText, Day, Disclosure, DotKind, Drawer,
     EmptyState, Field, Fold, FontRole, Fonts, GroupHeading, Icon, Icons, Identity, KeyList,
-    ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, Menu, MenuItem, Modal, Month,
-    MonthWords, NumberField, Picture, Piece, PointedList, PointedRow, Pointing, Popover, Progress,
-    ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea, ScrollStrip,
-    SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere, Shadow, Side, Sizes,
-    Slider, Split, SplitButton, SplitPane, StripHandle, Swatch, Swatches, Switch, Tabs, Tag, Theme,
-    Token, TokenField, TokenLook, TokenText, Tokens, TreeNode, TreeRow, TreeTile, Type, Typeset,
-    carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label, selectable,
-    text_input, tree_children, typography,
+    ListAnchor, ListKeys, ListRow, Look, MachineMark, MachineState, MarkSize, Menu, MenuItem,
+    Modal, Month, MonthWords, NumberField, Picture, Piece, PointedList, PointedRow, Pointing,
+    Popover, Progress, ProgressRing, PulsingLabel, QrCode, RemovableChip, Rename, ScrollArea,
+    ScrollStrip, SearchField, Segmented, Select, SelectOpener, SelectOption, SetHere, Shadow, Side,
+    Sizes, Slider, Split, SplitButton, SplitPane, StripHandle, Swatch, Swatches, Switch, Tabs, Tag,
+    Theme, Token, TokenField, TokenLook, TokenText, Tokens, TreeNode, TreeRow, TreeTile, Type,
+    Typeset, carrying, enter, follow_theme, fuzzy, icon, meta, palette, presence, section_label,
+    selectable, text_input, tree_children, typography,
 };
 use gpui_kit::base::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -168,6 +168,10 @@ struct Gallery {
     /// The select of the albums, as a stop of the Tab key and for the button that opens it.
     album_focus: FocusHandle,
     album_opener: SelectOpener,
+    /// A bar's "More", whose line opens the albums' list under it, and that list's opener.
+    names_more: Entity<Popover>,
+    names_anchor: ListAnchor,
+    album_under: SelectOpener,
     renaming: Option<usize>,
     /// Whether what the albums are is unfolded.
     about: bool,
@@ -523,6 +527,34 @@ impl Gallery {
             let focus = picker_input.focus_handle(cx);
             window.focus(&focus, cx);
         }
+        let album_under = SelectOpener::new();
+        let opens = album_under.clone();
+        let names_more = cx.new(|cx: &mut Context<Popover>| {
+            let this = cx.weak_entity();
+            Popover::new(
+                "g-names-more",
+                |open, toggle, _, _| {
+                    let on = toggle.clone();
+                    Button::icon("g-names-more-button", Icon::More, "More")
+                        .tooltip_hidden(open)
+                        .expanded(open)
+                        .track_focus(toggle.focus())
+                        .on_click(move |_, window, cx| on.call(window, cx))
+                        .into_any_element()
+                },
+                move |_, _| {
+                    let (this, opens) = (this.clone(), opens.clone());
+                    MenuItem::new("g-names-more-album", "Album…")
+                        .on_click(move |window, cx| {
+                            // Closed first: it gives the keyboard back, which the list then takes.
+                            this.update(cx, |more, cx| more.close(window, cx)).ok();
+                            opens.open(window, cx);
+                        })
+                        .into_any_element()
+                },
+                cx,
+            )
+        });
         let gallery = cx.entity().downgrade();
         let compared = cx.new(|cx| {
             Popover::new(
@@ -587,6 +619,9 @@ impl Gallery {
             album: None,
             album_focus: cx.focus_handle(),
             album_opener: SelectOpener::new(),
+            names_more,
+            names_anchor: ListAnchor::new(Align::End),
+            album_under,
             renaming: None,
             about: false,
             asking: false,
@@ -1010,6 +1045,31 @@ impl Gallery {
         let opener = self.album_opener.clone();
         let change = Button::quiet("g-album-change", "Change the album")
             .on_click(move |_, window, cx| opener.open(window, cx));
+        // The same albums, in a bar with no room for them: they open under "More".
+        let under_more = cx.entity().downgrade();
+        let albums = self
+            .albums
+            .iter()
+            .map(|name| SelectOption::new(name.clone(), name.clone()));
+        let album_under = Select::new("g-album-under", albums, self.album.unwrap_or(0))
+            .compact()
+            .opened_by(&self.album_under)
+            .under(Some(&self.names_anchor))
+            .on_choose(move |index, _, cx| {
+                under_more
+                    .update(cx, |gallery, cx| {
+                        gallery.album = Some(index);
+                        cx.notify();
+                    })
+                    .ok();
+            });
+        let change = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(change)
+            .child(self.names_anchor.around(self.names_more.clone()))
+            .child(album_under);
         let turns = cx.entity().downgrade();
         let about = Disclosure::new("g-about", "About the albums", self.about)
             .summary("What a name may be")
