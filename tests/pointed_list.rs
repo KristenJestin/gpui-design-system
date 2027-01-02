@@ -582,7 +582,7 @@ fn a_long_list_has_a_search(cx: &mut TestAppContext) {
     assert!(drawn("colours-Amber", cx), "Escape clears the text first");
     assert_eq!(told(&page, cx), []);
 
-    // The second line is searched too, and the first match is the one the keys are on.
+    // The second line is searched too, and the keys are on what matches.
     types("sea", cx);
     assert!(drawn("colours-Blue", cx) && !drawn("colours-Coral", cx));
     assert_eq!(bounds("colours-menu", cx), whole, "it keeps its height");
@@ -825,6 +825,62 @@ fn a_letter_typed_in_a_long_list_is_searched(cx: &mut TestAppContext) {
     types("k", cx);
     assert_eq!(told(&page, cx), [], "it goes to no row");
     assert!(drawn("colours-Khaki", cx) && !drawn("colours-Amber", cx));
+}
+
+#[gpui_kit::test]
+fn a_letter_goes_first_to_a_name_that_begins_with_it(cx: &mut TestAppContext) {
+    let (page, cx) = page(|page, _| page.names = COLOURS.to_vec(), cx);
+    // Coral and Emerald have an `l` inside, before Lilac.
+    open(cx);
+    types("l", cx);
+    assert!(drawn("colours-Coral", cx));
+    press("enter", cx);
+    assert_eq!(told(&page, cx), [Pointing::Chosen(11)]);
+
+    // A word that begins with it goes before a letter inside another.
+    change(&page, cx, |page| {
+        page.names[11] = "Sky light";
+    });
+    open(cx);
+    types("l", cx);
+    press("enter", cx);
+    assert_eq!(told(&page, cx), [Pointing::Chosen(11)]);
+
+    // Of those that begin with it, the first; a longer text goes on to the one that has it.
+    change(&page, cx, |page| page.names[4] = "Lemon");
+    open(cx);
+    types("l", cx);
+    press("enter", cx);
+    assert_eq!(told(&page, cx), [Pointing::Chosen(4)]);
+}
+
+#[gpui_kit::test]
+fn the_best_match_is_brought_into_sight(cx: &mut TestAppContext) {
+    let names = [
+        "Ash",
+        "Basalt",
+        "Clay",
+        "Dark",
+        "Earth",
+        "Fawn",
+        "Sand",
+        "Hay",
+        "Ivory oak",
+        "Jade",
+        "Khaki",
+        "Lava",
+        "Amber",
+    ];
+    let (page, cx) = page(|page, _| page.names = names.to_vec(), cx);
+    open(cx);
+    types("a", cx);
+    let (list, amber) = (bounds("colours-menu", cx), bounds("colours-Amber", cx));
+    assert!(
+        list.top() <= amber.top() && amber.bottom() <= list.bottom(),
+        "{amber:?} in {list:?}"
+    );
+    press("enter", cx);
+    assert_eq!(told(&page, cx), [Pointing::Chosen(11)]);
 }
 
 // ── What a row carries ─────────────────────────────────────────────────────────────────────────

@@ -20,8 +20,9 @@
 //! letter goes to the next row whose name begins with what was typed in the last second, case and
 //! accents aside, and the same letter again to the next such row; a space goes on with a name being
 //! typed. Past [`SEARCHED_PAST`] rows a [`SearchField`] stands above them instead, which has the
-//! caret: what does not match folds away over [`PANEL`], the keys are on the first match, and Home
-//! and End are the text's once there is one. Escape clears the text, then closes. Closed, the
+//! caret: what does not match folds away over [`PANEL`], the keys are on the best match (a name
+//! that begins with the text, then a word of one that does, then the first), and Home and End are
+//! the text's once there is one. Escape clears the text, then closes. Closed, the
 //! keyboard is back where it was.
 //!
 //! Every row is built on every frame while the list is open, which suits some dozens of them.
@@ -185,6 +186,9 @@ struct Open {
     scroll: ScrollHandle,
     /// The list has just opened: the current row is to be brought into sight.
     reveal: bool,
+    /// Until when the row the keys are on is kept in sight, as the rows around it fold and unfold for a
+    /// text that was typed.
+    settling: Option<Instant>,
     rows: Listing<PointedRow>,
     count: usize,
     search: Entity<InputState>,
@@ -225,6 +229,7 @@ impl Open {
             moved: false,
             scroll: ScrollHandle::new(),
             reveal: false,
+            settling: None,
             rows: Listing::default(),
             count: 0,
             search: cx.new(|cx| {
@@ -583,19 +588,22 @@ impl RenderOnce for PointedList {
             // One that closes keeps the rows it had.
             false => state.read(cx).query.clone(),
         };
-        let found: Rc<Vec<bool>> = Rc::new(
-            self.rows
-                .iter()
-                .map(|row| {
-                    let line = row.line.as_deref().unwrap_or_default();
-                    fuzzy::find(&query, &row.name, line).is_some()
-                })
-                .collect(),
-        );
+        // How well each row matches: a name that begins with the text before any other.
+        let matches: Vec<Option<(bool, u32)>> = (self.rows.iter())
+            .map(|row| {
+                let line = row.line.as_deref().unwrap_or_default();
+                let found = fuzzy::find(&query, &row.name, line)?;
+                Some((fuzzy::begins(&row.name, query.trim()), found.score))
+            })
+            .collect();
+        let found: Rc<Vec<bool>> = Rc::new(matches.iter().map(Option::is_some).collect());
         // Where the keys are while nothing is pointed at.
         let rest = match query.trim().is_empty() {
             true => self.current.filter(|current| *current < keys.len()),
-            false => found.iter().position(|found| *found),
+            false => {
+                let best = matches.iter().flatten().max();
+                best.and_then(|best| matches.iter().position(|it| it.as_ref() == Some(best)))
+            }
         };
         let current = self.current.and_then(|current| keys.get(current)).cloned();
 
@@ -616,6 +624,7 @@ impl RenderOnce for PointedList {
                     s.active = None;
                     s.told = None;
                     s.scroll.set_offset(point(px(0.), px(0.)));
+                    s.settling = Some(now + PANEL * 2);
                 }
                 if s.told.as_ref().is_some_and(|told| !keys.contains(told)) {
                     s.told = None;
@@ -649,14 +658,15 @@ impl RenderOnce for PointedList {
             s.tall = s.tall.max(s.scroll.bounds().size.height);
             // A list laid out for the first time has no scroll yet, and GPUI drops the request
             // then: it is asked again until the list has been laid out once.
+            s.settling = s.settling.filter(|until| s.open && now < *until);
             if s.open
-                && s.reveal
+                && (s.reveal || s.settling.is_some())
                 && let Some(active) = &s.active
                 && let Some(slot) = s.rows.rows().position(|row| row.key == &**active)
             {
                 s.scroll.scroll_to_item(slot);
                 s.reveal = s.scroll.bounds().size.height == px(0.);
-                if s.reveal {
+                if s.reveal || s.settling.is_some() {
                     window.request_animation_frame();
                 }
             }
